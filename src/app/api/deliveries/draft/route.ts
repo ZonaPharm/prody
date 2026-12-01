@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesGate, parseBody, rpcFailure } from '@/lib/deliveries/api'
 import { draftSaveSchema } from '@/lib/deliveries/schemas'
-import { missingLabelKind } from '@/lib/deliveries/label-kind-compat'
+import { missingLabelKind, setProductsLabelKind } from '@/lib/deliveries/label-kind-compat'
 
 /**
  * Autosave of a draft delivery: the whole draft (header, lines, plan) in one
@@ -28,8 +28,10 @@ export async function POST(request: Request) {
   let kindsWritten = true
   for (const kind of new Set(kinds.values())) {
     const ids = [...kinds].filter(([, k]) => k === kind).map(([p]) => p)
-    // A draft has at most a few hundred products, changed ones far fewer: a short .in().
-    const { error: e } = await (admin.from('products') as any).update({ label_kind: kind }).in('id', ids).neq('label_kind', kind)
+    // A draft has at most a few hundred products, changed ones far fewer: a short list.
+    // Signed by this admin: a change across "Пълен етикет" also reaches units already
+    // received in other deliveries ("Етикетиране").
+    const { error: e } = await setProductsLabelKind(admin, gate.user.id, ids, kind)
     if (missingLabelKind(e)) { kindsWritten = false; break }
     if (e) return rpcFailure('products.label_kind', e, 'Етикетът на продукта не можа да се запази')
   }
