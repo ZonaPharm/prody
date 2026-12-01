@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { missingLabelKind, selectWithLabelKind, withoutLabelKind } from './label-kind-compat'
+import { missingLabelKind, selectWithLabelKind, setProductsLabelKind, withoutLabelKind } from './label-kind-compat'
 
 describe('before the label_kind migration', () => {
   it('recognises the missing column, and only that', () => {
@@ -30,5 +30,37 @@ describe('before the label_kind migration', () => {
     const once: string[] = []
     await selectWithLabelKind('id, label_kind', async cols => { once.push(cols); return { data: [], error: null } })
     expect(once).toEqual(['id, label_kind'])
+  })
+})
+
+describe('setProductsLabelKind', () => {
+  function db(rpcError: unknown) {
+    const calls: unknown[] = []
+    const q: any = { in: (...a: unknown[]) => { calls.push(['in', ...a]); return q }, neq: (...a: unknown[]) => { calls.push(['neq', ...a]); return Promise.resolve({ error: null }) } }
+    return {
+      calls,
+      rpc: async (fn: string, args: unknown) => { calls.push(['rpc', fn, args]); return { data: 1, error: rpcError } },
+      from: (t: string) => ({ update: (row: unknown) => { calls.push(['update', t, row]); return q } }),
+    }
+  }
+
+  it('signs the change with the user', async () => {
+    const d = db(null)
+    expect(await setProductsLabelKind(d, 'u1', ['p1'], 'full')).toEqual({ error: null })
+    expect(d.calls).toEqual([['rpc', 'set_products_label_kind', { p_user: 'u1', p_product_ids: ['p1'], p_kind: 'full' }]])
+  })
+
+  it('before the migration: a plain update', async () => {
+    const d = db({ code: 'PGRST202', message: 'Could not find the function public.set_products_label_kind in the schema cache' })
+    expect(await setProductsLabelKind(d, 'u1', ['p1'], 'price')).toEqual({ error: null })
+    expect(d.calls.slice(1)).toEqual([['update', 'products', { label_kind: 'price' }], ['in', 'id', ['p1']], ['neq', 'label_kind', 'price']])
+  })
+
+  it('any other error is returned, nothing else written', async () => {
+    const err = { code: 'P0001', message: 'Непознат потребител' }
+    const d = db(err)
+    expect(await setProductsLabelKind(d, 'u1', ['p1'], 'none')).toEqual({ error: err })
+    expect(d.calls).toHaveLength(1)
+    expect(await setProductsLabelKind(db(null), 'u1', [], 'none')).toEqual({ error: null })
   })
 })

@@ -13,7 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { logAction } from '@/lib/audit'
 import { factoryBarcodeProblem, normalizeCode } from '@/lib/barcodes'
 import { LABEL_KINDS } from '@/lib/label-kind'
-import { missingLabelKind } from '@/lib/deliveries/label-kind-compat'
+import { missingLabelKind, setProductsLabelKind } from '@/lib/deliveries/label-kind-compat'
 import { productChangesSchema, type ActionCard } from './actions'
 
 type Db = SupabaseClient<any, any, any>
@@ -211,17 +211,29 @@ export async function execute(db: Db, actor: Actor, action: ActionCard, kind: Co
     if (problem) return { ok: false, error: `Баркод: ${problem}` }
     patch.barcode = code || null
   }
-  if ('label_kind' in patch) patch.needs_label = patch.label_kind === 'full'
+  // The label kind is written after the rest, signed by whoever confirmed: a change
+  // across "Пълен етикет" also reaches units already received ("Етикетиране").
+  const labelKind = typeof patch.label_kind === 'string' ? patch.label_kind : null
+  delete patch.label_kind
   if (patch.status === 'active') patch.inactive_reason = null
   // Only if nobody changed the product since the proposal.
-  let q = (db.from('products') as any).update(patch).eq('id', proposal.product_id)
+  const writes = Object.keys(patch).length > 0
+  let q = writes
+    ? (db.from('products') as any).update(patch).eq('id', proposal.product_id)
+    : (db.from('products') as any).select('id').eq('id', proposal.product_id)
   if (proposal.updated_at) q = q.eq('updated_at', proposal.updated_at)
-  const { data, error } = await q.select('id')
+  const { data, error } = await (writes ? q.select('id') : q)
   if (error) {
     if (error.code === '23505') return { ok: false, error: 'Този баркод вече е на друг продукт.' }
     return { ok: false, error: error.message || 'Промяната не можа да се запише.' }
   }
   if (!data?.length) return { ok: false, error: 'Продуктът е променен след предложението. Помолете асистента да го погледне пак.' }
+  if (labelKind) {
+    const { error: kindError } = await setProductsLabelKind(db, actor.id, [proposal.product_id], labelKind)
+    if (kindError) {
+      return { ok: false, error: writes ? 'Останалото е записано, но видът етикет не можа да се запише.' : 'Видът етикет не можа да се запише.' }
+    }
+  }
   await logAction({ action: 'update_product', userId: actor.id, userName: actor.name, entityType: 'product', entityId: proposal.product_id, details: `${proposal.product_name}: ${Object.keys(edited.after).join(', ')} (от AI асистента)`, metadata: { ...meta, after: edited.after } }, db as any)
   return { ok: true, result: { url: `/catalog/${proposal.product_id}`, label: 'Отвори продукта', text: 'Промяната е записана.' } }
 }

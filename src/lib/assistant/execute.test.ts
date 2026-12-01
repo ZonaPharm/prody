@@ -88,11 +88,42 @@ describe('execute', () => {
     expect(calls).toContainEqual(['eq', 'updated_at', '2026-11-01T00:00:00Z'])
   })
 
-  it('a label change keeps needs_label in step', async () => {
-    const f = fakeDb(q => (q.table === 'products' ? [{ id: P1 }] : []))
+  it('a label change goes through set_products_label_kind, signed by whoever confirmed', async () => {
+    const f = fakeDb(q => (q.table === 'products' ? [{ id: P1 }] : q.table === 'rpc:set_products_label_kind' ? [1] : []))
+    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', updated_at: '2026-11-01T00:00:00Z', diff: { label_kind: ['full', 'price'] } }),
+      'product_update', { after: { label_kind: 'price' } })
+    expect(r.ok).toBe(true)
+    // Nothing else to write: only the check that nobody changed the product since.
+    expect(f.queries[0].calls).toContainEqual(['select', 'id'])
+    expect(f.queries[0].calls).toContainEqual(['eq', 'updated_at', '2026-11-01T00:00:00Z'])
+    expect(f.queries[0].calls.some(c => c[0] === 'update')).toBe(false)
+    expect(f.queries[1]).toEqual({ table: 'rpc:set_products_label_kind', calls: [['rpc', { p_user: 'u1', p_product_ids: [P1], p_kind: 'price' }]] })
+  })
+
+  it('a label change with other fields writes them first, the kind after', async () => {
+    const f = fakeDb(q => (q.table === 'products' ? [{ id: P1 }] : q.table === 'rpc:set_products_label_kind' ? [1] : []))
+    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', diff: { price: [10, 12], label_kind: ['price', 'full'] } }),
+      'product_update', { after: { price: 12, label_kind: 'full' } })
+    expect(r.ok).toBe(true)
+    expect(f.queries[0].calls).toContainEqual(['update', { price: 12 }])
+    expect(f.queries[1].table).toBe('rpc:set_products_label_kind')
+  })
+
+  it('a stale product gets no label change', async () => {
+    const f = fakeDb(() => [])
+    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', updated_at: '2026-11-01T00:00:00Z', diff: { label_kind: ['full', 'price'] } }),
+      'product_update', { after: { label_kind: 'price' } })
+    expect(r.ok).toBe(false)
+    expect(f.queries.some(q => q.table === 'rpc:set_products_label_kind')).toBe(false)
+  })
+
+  it('before migration 20261201_label_kind_change the kind is a plain update', async () => {
+    const f = fakeDb(q => (q.table === 'rpc:set_products_label_kind'
+      ? { error: { code: 'PGRST202', message: 'Could not find the function public.set_products_label_kind in the schema cache' } }
+      : [{ id: P1 }]))
     const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', diff: { label_kind: ['full', 'price'] } }),
       'product_update', { after: { label_kind: 'price' } })
     expect(r.ok).toBe(true)
-    expect(f.queries[0].calls).toContainEqual(['update', { label_kind: 'price', needs_label: false }])
+    expect(f.queries[2].calls).toContainEqual(['update', { label_kind: 'price' }])
   })
 })

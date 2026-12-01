@@ -61,6 +61,13 @@ describe('eventText', () => {
     expect(eventText({ type: 'ready', qty: 10, details: { auto: 'label' }, product_name: 'Крем', store_name: 'Ботев' })).toBe('Готови 10 бр. „Крем“ за Ботев')
     expect(eventText({ type: 'ready', qty: -4, details: { plan: true }, product_name: 'Крем', store_name: 'Ботев' }))
       .toBe('Махнати от готовите 4 бр. „Крем“ за Ботев (променен план)')
+    // A change of the product's label kind after receipt (20261201_label_kind_change).
+    expect(eventText({ type: 'labelled', qty: 20, details: { label_kind: 'price' }, product_name: 'Крем' }))
+      .toBe('Без етикетиране 20 бр. „Крем“: видът етикет стана „Само цена“')
+    expect(eventText({ type: 'labelled', qty: -14, details: { label_kind: 'full' }, product_name: 'Крем' }))
+      .toBe('Върнати за етикетиране 14 бр. „Крем“: видът етикет стана „Пълен етикет“')
+    expect(eventText({ type: 'ready', qty: -4, details: { label_kind: 'full' }, product_name: 'Крем', store_name: 'Ботев' }))
+      .toBe('Махнати от готовите 4 бр. „Крем“ за Ботев (вече трябва етикет)')
     expect(eventText({ type: 'trip_changed', qty: 7, details: { action: 'added' } })).toBe('Добавени 7 бр. в курса')
     expect(eventText({ type: 'trip_changed', qty: 4, details: { action: 'removed', reason: 'не се събра' }, store_name: 'Варна' }))
       .toBe('Пратката е махната от курса (Варна): не се събра')

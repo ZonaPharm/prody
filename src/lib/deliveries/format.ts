@@ -3,6 +3,8 @@
  * from its counters, and one sentence per log entry. Pure functions only.
  */
 
+import { LABEL_KIND_LABEL, type LabelKind } from '@/lib/label-kind'
+
 export type DeliveryStatus = 'draft' | 'expected' | 'in_progress' | 'completed' | 'cancelled'
 
 export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
@@ -156,6 +158,11 @@ function signalReasonText(reason: unknown): string {
   return SIGNAL_REASON_LABEL[reason as SignalReason] ?? String(reason ?? '')
 }
 
+/** "Само цена" for a label_kind event detail; null when there is none. */
+function labelKindText(kind: unknown): string | null {
+  return typeof kind === 'string' && kind in LABEL_KIND_LABEL ? LABEL_KIND_LABEL[kind as LabelKind] : null
+}
+
 /** One line of the delivery log, without who and when (shown beside it). */
 export function eventText(e: EventForText): string {
   const product = e.product_name ? `„${e.product_name}“` : ''
@@ -176,10 +183,14 @@ export function eventText(e: EventForText): string {
       return `Променено разпределение на ${product}${change ? `: ${change}` : ''}`.trim()
     }
     case 'ready':
-      if (qty < 0) return `Махнати от готовите ${-qty} бр. ${product}${store ? ` за ${store}` : ''}${d.plan ? ' (променен план)' : ''}`
+      if (qty < 0) return `Махнати от готовите ${-qty} бр. ${product}${store ? ` за ${store}` : ''}${d.plan ? ' (променен план)' : d.label_kind ? ' (вече трябва етикет)' : ''}`
       return `${d.auto === true ? 'Готови без етикет' : 'Готови'} ${qty} бр. ${product}${store ? ` за ${store}` : ''}`
-    case 'labelled':
+    case 'labelled': {
+      const kind = labelKindText(d.label_kind)
+      if (kind && qty < 0) return `Върнати за етикетиране ${-qty} бр. ${product}: видът етикет стана „${kind}“`.replace(/\s+/g, ' ')
+      if (kind) return `Без етикетиране ${qty} бр. ${product}: видът етикет стана „${kind}“`.replace(/\s+/g, ' ')
       return `Етикетирани ${qty} бр. ${product}`.trim()
+    }
     case 'trip_created':
       return 'Създаден курс'
     case 'packed':

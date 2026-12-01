@@ -170,18 +170,47 @@ describe('delivery API routes', () => {
       body.draft.items[0].needs_label = false
       const res = await draftPOST(req(body))
       expect(res.status).toBe(200)
-      expect(mocks.adminUpdates).toEqual([{ table: 'products', row: { label_kind: 'price' }, ids: [PRODUCT] }])
+      // Signed by the admin, so units already received follow the new kind.
+      expect(mocks.adminRpc.mock.calls[0]).toEqual(['set_products_label_kind', { p_user: ADMIN.id, p_product_ids: [PRODUCT], p_kind: 'price' }])
+      expect(mocks.adminUpdates).toEqual([])
       // needs_label is left to the database (derived from the kind).
-      expect(mocks.adminRpc.mock.calls[0][1].p_draft.items[0].needs_label).toBeNull()
+      expect(mocks.adminRpc.mock.calls[1][0]).toBe('save_delivery_draft')
+      expect(mocks.adminRpc.mock.calls[1][1].p_draft.items[0].needs_label).toBeNull()
+    })
+
+    it('before migration 20261201_label_kind_change the kind is a plain update', async () => {
+      mocks.adminRpc.mockImplementation(async (fn: string) => fn === 'set_products_label_kind'
+        ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.set_products_label_kind(p_kind, p_product_ids, p_user) in the schema cache' } }
+        : { data: { id: DELIVERY, updated_at: 't', items: [] }, error: null })
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].label_kind = 'price'
+      const res = await draftPOST(req(body))
+      expect(res.status).toBe(200)
+      expect(mocks.adminUpdates).toEqual([{ table: 'products', row: { label_kind: 'price' }, ids: [PRODUCT] }])
+      expect(mocks.adminRpc.mock.calls[1][1].p_draft.items[0].needs_label).toBeNull()
+    })
+
+    it('a failed kind change stops the save', async () => {
+      mocks.adminRpc.mockImplementation(async (fn: string) => fn === 'set_products_label_kind'
+        ? { data: null, error: { code: 'P0001', message: 'Непознат потребител' } }
+        : { data: { id: DELIVERY, updated_at: 't', items: [] }, error: null })
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].label_kind = 'full'
+      const res = await draftPOST(req(body))
+      expect(res.status).not.toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(1)
     })
 
     it('before the label_kind migration the choice goes through needs_label', async () => {
+      mocks.adminRpc.mockImplementation(async (fn: string) => fn === 'set_products_label_kind'
+        ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.set_products_label_kind in the schema cache' } }
+        : { data: { id: DELIVERY, updated_at: 't', items: [] }, error: null })
       mocks.updateError = { code: '42703', message: 'column products.label_kind does not exist' }
       const body = structuredClone(draftBody) as any
       body.draft.items[0].label_kind = 'price'
       const res = await draftPOST(req(body))
       expect(res.status).toBe(200)
-      expect(mocks.adminRpc.mock.calls[0][1].p_draft.items[0].needs_label).toBe(false)
+      expect(mocks.adminRpc.mock.calls[1][1].p_draft.items[0].needs_label).toBe(false)
     })
 
     it('400 for a line without quantity or with a negative cost', async () => {
