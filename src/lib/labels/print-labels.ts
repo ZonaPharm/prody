@@ -1,6 +1,7 @@
 import { labelCode } from '@/lib/barcodes'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
 import { plainText } from '@/lib/labels/sheet'
+import { labelBodyText, labelOptionsOf, type LabelOptions } from '@/lib/labels/options'
 
 /** One kind of label on the sheet page, with how many of it to print. */
 export type PrintLabel = {
@@ -15,27 +16,41 @@ export type PrintLabel = {
   count: number
   /** "Само цена": a small sticker with the price only, two to a cell (lib/labels/cells). */
   priceOnly: boolean
+  /** The product's label settings (products.label_options); the defaults print as before. */
+  options: LabelOptions
 }
 
 type ProductRow = {
   name?: string | null
   description?: string | null
   wp_short_description?: string | null
+  wp_usage?: string | null
+  wp_ingredients?: string | null
+  wp_warnings?: string | null
   price?: number | string | null
   barcode?: string | null
   internal_barcode?: string | null
   sku?: string | null
   label_kind?: string | null
+  label_options?: unknown
 }
 
 function face(p: ProductRow | null | undefined) {
+  const options = labelOptionsOf(p?.label_options)
   return {
     name: p?.name ?? '—',
-    description: plainText(p?.description) || plainText(p?.wp_short_description),
+    // The description, and the shop texts the product is set to print (none by default).
+    description: labelBodyText({
+      description: plainText(p?.description) || plainText(p?.wp_short_description),
+      usage: plainText(p?.wp_usage),
+      ingredients: plainText(p?.wp_ingredients),
+      warnings: plainText(p?.wp_warnings),
+    }, options),
     price: p?.price == null ? null : Number(p.price),
     code: labelCode(p ?? {}),
     // Without the column (old database) a full label, as printed so far.
     priceOnly: p?.label_kind === 'price',
+    options,
   }
 }
 

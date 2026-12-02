@@ -24,9 +24,13 @@ export type ChatTool = { type: 'function'; function: { name: string; description
 export type ChatRequest = {
   model: string
   messages: ChatMessage[]
-  tools: ChatTool[]
+  /** Left out for a plain answer (the product-description writer). */
+  tools?: ChatTool[]
   tool_choice?: 'auto' | 'none'
   max_tokens?: number
+  temperature?: number
+  /** {type: 'json_object'}: the answer is one JSON object. */
+  response_format?: { type: 'json_object' | 'text' }
 }
 
 export type ChatResponse = {

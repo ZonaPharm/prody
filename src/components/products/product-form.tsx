@@ -20,14 +20,19 @@ import { STATUS_LABELS } from '@/lib/constants'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
-import { Loader2, Upload, Star, ScanBarcode } from 'lucide-react'
-import { factoryBarcodeProblem, normalizeCode } from '@/lib/barcodes'
+import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
+import { factoryBarcodeProblem, labelCode, normalizeCode } from '@/lib/barcodes'
+import { labelBodyText, labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
+import { plainText } from '@/lib/labels/sheet'
+import { LabelPreviewPanel, LabelSettings, labelCheck } from '@/components/products/label-settings'
 import { labelKindOf, type LabelKind } from '@/lib/label-kind'
 import { LabelKindSelect } from '@/components/deliveries/label-kind-select'
 import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
 import { initialOrderDate, newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 import { cn } from '@/lib/utils'
+import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
+import type { ProductTexts, Proposal } from '@/lib/ai/describe'
 
 type CategoryOption = { id: string; name: string }
 
@@ -43,6 +48,7 @@ interface ProductFormProps {
     internal_barcode?: string | null
     small_item?: boolean | null
     label_kind?: string | null
+    label_options?: unknown
     needs_label?: boolean | null
     category_id?: string | null
     source?: string | null
@@ -111,8 +117,9 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
   >(initialData?.images || [])
   const [removedImageIds, setRemovedImageIds] = useState<string[]>([])
 
-  const [labelTitle, setLabelTitle] = useState(initialData?.label?.title || '')
-  const [labelContent, setLabelContent] = useState(initialData?.label?.content || '')
+  const [labelOptions, setLabelOptions] = useState<LabelOptions>(() => labelOptionsOf(initialData?.label_options))
+  /** The old "Етикет" text (labels table): shown in the tab to move into the extra line, no longer printed or edited. */
+  const oldLabelText = [initialData?.label?.title, initialData?.label?.content].filter(Boolean).join('\n')
 
   const [wpTitle, setWpTitle] = useState(initialData?.wp_title || '')
   const [wpShortDescription, setWpShortDescription] = useState(initialData?.wp_short_description || '')
@@ -123,6 +130,21 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
   const [wpUsageTabTitle, setWpUsageTabTitle] = useState(initialData?.wp_usage_tab_title || '')
   const [wpCategoryIds, setWpCategoryIds] = useState<number[]>(initialData?.wp_category_ids || [])
   const [wooCategories, setWooCategories] = useState<{ id: number; name: string }[]>([])
+
+  // The label as it will print, from what is typed now (the preview in both tabs).
+  const descPlain = (plainText(description) || plainText(wpShortDescription)).replace(/\s+/g, ' ').trim()
+  const labelFace = {
+    name: name.trim() || 'Име на продукта',
+    description: labelBodyText({
+      description: descPlain,
+      usage: plainText(wpUsage), ingredients: plainText(wpIngredients), warnings: plainText(wpWarnings),
+    }, labelOptions),
+    price: price ? parseFloat(price) : null,
+    code: labelCode({ barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku }),
+    options: labelOptions,
+  }
+  const labelInfo = labelCheck(labelFace, labelKind, labelOptions)
+  const labelProblems = labelInfo.problems
 
   useEffect(() => {
     fetch('/api/woocommerce/categories')
@@ -146,25 +168,51 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
     if (submitError) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [submitError])
 
-  const [rewriteLoading, setRewriteLoading] = useState(false)
+  // „Напиши с AI“: a proposal from the source link and the shared rules (Настройки → AI),
+  // put into the form only with „Сложи“.
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiError, setAiError] = useState('')
+  const [aiResult, setAiResult] = useState<AiResult | null>(null)
+  const [aiApplied, setAiApplied] = useState(false)
+  const currentTexts: ProductTexts = { description, wpDescription, usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }
+  // About how many characters of description fit on the label (none when it is not printed).
+  // The chosen shop texts take part of the room, and the description is left out of the
+  // label when it is switched off.
+  const labelBody = labelInfo.counts.find(c => c.field === 'description')
+  const labelDescMax = labelBody && labelOptions.description
+    ? Math.max(0, labelBody.fit.max - (labelFace.description.length - descPlain.length)) || null
+    : null
+  const canAskAi = Boolean(sourceUrl.trim() || description.trim())
 
-  const handleAiRewrite = async () => {
-    if (!description.trim()) return
-    setRewriteLoading(true)
+  const handleAiDescribe = async () => {
+    if (!canAskAi) return
+    setAiLoading(true)
+    setAiError('')
+    setAiApplied(false)
     try {
-      const res = await fetch('/api/ai/rewrite', {
+      const res = await fetch('/api/ai/describe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ description: description.trim() }),
+        body: JSON.stringify({ name, sourceUrl: sourceUrl.trim(), ...currentTexts, labelMax: labelDescMax }),
       })
-      const data = await res.json()
-      if (!res.ok) { setSubmitError(data.error || 'AI грешка'); return }
-      if (data.description) setDescription(data.description)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setAiError(data.error || 'AI грешка'); return }
+      setAiResult({ proposal: data.proposal, pageNote: data.pageNote ?? null, usedPage: Boolean(data.usedPage) })
     } catch {
-      setSubmitError('Грешка при свързване с AI')
+      setAiError('Грешка при свързване с AI')
     } finally {
-      setRewriteLoading(false)
+      setAiLoading(false)
     }
+  }
+
+  const applyAi = (p: Proposal) => {
+    if (p.description !== undefined) setDescription(p.description)
+    if (p.wpDescription !== undefined) setWpDescription(p.wpDescription)
+    if (p.usage !== undefined) setWpUsage(p.usage)
+    if (p.ingredients !== undefined) setWpIngredients(p.ingredients)
+    if (p.warnings !== undefined) setWpWarnings(p.warnings)
+    setAiResult(null)
+    setAiApplied(true)
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -219,6 +267,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         // 20261112_product_label_kind); needs_label is sent too for a database without it.
         label_kind: labelKind,
         needs_label: labelKind === 'full',
+        label_options: labelOptionsToStore(labelOptions),
         wp_title: wpTitle.trim() || null,
         wp_short_description: wpShortDescription.trim() || null,
         wp_description: wpDescription.trim() || null,
@@ -237,12 +286,15 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
 
       let productId: string
 
-      // Until migration 20261112_product_label_kind runs, the database has no
-      // label_kind: save without it rather than not at all.
+      // Until migrations 20261112_product_label_kind and 20261202_product_label_options
+      // run, the database has no label_kind / label_options: save without them rather
+      // than not at all.
       const withoutMissingLabelKind = (error: { code?: string; message?: string } | null) => {
-        if (error?.code === 'PGRST204' && /label_kind/.test(error.message ?? '') && 'label_kind' in payload) {
-          delete payload.label_kind
-          return true
+        for (const col of ['label_options', 'label_kind']) {
+          if (error?.code === 'PGRST204' && new RegExp(col).test(error.message ?? '') && col in payload) {
+            delete payload[col]
+            return true
+          }
         }
         return false
       }
@@ -250,7 +302,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
       if (initialData?.id) {
         const update = () => (supabase.from('products') as any).update(payload).eq('id', initialData.id)
         let { error } = await update()
-        if (withoutMissingLabelKind(error)) ({ error } = await update())
+        while (withoutMissingLabelKind(error)) ({ error } = await update())
 
         if (error) throw error
         productId = initialData.id
@@ -259,7 +311,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
       } else {
         const insert = () => (supabase.from('products') as any).insert(payload).select('id').single()
         let { data, error } = await insert()
-        if (withoutMissingLabelKind(error)) ({ data, error } = await insert())
+        while (withoutMissingLabelKind(error)) ({ data, error } = await insert())
 
         if (error) throw error
         productId = data.id
@@ -345,28 +397,6 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             await (supabase.from('product_images') as any).update({ url: newUrlData.publicUrl }).eq('id', img.id)
             await supabase.storage.from('products').remove([img.id])
           } catch { /* skip failed moves */ }
-        }
-      }
-
-      // Upsert label
-      if (labelTitle.trim() || labelContent.trim()) {
-        const { data: existingLabel } = await (supabase
-          .from('labels') as any)
-          .select('id')
-          .eq('product_id', productId)
-          .maybeSingle()
-
-        if (existingLabel) {
-          await (supabase.from('labels') as any).update({
-            title: labelTitle.trim(),
-            content: labelContent.trim(),
-          }).eq('id', existingLabel.id)
-        } else {
-          await (supabase.from('labels') as any).insert({
-            product_id: productId,
-            title: labelTitle.trim(),
-            content: labelContent.trim(),
-          })
         }
       }
 
@@ -557,8 +587,8 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         </div>
       </div>
 
-      {/* Row 4: Source, Source URL — 2 cols */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Row 4: Source, Source URL and the order date: one row on a computer, the date as wide as a date. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_11rem] gap-4">
         <div className="space-y-2">
           <Label htmlFor="source">Източник</Label>
           <Input id="source" value={source}
@@ -571,29 +601,39 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             onChange={(e) => setSourceUrl(e.target.value)}
             placeholder="https://..." />
         </div>
-      </div>
-
-      {/* Row 4b: Date + Source order date */}
-      <div className="space-y-2">
-        <Label htmlFor="source_order_date">Дата на поръчка</Label>
-        {/* As wide as a date, not the whole row. */}
-        <DateField id="source_order_date" className="w-44" value={sourceOrderDate} allowEmpty
-          onChange={setSourceOrderDate} />
-      </div>
-
-      {/* Row 5: Description + AI button */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="description">Описание</Label>
-          <Button type="button" variant="outline" size="sm"
-            onClick={handleAiRewrite}
-            disabled={rewriteLoading || !description.trim()}>
-            {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-            Пренапиши с AI
-          </Button>
+        <div className="space-y-2">
+          <Label htmlFor="source_order_date">Дата на поръчка</Label>
+          <DateField id="source_order_date" className="w-44 lg:w-full" value={sourceOrderDate} allowEmpty
+            onChange={setSourceOrderDate} />
         </div>
-        <Textarea id="description" rows={4} value={description}
-          onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта" />
+      </div>
+
+      {/* Row 5: Description + AI button, and the label as it will print while the name and
+          the description are typed: side by side on a computer, the label under it on a phone. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="description">Описание</Label>
+            <Button type="button" variant="outline" size="sm"
+              onClick={handleAiDescribe}
+              disabled={aiLoading || !canAskAi}
+              title={canAskAi ? 'AI чете линка на източника и пише описанието по правилата в Настройки → AI' : 'Сложи линк на източника или няколко думи в описанието'}>
+              {aiLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Sparkles className="mr-1 h-3 w-3" />}
+              {aiLoading ? 'AI пише…' : 'Напиши с AI'}
+            </Button>
+          </div>
+          <Textarea id="description" rows={4} value={description} className="lg:min-h-[14rem]"
+            onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта"
+            aria-invalid={labelProblems.some(p => p.field === 'description')} />
+          {!canAskAi && !aiResult && <Meta>За „Напиши с AI“ сложи линк на източника (AI чете страницата) или няколко думи тук.</Meta>}
+          {aiError && <Note tone="danger" small>{aiError}</Note>}
+          {aiApplied && <Note tone="success" small>Сложено. Провери текстовете и запази продукта.</Note>}
+          {aiResult && (
+            <AiProposal result={aiResult} current={currentTexts} labelMax={labelDescMax}
+              onApply={applyAi} onCancel={() => setAiResult(null)} />
+          )}
+        </div>
+        <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
       </div>
 
         </TabsContent>
@@ -601,22 +641,34 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         <TabsContent value="about" className="space-y-4 pt-4">
           <Hint>
             Продавачите виждат тези текстове, когато натиснат „i“ върху снимката на продукта в касата и в „Заявки“.
-            Описанието се печата и на етикета (колкото се побере); начинът на употреба, съставът и предупрежденията отиват и в сайта.
+            Описанието се печата и на етикета (колкото се побере). Начинът на употреба, съставът и предупрежденията отиват и в сайта, а на етикета само ако ги отметнеш в „Етикет“.
           </Hint>
 
-          {/* The same description as under „Информация“ (one field, shown in both tabs). */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="about_description">Описание</Label>
-              <Button type="button" variant="outline" size="sm"
-                onClick={handleAiRewrite}
-                disabled={rewriteLoading || !description.trim()}>
-                {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-                Пренапиши с AI
-              </Button>
+          {/* The same description as under „Информация“ (one field, shown in both tabs), with
+              „Напиши с AI“ and the label beside it on a computer. */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="about_description">Описание</Label>
+                <Button type="button" variant="outline" size="sm"
+                  onClick={handleAiDescribe}
+                  disabled={aiLoading || !canAskAi}
+                  title={canAskAi ? 'AI чете линка на източника и пише текстовете по правилата в Настройки → AI' : 'Сложи линк на източника (в „Информация“) или няколко думи в описанието'}>
+                  {aiLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Sparkles className="mr-1 h-3 w-3" />}
+                  {aiLoading ? 'AI пише…' : 'Напиши с AI'}
+                </Button>
+              </div>
+              <Textarea id="about_description" rows={4} value={description} className="lg:min-h-[14rem]"
+                onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта"
+                aria-invalid={labelProblems.some(p => p.field === 'description')} />
+              {aiError && <Note tone="danger" small>{aiError}</Note>}
+              {aiApplied && <Note tone="success" small>Сложено. Провери текстовете и запази продукта.</Note>}
+              {aiResult && (
+                <AiProposal result={aiResult} current={currentTexts} labelMax={labelDescMax}
+                  onApply={applyAi} onCancel={() => setAiResult(null)} />
+              )}
             </div>
-            <Textarea id="about_description" rows={4} value={description}
-              onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта" />
+            <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
           </div>
 
           <div className="space-y-2">
@@ -656,18 +708,9 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
           </div>
         </TabsContent>
 
-        <TabsContent value="label" className="space-y-4 pt-4">
-          <p className="text-sm text-muted-foreground">Не е задължително. Етикетът се показва в детайлите на продукта и може да се принтира.</p>
-          <div className="grid grid-cols-1 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="label_title">Заглавие</Label>
-              <Input id="label_title" value={labelTitle} onChange={(e) => setLabelTitle(e.target.value)} placeholder="Заглавие на етикета" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="label_content">Текст</Label>
-              <Textarea id="label_content" rows={6} value={labelContent} onChange={(e) => setLabelContent(e.target.value)} placeholder="Текст на етикета" />
-            </div>
-          </div>
+        <TabsContent value="label" className="pt-4">
+          <LabelSettings face={labelFace} kind={labelKind} options={labelOptions} onChange={setLabelOptions} oldText={oldLabelText}
+            sectionTexts={{ usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }} />
         </TabsContent>
 
         <TabsContent value="website" className="space-y-4 pt-4">

@@ -50,16 +50,25 @@ export default async function LabelsPrintPage({ searchParams }: { searchParams: 
   return <LabelSheets labels={labels} initialProfiles={profiles} profilesReady={profilesReady} />
 }
 
-const PRODUCT_COLUMNS = 'name, description, wp_short_description, price, barcode, internal_barcode, sku, label_kind'
-// Until migrations 20261112_product_internal_barcode and _product_label_kind run there is
-// no internal code and no kind: print full labels with what there is rather than fail.
-const PRODUCT_COLUMNS_OLD = 'name, description, wp_short_description, price, barcode, sku'
+// Newest first; each next set leaves out a column a migration adds, so a database that
+// has not had it yet still prints (without the label settings, the kind, the internal
+// code): 20261202_product_label_options, 20261112_product_label_kind, _internal_barcode.
+const PRODUCT_COLUMN_SETS = [
+  'name, description, wp_short_description, wp_usage, wp_ingredients, wp_warnings, price, barcode, internal_barcode, sku, label_kind, label_options',
+  'name, description, wp_short_description, price, barcode, internal_barcode, sku, label_kind',
+  'name, description, wp_short_description, price, barcode, sku',
+]
+
+/** Runs the read with each column set until one works (a missing column is 42703). */
+async function readWithColumns(read: (cols: string) => Promise<{ data: any; error: any }>) {
+  let res = await read(PRODUCT_COLUMN_SETS[0])
+  for (let i = 1; i < PRODUCT_COLUMN_SETS.length && res.error?.code === '42703'; i++) res = await read(PRODUCT_COLUMN_SETS[i])
+  if (res.error) throw new Error(res.error.message)
+  return res.data
+}
 
 async function readProduct(supabase: any, id: string): Promise<PrintLabel[]> {
-  const read = (cols: string) => supabase.from('products').select(`id, ${cols}`).eq('id', id).maybeSingle()
-  let { data, error } = await read(PRODUCT_COLUMNS)
-  if (error?.code === '42703') ({ data, error } = await read(PRODUCT_COLUMNS_OLD))
-  if (error) throw new Error(error.message)
+  const data = await readWithColumns(cols => supabase.from('products').select(`id, ${cols}`).eq('id', id).maybeSingle())
   return data ? [productLabel(data)] : []
 }
 
@@ -73,9 +82,7 @@ async function readItems(supabase: any, ids: string[]): Promise<PrintLabel[]> {
           `product:products(${productCols})`,
       )
       .in('id', ids)
-  let { data, error } = await read(PRODUCT_COLUMNS)
-  if (error?.code === '42703') ({ data, error } = await read(PRODUCT_COLUMNS_OLD))
-  if (error) throw new Error(error.message)
+  const data = await readWithColumns(read)
   const order = new Map(ids.map((id, i) => [id, i]))
   return ((data ?? []) as any[])
     .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))

@@ -7,11 +7,13 @@ import { CircleHelp, FileDown, Printer, Save, Trash2 } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { CALIBRATION_STEPS, SHEET_HELP, type HelpKey } from '@/lib/labels/sheet-help'
 import { formatMoney } from '@/lib/deliveries/format'
-import { Barcode } from '@/components/labels/barcode'
+import { LabelFace, PriceCell } from '@/components/labels/label-face'
 import { labelMeta, type PrintLabel } from '@/lib/labels/print-labels'
 import type { SheetProfile } from '@/lib/labels/profiles'
-import { NAME_LINE_HEIGHT, countText, priceStickerFit, toCells, type Cell } from '@/lib/labels/cells'
-import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, LINE_HEIGHT, SHEET_PRESETS, correctSpread, labelMetrics, layoutError, paginate, perSheet, type SheetLayout } from '@/lib/labels/sheet'
+import { countText, toCells, type Cell } from '@/lib/labels/cells'
+import { groupBySheet, loadInstruction } from '@/lib/labels/groups'
+import { presetOf, sheetIdOfLayout, sheetShortName } from '@/lib/labels/options'
+import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, SHEET_PRESETS, correctSpread, layoutError, paginate, perSheet, type SheetLayout } from '@/lib/labels/sheet'
 
 export type { PrintLabel }
 
@@ -51,6 +53,37 @@ function remember(r: Remembered) {
     // Private window or blocked storage: the choice just is not remembered.
   }
 }
+
+/**
+ * The numbers last used for each kind of sheet (by SHEET_PRESETS id), so the labels made
+ * for "21 на лист" print with this computer's 21 numbers while the page is set to 65.
+ */
+const BY_SIZE_KEY = 'prody_label_sheet_by_size_v1'
+
+function loadBySize(): Record<string, SheetLayout> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(BY_SIZE_KEY) ?? '{}') as Record<string, SheetLayout>
+    const out: Record<string, SheetLayout> = {}
+    for (const [id, l] of Object.entries(raw ?? {})) {
+      const preset = presetOf(id)
+      const layout = preset ? { ...preset.layout, ...l } : null
+      if (layout && !layoutError(layout) && sheetIdOfLayout(layout) === id) out[id] = layout
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function rememberBySize(map: Record<string, SheetLayout>) {
+  try {
+    window.localStorage.setItem(BY_SIZE_KEY, JSON.stringify(map))
+  } catch {
+    // Not remembered: the built-in numbers are used next time.
+  }
+}
+
+type Page = { cells: (Cell<PrintLabel> | null)[]; layout: SheetLayout; group: number }
 
 type Field = { key: keyof SheetLayout & HelpKey; label: string; step: number; min: number }
 
@@ -111,15 +144,26 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
+  const [bySize, setBySize] = useState<Record<string, SheetLayout>>({})
+  /** Print only the pages of this group (index), null: all. */
+  const [printOnly, setPrintOnly] = useState<number | null>(null)
+
   // The remembered sheet is in this browser only, so it is read after hydration.
   useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setBySize(loadBySize())
     const r = loadRemembered()
     if (!r) return
-    /* eslint-disable react-hooks/set-state-in-effect */
     setSelected(r.selected)
     setLayout(r.layout)
     setDraft(draftOf(r.layout))
     /* eslint-enable react-hooks/set-state-in-effect */
+  }, [])
+
+  useEffect(() => {
+    const done = () => setPrintOnly(null)
+    window.addEventListener('afterprint', done)
+    return () => window.removeEventListener('afterprint', done)
   }, [])
 
   const candidate: SheetLayout = useMemo(() => {
@@ -134,7 +178,10 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
   const sheet = error ? layout : candidate
 
   useEffect(() => {
-    if (!error) remember({ selected, layout: candidate })
+    if (error) return
+    remember({ selected, layout: candidate })
+    const id = sheetIdOfLayout(candidate)
+    if (id) rememberBySize({ ...loadBySize(), [id]: candidate })
   }, [candidate, error, selected])
 
   const preset = SHEET_PRESETS.find(p => presetKey(p.id) === selected)
@@ -145,6 +192,8 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
   function choose(key: string) {
     const l = SHEET_PRESETS.find(p => presetKey(p.id) === key)?.layout ?? profiles.find(p => profileKey(p.id) === key)?.layout
     if (!l) return
+    // The numbers just used on the sheet left behind, for its labels in another group.
+    setBySize(loadBySize())
     setSelected(key)
     setLayout(l)
     setDraft(draftOf(l))
@@ -205,8 +254,29 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
   }, [labels, counts, priceOnly])
   const priceCount = list.filter(x => x.priceOnly).length
   const n = perSheet(sheet)
-  const pages: (Cell<PrintLabel> | null)[][] = testSheet ? [Array<null>(n).fill(null)] : paginate(toCells(list), sheet, Math.min(start, n))
+
+  // Labels made for a sheet of their own print in a group on that sheet; the rest on the
+  // sheet chosen here. The chosen sheet's own numbers (and "Започни от") go to its group.
+  const freeSheet = sheetIdOfLayout(sheet)
+  const groups = groupBySheet(list, x => x.label.options.sheet, freeSheet).map(g => {
+    const own = g.sheet === null || g.sheet === freeSheet
+    const layout = own ? sheet : bySize[g.sheet!] ?? presetOf(g.sheet)!.layout
+    const cells = toCells(g.items)
+    const pages = paginate(cells, layout, own ? Math.min(start, n) : 1)
+    const name = own ? (preset ? sheetShortName(preset.id) : profile?.name ?? 'Мой размер') : sheetShortName(g.sheet)
+    return { sheet: g.sheet, own, layout, pages, name }
+  })
+  const pages: Page[] = testSheet
+    ? [{ cells: Array<null>(n).fill(null), layout: sheet, group: 0 }]
+    : groups.flatMap((g, gi) => g.pages.map(cells => ({ cells, layout: g.layout, group: gi })))
+  const instruction = testSheet ? '' : loadInstruction(groups.map(g => ({ name: g.name, sheets: g.pages.length })))
   const canPrint = testSheet || list.length > 0
+  function printGroup(gi: number | null) {
+    setPdfHint(false)
+    setPrintOnly(gi)
+    // After the pages of the other groups are hidden.
+    window.setTimeout(() => window.print(), 50)
+  }
 
   const num = (v: string) => {
     const t = v.trim().replace(',', '.')
@@ -256,9 +326,23 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
               ? `Пробен лист: ${n} номерирани рамки с кръстче в средата.`
               : `${countText(list.length - priceCount, priceCount)} на ${pages.length} ${pages.length === 1 ? 'лист' : 'листа'}.`}
           </p>
+          {groups.length > 1 && !testSheet && (
+            <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-950">
+              <p className="font-medium">{instruction}</p>
+              <p className="text-xs">Някои продукти са нагласени за друг размер етикет, затова печатът е на {groups.length} вида листове, един след друг.</p>
+              <ul className="space-y-1 text-xs">
+                {groups.map((g, gi) => (
+                  <li key={gi} className="flex items-center justify-between gap-2">
+                    <span>{gi + 1}. „{g.name}“: {g.pages.length} {g.pages.length === 1 ? 'лист' : 'листа'}</span>
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => printGroup(gi)}>Печат само тях</Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
-            <Button onClick={() => { setPdfHint(false); window.print() }} disabled={!canPrint}><Printer className="mr-2 h-4 w-4" />Печат</Button>
-            <Button variant="outline" onClick={() => { setPdfHint(true); window.print() }} disabled={!canPrint}><FileDown className="mr-2 h-4 w-4" />PDF</Button>
+            <Button onClick={() => printGroup(null)} disabled={!canPrint}><Printer className="mr-2 h-4 w-4" />Печат</Button>
+            <Button variant="outline" onClick={() => { setPrintOnly(null); setPdfHint(true); window.print() }} disabled={!canPrint}><FileDown className="mr-2 h-4 w-4" />PDF</Button>
           </div>
           <p className={pdfHint ? 'rounded-md bg-amber-50 p-2 text-amber-900' : 'text-muted-foreground'}>
             {pdfHint
@@ -276,6 +360,9 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
                     <div className="text-xs text-muted-foreground">
                       {labelMeta(l, formatMoney(l.price))}
                     </div>
+                    {l.options.sheet && (
+                      <div className="text-xs text-muted-foreground">Етикетът е за „{sheetShortName(l.options.sheet)}“</div>
+                    )}
                     <label className="mt-1 flex w-fit items-center gap-1.5 text-xs">
                       <input
                         type="checkbox"
@@ -308,6 +395,11 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
               <p className="mt-1 text-muted-foreground">Натисни <CircleHelp className="inline h-3.5 w-3.5" aria-hidden /> до всяка настройка за обяснение и пример.</p>
             </details>
             <FieldLabel htmlFor="sheet-profile" help="profile" className="font-medium text-foreground">Лист (профил на хартията)</FieldLabel>
+            {!testSheet && groups.some(g => !g.own) && (
+              <p className="text-xs text-muted-foreground">
+                Продуктите със свой размер етикет се печатат на своя лист. Този избор е за останалите, за пробен лист и за настройка: избери „21 на лист“, за да нагласиш числата на 21.
+              </p>
+            )}
             <select id="sheet-profile" className="h-9 w-full rounded-md border border-input bg-white px-2" value={source ? selected : ''} onChange={e => choose(e.target.value)}>
               {!source && <option value="">Мой размер</option>}
               <optgroup label="Office1">
@@ -401,11 +493,20 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
 
         <div className="min-w-0 flex-1 overflow-x-auto print:overflow-visible">
           {pages.length === 0 && !testSheet && <p className="rounded-lg border bg-white p-6 text-sm text-muted-foreground print:hidden">Няма етикети за печат: сложи брой поне на един ред.</p>}
-          {pages.map((cells, pi) => (
+          {pages.map(({ cells, layout: sheet, group }, pi) => {
+            const printed = pages.filter(p => printOnly === null || p.group === printOnly)
+            const hidden = printOnly !== null && group !== printOnly
+            const last = printed[printed.length - 1] === pages[pi]
+            return (
+            <div key={pi} className={hidden ? 'print:hidden' : undefined}>
+            {groups.length > 1 && !testSheet && (pi === 0 || pages[pi - 1].group !== group) && (
+              <div className="mx-auto mb-2 text-sm font-medium print:hidden" style={{ width: `${A4.width}mm` }}>
+                {group + 1}. „{groups[group].name}“
+              </div>
+            )}
             <div
-              key={pi}
               className="label-sheet relative mx-auto mb-6 bg-white shadow print:mb-0"
-              style={{ width: `${A4.width}mm`, height: `${A4.height}mm`, overflow: 'hidden', breakAfter: pi < pages.length - 1 ? 'page' : 'auto' }}
+              style={{ width: `${A4.width}mm`, height: `${A4.height}mm`, overflow: 'hidden', breakAfter: last ? 'auto' : 'page' }}
             >
               {cells.map((l, ci) => {
                 const r = Math.floor(ci / sheet.cols)
@@ -433,7 +534,9 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
                 )
               })}
             </div>
-          ))}
+            </div>
+            )
+          })}
         </div>
       </div>
     </div>
@@ -476,66 +579,6 @@ function TestFace({ n }: { n: number }) {
       <div className="absolute left-1/2 top-1/2 bg-black" style={{ width: '6mm', height: '0.2mm', transform: 'translate(-50%, -50%)' }} />
       <div className="absolute left-1/2 top-1/2 bg-black" style={{ width: '0.2mm', height: '6mm', transform: 'translate(-50%, -50%)' }} />
       <div className="absolute" style={{ left: '1mm', top: '0.8mm', fontSize: '7pt', lineHeight: 1 }}>{n}</div>
-    </div>
-  )
-}
-
-/**
- * One label, everything centred: the name in bold, the description under it,
- * then the barcode and the price under the barcode.
- */
-function LabelFace({ label, width, height }: { label: PrintLabel; width: number; height: number }) {
-  const m = labelMetrics(width, height, Boolean(label.code))
-  const line = (pt: number) => `${pt}pt`
-  return (
-    <div
-      className="flex h-full w-full flex-col items-center overflow-hidden text-center text-black"
-      style={{ padding: `${m.pad}mm`, fontFamily: 'Arial, Helvetica, sans-serif', lineHeight: LINE_HEIGHT }}
-    >
-      <div className="w-full font-bold" style={{ fontSize: line(m.namePt), display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-        {label.name}
-      </div>
-      <div className="min-h-0 w-full flex-1 overflow-hidden">
-        {label.description && m.descLines > 0 && (
-          <div style={{ fontSize: line(m.descPt), marginTop: `${m.gap}mm`, display: '-webkit-box', WebkitLineClamp: m.descLines, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {label.description}
-          </div>
-        )}
-      </div>
-      {label.code && <Barcode code={label.code} height={m.barH} maxWidth={width - 2 * m.pad} textPt={m.codePt} />}
-      <div className="whitespace-nowrap font-bold" style={{ fontSize: line(m.pricePt), lineHeight: 1, marginTop: `${m.gap}mm` }}>{formatMoney(label.price)}</div>
-    </div>
-  )
-}
-
-/**
- * A cell of price-only stickers ("Само цена"): side by side, a dashed line to cut along
- * between them. Each has the whole name of the product on top and the price under it.
- */
-function PriceCell({ labels, width, height }: { labels: (PrintLabel | null)[]; width: number; height: number }) {
-  const w = width / labels.length
-  return (
-    <div className="flex h-full w-full text-black" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
-      {labels.map((l, i) => (
-        <div
-          key={i}
-          className="h-full overflow-hidden"
-          style={{ width: `${w}mm`, borderLeft: i > 0 ? '0.2mm dashed #9ca3af' : undefined }}
-        >
-          {l && <PriceFace label={l} width={w} height={height} />}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function PriceFace({ label, width, height }: { label: PrintLabel; width: number; height: number }) {
-  const price = formatMoney(label.price)
-  const f = priceStickerFit(label.name, price, width, height)
-  return (
-    <div className="flex h-full w-full flex-col items-center justify-center text-center" style={{ padding: `${f.pad}mm` }}>
-      <div className="w-full" style={{ fontSize: `${f.namePt}pt`, lineHeight: NAME_LINE_HEIGHT, overflowWrap: 'anywhere' }}>{label.name}</div>
-      <div className="whitespace-nowrap font-bold" style={{ fontSize: `${f.pricePt}pt`, lineHeight: 1, marginTop: `${f.gap}mm` }}>{price}</div>
     </div>
   )
 }
