@@ -8,8 +8,14 @@ describe('productLabel', () => {
       barcode: null, internal_barcode: '2000000000015', sku: 'K-1',
     })).toEqual({
       key: 'p1', name: 'Крем', description: 'Нощен крем', price: 12.5,
-      code: '2000000000015', source: '', count: 1,
+      code: '2000000000015', source: '', count: 1, priceOnly: false,
     })
+  })
+
+  it('prints a price-only sticker for a product of kind "Само цена"', () => {
+    expect(productLabel({ id: 'p3', name: 'Шампоан', price: 9.9, barcode: '3800000000002', label_kind: 'price' }).priceOnly).toBe(true)
+    expect(productLabel({ id: 'p4', name: 'Сироп', price: 9.9, label_kind: 'full' }).priceOnly).toBe(false)
+    expect(productLabel({ id: 'p5', name: 'Готов', price: 9.9, label_kind: 'none' }).priceOnly).toBe(false)
   })
 
   it('uses the short web description when there is no description, and no price as null', () => {

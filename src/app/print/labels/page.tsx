@@ -50,9 +50,9 @@ export default async function LabelsPrintPage({ searchParams }: { searchParams: 
   return <LabelSheets labels={labels} initialProfiles={profiles} profilesReady={profilesReady} />
 }
 
-const PRODUCT_COLUMNS = 'name, description, wp_short_description, price, barcode, internal_barcode, sku'
-// Until migration 20261112_product_internal_barcode runs there is no internal code:
-// print what there is rather than fail.
+const PRODUCT_COLUMNS = 'name, description, wp_short_description, price, barcode, internal_barcode, sku, label_kind'
+// Until migrations 20261112_product_internal_barcode and _product_label_kind run there is
+// no internal code and no kind: print full labels with what there is rather than fail.
 const PRODUCT_COLUMNS_OLD = 'name, description, wp_short_description, price, barcode, sku'
 
 async function readProduct(supabase: any, id: string): Promise<PrintLabel[]> {
