@@ -8,20 +8,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { CALIBRATION_STEPS, SHEET_HELP, type HelpKey } from '@/lib/labels/sheet-help'
 import { formatMoney } from '@/lib/deliveries/format'
 import { Barcode } from '@/components/labels/barcode'
+import { labelMeta, type PrintLabel } from '@/lib/labels/print-labels'
 import type { SheetProfile } from '@/lib/labels/profiles'
 import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, LINE_HEIGHT, SHEET_PRESETS, correctSpread, labelMetrics, layoutError, paginate, perSheet, type SheetLayout } from '@/lib/labels/sheet'
 
-export type PrintLabel = {
-  key: string
-  name: string
-  description: string
-  price: number | null
-  /** Factory barcode, else the internal code (else SKU); empty for no barcode. */
-  code: string
-  /** Where the line comes from, e.g. "Д-000029". */
-  source: string
-  count: number
-}
+export type { PrintLabel }
 
 const STORAGE_KEY = 'prody_label_sheet_v2'
 const MAX_LABELS = 2000
@@ -278,7 +269,7 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium" title={l.name}>{l.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      {l.source}{l.code ? ` · ${l.code}` : ' · без баркод'} · {formatMoney(l.price)}
+                      {labelMeta(l, formatMoney(l.price))}
                     </div>
                   </div>
                   <Input
