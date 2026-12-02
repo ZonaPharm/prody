@@ -34,14 +34,15 @@ export function ProductInfoButton({ product, className, children }: {
         title="Описание на продукта"
         onClick={e => { e.stopPropagation(); e.preventDefault(); setOpen(true) }}
         className={cn(
-          // 28 px circle, 40 px to tap (the ::after reaches out around it).
-          'absolute z-10 flex h-7 w-7 items-center justify-center rounded-full border border-sky-200 bg-white/95 text-sky-700 shadow-sm',
-          "after:absolute after:-inset-1.5 after:content-['']",
-          'hover:bg-sky-50 hover:text-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500',
+          // A small 18 px dot that hides little of the picture; the ::after makes it
+          // 34 px to tap, so a finger still hits it.
+          'absolute z-10 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-white/85 text-sky-700 shadow-sm ring-1 ring-black/5',
+          "after:absolute after:-inset-2 after:content-['']",
+          'hover:bg-white hover:text-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500',
           className,
         )}
       >
-        <Info className="h-4 w-4" aria-hidden />
+        <Info className="h-3 w-3" strokeWidth={2.5} aria-hidden />
       </button>
       {open && <ProductInfoDialog product={product} onClose={() => setOpen(false)}>{children}</ProductInfoDialog>}
     </>

@@ -221,7 +221,7 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                         ) : (
                           <Package className="h-6 w-6 sm:h-8 sm:w-8 text-slate-300" />
                         )}
-                        <ProductInfoButton product={product} className="pointer-events-auto left-1 top-1 sm:left-1.5 sm:top-1.5">
+                        <ProductInfoButton product={product} className="pointer-events-auto left-0.5 top-0.5 sm:left-1 sm:top-1">
                           {close => (
                             <Button className="h-11 w-full" onClick={() => { onAddToCart(product); close() }}>
                               <Plus className="mr-1 h-4 w-4" /> Добави в количката
@@ -275,7 +275,7 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                         ) : (
                           <Package className="h-6 w-6 sm:h-8 sm:w-8 text-slate-300" />
                         )}
-                        <ProductInfoButton product={product} className="left-1 top-1 sm:left-1.5 sm:top-1.5" />
+                        <ProductInfoButton product={product} className="left-0.5 top-0.5 sm:left-1 sm:top-1" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[15px] sm:text-sm font-medium leading-tight line-clamp-2 sm:min-h-[2.5em] text-slate-700" title={product.name}>{product.name}</p>

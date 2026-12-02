@@ -354,7 +354,7 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
                         ) : (
                           <Package className="h-8 w-8 text-slate-300" />
                         )}
-                        <ProductInfoButton product={{ ...p, image_url: imageMap[p.id] }} className="pointer-events-auto left-1.5 top-1.5">
+                        <ProductInfoButton product={{ ...p, image_url: imageMap[p.id] }} className="pointer-events-auto left-1 top-1">
                           {storeId ? close => (
                             <Button className="h-11 w-full" onClick={() => { add(); close() }}>
                               <Plus className="mr-1 h-4 w-4" /> {inBasket ? 'Още 1 в заявката' : 'Добави в заявката'}
