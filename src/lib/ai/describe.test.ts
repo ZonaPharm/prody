@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  cleanSetting, describeMessages, effectiveRules, pageForPrompt, parseProposal, shortenMessage, tooLongForLabel,
+  cleanSetting, describeMessages, effectiveRules, findSections, pageForPrompt, parseProposal, shortenMessage, tooLongForLabel,
+  withPageSections,
   type DescribeInput,
 } from './describe'
 import type { PageInfo } from '@/lib/assistant/web'
@@ -112,5 +113,61 @@ describe('settings', () => {
     expect(effectiveRules('Общи', 'Мои')).toBe('Общи')
     expect(effectiveRules(' ', 'Мои')).toBe('Мои')
     expect(effectiveRules('', null)).toBe('')
+  })
+})
+
+describe('findSections', () => {
+  it('finds usage and ingredients under their headings, up to the next heading', () => {
+    const text = [
+      'Описание', 'Богат дневен крем за зряла кожа.',
+      'Начин на употреба', 'Нанесете сутрин като последна стъпка.', 'Подходящ под грим.',
+      'Пълен състав (INCI)', 'AQUA, GLYCERIN, SQUALANE.',
+      'Отзиви', '5 звезди',
+    ].join('\n')
+    expect(findSections(text)).toEqual({
+      usage: 'Нанесете сутрин като последна стъпка.\nПодходящ под грим.',
+      ingredients: 'AQUA, GLYCERIN, SQUALANE.',
+    })
+  })
+
+  it('reads a heading with the text on the same line, and the other names', () => {
+    const text = 'Състав: Aqua, Glycerin, Tocopherol.\nПротивопоказания\nНе се препоръчва при бременност.\nДозировка: по 1 таблетка дневно.'
+    expect(findSections(text)).toEqual({
+      ingredients: 'Aqua, Glycerin, Tocopherol.',
+      warnings: 'Не се препоръчва при бременност.',
+      usage: 'по 1 таблетка дневно.',
+    })
+  })
+
+  it('skips a menu word with nothing under it and a sentence that only starts with the word', () => {
+    expect(findSections('Употреба\nСъстав\nОписание\nКрем.')).toEqual({})
+    expect(findSections('Употребата на този крем прави кожата мека и гладка за целия ден.')).toEqual({})
+  })
+})
+
+describe('withPageSections', () => {
+  it('fills only what the model left out', () => {
+    expect(withPageSections({ description: 'Крем.', usage: 'Вечер.' }, { usage: 'Сутрин.', ingredients: 'Aqua' }))
+      .toEqual({ description: 'Крем.', usage: 'Вечер.', ingredients: 'Aqua' })
+  })
+})
+
+describe('describeMessages with page sections', () => {
+  it('gives the found sections apart and asks to fill them', () => {
+    const [sys, user] = describeMessages({ ...base, sections: { ingredients: 'AQUA, GLYCERIN' } })
+    expect(text(sys)).toContain('задължително ги попълни')
+    expect(text(user)).toContain('<раздели от страницата>')
+    expect(text(user)).toContain('Състав:\nAQUA, GLYCERIN')
+  })
+})
+
+describe('findSections joins a list broken by the layout', () => {
+  it('keeps INCI on one line', () => {
+    expect(findSections('Състав\nAQUA, SODIUM LAURETH SULFATE, COCAMIDOPROPYL\n\nBETAINE, PARFUM,\n\nCITRIC ACID\nОтзиви').ingredients)
+      .toBe('AQUA, SODIUM LAURETH SULFATE, COCAMIDOPROPYL BETAINE, PARFUM, CITRIC ACID')
+  })
+  it('keeps the lines of a usage text', () => {
+    expect(findSections('Начин на употреба\nВъзрастни: по 1 таблетка.\n\nДеца: по половин.').usage)
+      .toBe('Възрастни: по 1 таблетка.\n\nДеца: по половин.')
   })
 })

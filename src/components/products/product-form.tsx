@@ -197,7 +197,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) { setAiError(data.error || 'AI грешка'); return }
-      setAiResult({ proposal: data.proposal, pageNote: data.pageNote ?? null, usedPage: Boolean(data.usedPage) })
+      setAiResult({ proposal: data.proposal, pageNote: data.pageNote ?? null, usedPage: Boolean(data.usedPage), missing: Array.isArray(data.missing) ? data.missing : [] })
     } catch {
       setAiError('Грешка при свързване с AI')
     } finally {

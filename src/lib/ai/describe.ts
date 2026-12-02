@@ -55,6 +55,8 @@ export type DescribeInput = {
   examples: string
   /** About how many characters of description fit on the product's label, or null: no limit (not on the label). */
   labelMax: number | null
+  /** Usage, ingredients and warnings as found on the page (findSections), given to the model apart. */
+  sections?: PageSections
 }
 
 export type Proposal = Partial<Record<TextField, string>>
@@ -94,9 +96,10 @@ export function describeMessages(input: DescribeInput): ChatMessage[] {
     'Полетата:',
     `- "description": ${limit}`,
     '- "wpDescription": по-дълго описание за сайта, няколко абзаца, обикновен текст (без HTML).',
-    '- "usage": начин на употреба.',
-    '- "ingredients": състав (както е в източника, може и на латиница).',
-    '- "warnings": предупреждения и противопоказания.',
+    '- "usage": начин на употреба / приложение / дозировка, както е в източника (може да го изгладиш, без да махаш нещо).',
+    '- "ingredients": състав / съставки / INCI / активни вещества, дословно както е в източника (може и на латиница).',
+    '- "warnings": предупреждения, противопоказания, „Внимание“, странични ефекти, условия на съхранение.',
+    'Ако в източника има такива раздели, задължително ги попълни: те не се съкращават и не се пропускат, за разлика от „description“.',
     '',
     'Отговори само с JSON обект с тези пет ключа и текстове за стойности, без нищо друго.',
     rules ? `\nПравила от аптеката (спазвай ги):\n${rules}` : '',
@@ -117,11 +120,83 @@ export function describeMessages(input: DescribeInput): ChatMessage[] {
     '<продукт>', product, '</продукт>',
     '',
     input.page ? ['<източник>', pageForPrompt(input.page), '</източник>'].join('\n') : 'Няма страница на източника: пиши само от сегашните текстове.',
+    ...sectionsForPrompt(input.sections),
     '',
     'Напиши полетата.',
   ].join('\n')
 
   return [{ role: 'system', content: system }, { role: 'user', content: user }]
+}
+
+// ---------------------------------------------------------------------------
+// Usage, ingredients and warnings straight from the page: found by their headings,
+// so they are filled even when the model leaves them out.
+// ---------------------------------------------------------------------------
+
+export const SECTION_FIELDS = ['usage', 'ingredients', 'warnings'] as const
+export type SectionField = (typeof SECTION_FIELDS)[number]
+export type PageSections = Partial<Record<SectionField, string>>
+
+const HEADINGS: { field: SectionField; re: RegExp }[] = [
+  { field: 'usage', re: /^(начин\s+на\s+(употреба|приложение|прием|приемане|използване)|указания\s+за\s+употреба|употреба|приложение|дозировка|препоръчителн[аи]\s+(доза|дневна\s+доза)|how\s+to\s+use|directions(\s+for\s+use)?|usage)(?![\p{L}\p{N}])/iu },
+  { field: 'ingredients', re: /^((пълен\s+)?(състав|съставки)|активни\s+(съставки|вещества)|inci|ingredients|composition)(?![\p{L}\p{N}])/iu },
+  { field: 'warnings', re: /^(предупреждени[ея]|противопоказания|внимание|специални\s+указания|странични\s+(ефекти|реакции)|warnings?|caution)(?![\p{L}\p{N}])/iu },
+]
+/** Other headings on a product page: a section ends where one of them starts. */
+const OTHER_HEADING = /^(описание|ползи|предимства|характеристики|подходящ\s+за|за\s+кого|отзиви|ревюта|доставка|плащане|връщане|подобни\s+продукти|свързани\s+продукти|може\s+да\s+харесате|често\s+задавани|въпроси|допълнителна\s+информация|съхранение|опаковка|производител|марка|description|reviews|benefits)(?![\p{L}\p{N}])/iu
+const SECTION_MAX = 3000
+
+function headingOf(line: string): { field: SectionField | null; rest: string } | null {
+  const l = line.trim()
+  for (const h of HEADINGS) {
+    const m = h.re.exec(l)
+    if (!m) continue
+    const rest = l.slice(m[0].length).replace(/^\s*(\([^)]{0,20}\))?\s*[:：\-–—]?\s*/, '')
+    // A heading line is short; a long line that only starts with the word is text.
+    if (!rest || /^[:：]/.test(l.slice(m[0].length).trim()) || l.length <= 40) return { field: h.field, rest }
+  }
+  if (l.length <= 40 && OTHER_HEADING.test(l)) return { field: null, rest: '' }
+  return null
+}
+
+/** The usage, ingredients and warnings sections of a page's text, by their headings (first of each). */
+export function findSections(text: string): PageSections {
+  const out: PageSections = {}
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const h = headingOf(lines[i])
+    if (!h?.field || out[h.field]) continue
+    const body: string[] = h.rest ? [h.rest] : []
+    let size = h.rest.length
+    for (let j = i + 1; j < lines.length && size < SECTION_MAX; j++) {
+      const line = lines[j].trim()
+      if (headingOf(line)) break
+      if (!line) { if (body.length && body[body.length - 1] !== '') body.push(''); continue }
+      body.push(line)
+      size += line.length
+    }
+    const t = body.join('\n')
+      // A list broken across lines by the page's layout (INCI in capitals, items after commas) is one line.
+      .replace(/,[ \t]*\n+[ \t]*/g, ', ')
+      .replace(/([A-Z0-9-])\n+(?=[A-Z])/g, '$1 ')
+      .replace(/\n{3,}/g, '\n\n').trim().slice(0, SECTION_MAX)
+    // A heading with next to nothing under it (a tab title, a menu item) is not a section.
+    if (t.length >= 8) out[h.field] = t
+  }
+  return out
+}
+
+function sectionsForPrompt(sections: PageSections | undefined): string[] {
+  const found = SECTION_FIELDS.filter(f => sections?.[f])
+  if (!found.length) return []
+  return ['', '<раздели от страницата>', ...found.map(f => `${FIELD_LABEL[f]}:\n${sections![f]}`), '</раздели от страницата>']
+}
+
+/** The model's proposal with the page's own sections where it left them out. */
+export function withPageSections(p: Proposal, sections: PageSections): Proposal {
+  const out = { ...p }
+  for (const f of SECTION_FIELDS) if (!out[f]?.trim() && sections[f]) out[f] = sections[f]
+  return out
 }
 
 /** The message that asks for a shorter description when the first one is too long for the label. */

@@ -3,7 +3,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { aiAdmin } from '@/lib/ai/admin-access'
 import { readStyle } from '@/lib/ai/style-store'
 import {
-  describeMessages, effectiveRules, parseProposal, shortenMessage, tooLongForLabel, type ProductTexts,
+  SECTION_FIELDS, describeMessages, effectiveRules, findSections, parseProposal, shortenMessage, tooLongForLabel,
+  withPageSections, type ProductTexts,
 } from '@/lib/ai/describe'
 import { callDeepSeek, deepseekConfigured, deepseekErrorText, type ChatMessage } from '@/lib/assistant/deepseek'
 import { checkCap } from '@/lib/assistant/pricing'
@@ -69,8 +70,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: `${pageNote ?? 'Няма от какво да пиша.'} Напишете няколко думи в описанието и опитайте пак.` }, { status: 422 })
   }
 
+  // Usage, ingredients and warnings found on the page by their headings: given to the
+  // model apart, and put in where it leaves them out.
+  const sections = page ? findSections(page.text) : {}
   const messages: ChatMessage[] = describeMessages({
-    name, current, page, labelMax,
+    name, current, page, labelMax, sections,
     rules: effectiveRules(style.rules, access.ownInstructions),
     examples: style.examples,
   })
@@ -92,7 +96,10 @@ export async function POST(request: Request) {
         if (shorter.description) proposal = { ...proposal, ...shorter }
       } catch { /* keep the first answer */ }
     }
-    return NextResponse.json({ proposal, pageNote, usedPage: !!page })
+    proposal = withPageSections(proposal, sections)
+    // What the page did not have, so the form can say so instead of leaving it to guess.
+    const missing = page ? SECTION_FIELDS.filter(f => !proposal[f]) : []
+    return NextResponse.json({ proposal, pageNote, usedPage: !!page, missing })
   } catch (err) {
     if (err instanceof Error && /нужния вид|не намери/.test(err.message)) return NextResponse.json({ error: err.message }, { status: 502 })
     console.error('describe failed:', err)
