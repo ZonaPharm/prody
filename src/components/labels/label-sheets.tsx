@@ -10,6 +10,7 @@ import { formatMoney } from '@/lib/deliveries/format'
 import { Barcode } from '@/components/labels/barcode'
 import { labelMeta, type PrintLabel } from '@/lib/labels/print-labels'
 import type { SheetProfile } from '@/lib/labels/profiles'
+import { countText, pricePt, toCells, type Cell } from '@/lib/labels/cells'
 import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, LINE_HEIGHT, SHEET_PRESETS, correctSpread, labelMetrics, layoutError, paginate, perSheet, type SheetLayout } from '@/lib/labels/sheet'
 
 export type { PrintLabel }
@@ -97,6 +98,8 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
   const [layout, setLayout] = useState<SheetLayout>(DEFAULT_LAYOUT)
   const [draft, setDraft] = useState<Record<string, string>>(() => draftOf(DEFAULT_LAYOUT))
   const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries(labels.map(l => [l.key, l.count])))
+  /** Price-only sticker per row: from the product's kind, can be changed here for this print. */
+  const [priceOnly, setPriceOnly] = useState<Record<string, boolean>>(() => Object.fromEntries(labels.map(l => [l.key, l.priceOnly])))
   const [start, setStart] = useState(1)
   const [outline, setOutline] = useState(false)
   /** A test sheet: every cell numbered and marked, no products. */
@@ -192,15 +195,17 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
   }
 
   const list = useMemo(() => {
-    const out: PrintLabel[] = []
+    const out: { label: PrintLabel; priceOnly: boolean }[] = []
     for (const l of labels) {
       const n = Math.max(0, Math.min(MAX_LABELS, Math.floor(counts[l.key] ?? 0)))
-      for (let i = 0; i < n && out.length < MAX_LABELS; i++) out.push(l)
+      const p = Boolean(priceOnly[l.key])
+      for (let i = 0; i < n && out.length < MAX_LABELS; i++) out.push({ label: l, priceOnly: p })
     }
     return out
-  }, [labels, counts])
+  }, [labels, counts, priceOnly])
+  const priceCount = list.filter(x => x.priceOnly).length
   const n = perSheet(sheet)
-  const pages: (PrintLabel | null)[][] = testSheet ? [Array<null>(n).fill(null)] : paginate(list, sheet, Math.min(start, n))
+  const pages: (Cell<PrintLabel> | null)[][] = testSheet ? [Array<null>(n).fill(null)] : paginate(toCells(list), sheet, Math.min(start, n))
   const canPrint = testSheet || list.length > 0
 
   const num = (v: string) => {
@@ -249,7 +254,7 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
           <p className="text-muted-foreground">
             {testSheet
               ? `Пробен лист: ${n} номерирани рамки с кръстче в средата.`
-              : `${list.length} ${list.length === 1 ? 'етикет' : 'етикета'} на ${pages.length} ${pages.length === 1 ? 'лист' : 'листа'}.`}
+              : `${countText(list.length - priceCount, priceCount)} на ${pages.length} ${pages.length === 1 ? 'лист' : 'листа'}.`}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Button onClick={() => { setPdfHint(false); window.print() }} disabled={!canPrint}><Printer className="mr-2 h-4 w-4" />Печат</Button>
@@ -271,6 +276,14 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
                     <div className="text-xs text-muted-foreground">
                       {labelMeta(l, formatMoney(l.price))}
                     </div>
+                    <label className="mt-1 flex w-fit items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(priceOnly[l.key])}
+                        onChange={e => setPriceOnly(p => ({ ...p, [l.key]: e.target.checked }))}
+                      />
+                      Само цена (по 2 в клетка)
+                    </label>
                   </div>
                   <Input
                     type="number"
@@ -409,7 +422,13 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
                       height: `${sheet.height}mm`,
                     }}
                   >
-                    {testSheet ? <TestFace n={ci + 1} /> : l && <LabelFace label={l} width={sheet.width} height={sheet.height} />}
+                    {testSheet ? (
+                      <TestFace n={ci + 1} />
+                    ) : l?.kind === 'full' ? (
+                      <LabelFace label={l.label} width={sheet.width} height={sheet.height} />
+                    ) : l?.kind === 'price' ? (
+                      <PriceCell labels={l.labels} width={sheet.width} height={sheet.height} />
+                    ) : null}
                   </div>
                 )
               })}
@@ -486,5 +505,37 @@ function LabelFace({ label, width, height }: { label: PrintLabel; width: number;
       {label.code && <Barcode code={label.code} height={m.barH} maxWidth={width - 2 * m.pad} textPt={m.codePt} />}
       <div className="whitespace-nowrap font-bold" style={{ fontSize: line(m.pricePt), lineHeight: 1, marginTop: `${m.gap}mm` }}>{formatMoney(label.price)}</div>
     </div>
+  )
+}
+
+/**
+ * A cell of price-only stickers ("Само цена"): side by side, a dashed line to cut along
+ * between them. Each has the price, big, and the product's name in small print under it,
+ * so the stickers can be matched to the products.
+ */
+function PriceCell({ labels, width, height }: { labels: (PrintLabel | null)[]; width: number; height: number }) {
+  const w = width / labels.length
+  return (
+    <div className="flex h-full w-full text-black" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+      {labels.map((l, i) => (
+        <div
+          key={i}
+          className="flex h-full flex-col items-center justify-center overflow-hidden text-center"
+          style={{ width: `${w}mm`, padding: '0 0.8mm', borderLeft: i > 0 ? '0.2mm dashed #9ca3af' : undefined }}
+        >
+          {l && <PriceFace label={l} width={w} height={height} />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PriceFace({ label, width, height }: { label: PrintLabel; width: number; height: number }) {
+  const text = formatMoney(label.price)
+  return (
+    <>
+      <div className="whitespace-nowrap font-bold" style={{ fontSize: `${pricePt(text, width, height)}pt`, lineHeight: 1 }}>{text}</div>
+      <div className="w-full truncate" style={{ fontSize: '5pt', lineHeight: 1.15, marginTop: '1mm' }}>{label.name}</div>
+    </>
   )
 }
