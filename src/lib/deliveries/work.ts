@@ -135,6 +135,8 @@ export type TripListRow = {
 const TRIP_SELECT =
   'id, number, status, notes, created_at, departed_at, completed_at, cancelled_at, cancel_reason, driver_id, ' +
   'planned_driver_id, planned_date, planned_time, carrier, planned_driver:users!trips_planned_driver_id_fkey(display_name), ' +
+  'handover_mode, handover_user_id, handover_date, handover_from, handover_to, handover_office_code, handover_office_name, pickup_request_id, ' +
+  'handover_user:users!trips_handover_user_id_fkey(display_name), ' +
   'creator:users!trips_created_by_fkey(display_name), driver:users!trips_driver_id_fkey(display_name), ' +
   'canceller:users!trips_cancelled_by_fkey(display_name)'
 
@@ -213,6 +215,12 @@ export type ShipmentView = {
   waybill_number: string | null
   carrier_price: number | null
   carrier_status: string | null
+  carrier_status_at: string | null
+  /** "Вземи от куриера" (migration 20261204_courier_handover): what the store takes at delivery, where it goes. */
+  collect_note: string | null
+  collect_to_store_id: string | null
+  collect_to_store: string | null
+  collect_done_at: string | null
   /** When it reached the store ("Получена"); for our own driver the moment it left. */
   arrived_at: string | null
   arrival_source: string | null
@@ -237,12 +245,41 @@ export type TripDetail = {
   planned_date: string | null
   planned_time: string | null
   carrier: string | null
+  /** How a courier trip reaches the courier (migration 20261204_courier_handover). */
+  handover: TripHandover
   shipments: ShipmentView[]
+}
+
+export type TripHandover = {
+  mode: 'dropoff' | 'pickup' | null
+  person_id: string | null
+  person: string | null
+  date: string | null
+  from: string | null
+  to: string | null
+  office_code: string | null
+  office: string | null
+  pickup_request_id: string | null
+}
+
+export function toHandover(t: any): TripHandover {
+  return {
+    mode: t.handover_mode ?? null,
+    person_id: t.handover_user_id ?? null,
+    person: t.handover_user?.display_name ?? null,
+    date: t.handover_date ?? null,
+    from: t.handover_from ? String(t.handover_from).slice(0, 5) : null,
+    to: t.handover_to ? String(t.handover_to).slice(0, 5) : null,
+    office_code: t.handover_office_code ?? null,
+    office: t.handover_office_name ?? null,
+    pickup_request_id: t.pickup_request_id ?? null,
+  }
 }
 
 const SHIPMENT_SELECT =
   'id, number, trip_id, store_id, status, box_count, packed_at, sent_at, received_at, ' +
-  'carrier, waybill_number, carrier_price, carrier_status, arrived_at, arrival_source, ' +
+  'carrier, waybill_number, carrier_price, carrier_status, carrier_status_at, arrived_at, arrival_source, ' +
+  'collect_note, collect_to_store_id, collect_done_at, collect_to:stores!shipments_collect_to_store_id_fkey(name), ' +
   'store:stores!shipments_store_id_fkey(name), ' +
   'packer:users!shipments_packed_by_fkey(display_name), sender:users!shipments_sent_by_fkey(display_name), ' +
   'receiver:users!shipments_received_by_fkey(display_name)'
@@ -294,6 +331,11 @@ function toShipment(s: any, lines: any[]): ShipmentView {
     waybill_number: s.waybill_number ?? null,
     carrier_price: s.carrier_price == null ? null : Number(s.carrier_price),
     carrier_status: s.carrier_status ?? null,
+    carrier_status_at: s.carrier_status_at ?? null,
+    collect_note: s.collect_note ?? null,
+    collect_to_store_id: s.collect_to_store_id ?? null,
+    collect_to_store: s.collect_to?.name ?? null,
+    collect_done_at: s.collect_done_at ?? null,
     arrived_at: s.arrived_at ?? null,
     arrival_source: s.arrival_source ?? null,
     lines: lines
@@ -334,6 +376,7 @@ export async function getTripDetail(supabase: any, id: string): Promise<TripDeta
     planned_date: t.planned_date ?? null,
     planned_time: t.planned_time ? String(t.planned_time).slice(0, 5) : null,
     carrier: t.carrier ?? null,
+    handover: toHandover(t),
     shipments: (ships ?? []).map((s: any) => toShipment(s, lines)).sort((a: ShipmentView, b: ShipmentView) => a.store_name.localeCompare(b.store_name, 'bg')),
   }
 }

@@ -28,7 +28,8 @@ import { whenText } from '@/lib/deliveries/notify-text'
 import { NextStep, StepTrail } from './step-trail'
 import { OfficeStockButton, type StoreChoice } from './office-stock-dialog'
 import { Meta, Note, PageHeader } from '@/components/ui/text'
-import { CARRIERS, CARRIER_NAME, isCarrier, normaliseWaybill, trackingUrl } from '@/lib/deliveries/carriers'
+import { CARRIERS, CARRIER_NAME, isCarrier, normaliseWaybill, trackingUrl, type Carrier } from '@/lib/deliveries/carriers'
+import { CollectRow, CourierSync, HandoverSection, WaybillApi, type CourierApi, type StorePick } from './courier-parts'
 
 /**
  * One trip: its shipments by store, each packed with its own checklist; then
@@ -42,13 +43,17 @@ import { CARRIERS, CARRIER_NAME, isCarrier, normaliseWaybill, trackingUrl } from
  * shipment gets its waybill, the person in Офис hands the boxes over, and the stock
  * waits "при куриера" until it reaches the store ("Получена").
  */
-export function TripView({ trip, drivers, ready = [], today, stores = [] }: {
+export function TripView({ trip, drivers, ready = [], today, stores = [], api, collectStores = [] }: {
   trip: TripDetail
   drivers: DriverOption[]
   ready?: StoreReadyView[]
   today: string
   /** Stores that can get a shipment, for "Добави от Офис". */
   stores?: StoreChoice[]
+  /** Per courier: why its API cannot be used here (no keys), or null when it can. */
+  api?: CourierApi
+  /** Where things taken from the courier can go (active stores and Офис). */
+  collectStores?: StorePick[]
 }) {
   const live = trip.shipments.filter(s => s.status !== 'cancelled')
   const courier = isCarrier(trip.carrier) ? trip.carrier : null
@@ -63,6 +68,7 @@ export function TripView({ trip, drivers, ready = [], today, stores = [] }: {
   const [planOpen, setPlanOpen] = useState(false)
   const open = trip.status === 'open'
   const journey = tripJourney(trip)
+  const courierApi = courier ? (api ? api[courier] : 'Няма връзка с куриера: въведете товарителницата на ръка.') : null
 
   return (
     <div className="space-y-4">
@@ -149,6 +155,9 @@ export function TripView({ trip, drivers, ready = [], today, stores = [] }: {
         </section>
       )}
 
+      {open && courier && <HandoverSection trip={trip} carrier={courier} drivers={drivers} today={today} api={courierApi} />}
+      {courier && trip.status === 'departed' && <CourierSync />}
+
       {open && ready.length > 0 && <AddToTrip trip={trip} ready={ready} />}
 
       <div className="space-y-3">
@@ -190,11 +199,17 @@ export function TripView({ trip, drivers, ready = [], today, stores = [] }: {
               <div className="px-4 py-2 text-xs text-muted-foreground flex flex-wrap gap-x-4">
                 {s.packer && <span>Опаковал: {s.packer}{s.packed_at ? `, ${sofiaDateTime(s.packed_at)}` : ''}</span>}
                 {s.sender && <span>{isCarrier(s.carrier) ? 'Предаде на куриера' : 'Шофьор'}: {s.sender}{s.sent_at ? `, ${sofiaDateTime(s.sent_at)}` : ''}</span>}
+                {isCarrier(s.carrier) && s.carrier_status && !s.arrived_at && (
+                  <span>{CARRIER_NAME[s.carrier]}: {s.carrier_status}{s.carrier_status_at ? `, ${sofiaDateTime(s.carrier_status_at)}` : ''}</span>
+                )}
                 {isCarrier(s.carrier) && s.arrived_at && <span>Получена: {sofiaDateTime(s.arrived_at)}{ARRIVAL_SOURCE[s.arrival_source ?? ''] ? ` (${ARRIVAL_SOURCE[s.arrival_source ?? '']})` : ''}</span>}
                 {s.receiver && <span>Приел: {s.receiver}{s.received_at ? `, ${sofiaDateTime(s.received_at)}` : ''}</span>}
               </div>
               {courier && s.status !== 'cancelled' && (
-                <WaybillRow shipment={s} carrier={courier} editable={s.status === 'packing' || s.status === 'packed' || (s.status === 'sent' && !s.arrived_at)} tripOpen={open} />
+                <WaybillRow shipment={s} carrier={courier} api={courierApi} editable={s.status === 'packing' || s.status === 'packed' || (s.status === 'sent' && !s.arrived_at)} tripOpen={open} />
+              )}
+              {courier && s.status !== 'cancelled' && (
+                <CollectRow shipment={s} stores={collectStores} editable={s.status !== 'received' && !s.collect_done_at} />
               )}
               {s.lines.length > 0 && (
                 <table className="w-full text-sm">
@@ -338,14 +353,16 @@ const ARRIVAL_SOURCE: Record<string, string> = {
  * its price. It can be corrected until the shipment reaches the store; the number then
  * links to the courier's tracking page.
  */
-function WaybillRow({ shipment, carrier, editable, tripOpen }: {
+function WaybillRow({ shipment, carrier, api, editable, tripOpen }: {
   shipment: ShipmentView
-  carrier: string
+  carrier: Carrier
+  api: string | null
   editable: boolean
   tripOpen: boolean
 }) {
   const router = useRouter()
-  const [editing, setEditing] = useState(!shipment.waybill_number && editable)
+  // With the courier's API the waybill is made by a button; typing stays one click away.
+  const [editing, setEditing] = useState(!shipment.waybill_number && editable && !!api)
   const [number, setNumber] = useState(shipment.waybill_number ?? '')
   const [price, setPrice] = useState(shipment.carrier_price != null ? String(shipment.carrier_price) : '')
   const [busy, setBusy] = useState(false)
@@ -386,7 +403,8 @@ function WaybillRow({ shipment, carrier, editable, tripOpen }: {
             )}
           </>
         ) : <span className="text-amber-700">няма товарителница</span>}
-        {editable && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setEditing(true)}>{shipment.waybill_number ? 'Поправи' : 'Въведи'}</Button>}
+        {editable && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setEditing(true)}>{shipment.waybill_number ? 'Поправи' : 'Въведи на ръка'}</Button>}
+        <WaybillApi shipment={shipment} carrier={carrier} api={api} tripOpen={tripOpen} />
       </div>
     )
   }
@@ -410,6 +428,7 @@ function WaybillRow({ shipment, carrier, editable, tripOpen }: {
       {number.trim() !== '' && cleanNumber == null && <p className="text-xs text-red-600">Само цифри, латински букви и тире, до 40 знака.</p>}
       {!priceOk && <p className="text-xs text-red-600">Цената е число, например 6.50.</p>}
       {error && <p className="text-xs text-red-600">{error}</p>}
+      {api && !shipment.waybill_number && <p className="text-xs text-muted-foreground">{api}</p>}
     </div>
   )
 }
