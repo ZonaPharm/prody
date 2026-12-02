@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import { deliveryItemLabel, labelMeta, productLabel } from './print-labels'
+
+describe('productLabel', () => {
+  it('prints one label of the product, with no delivery number', () => {
+    expect(productLabel({
+      id: 'p1', name: 'Крем', description: '<p>Нощен&nbsp;крем</p>', price: '12.50',
+      barcode: null, internal_barcode: '2000000000015', sku: 'K-1',
+    })).toEqual({
+      key: 'p1', name: 'Крем', description: 'Нощен крем', price: 12.5,
+      code: '2000000000015', source: '', count: 1, priceOnly: false,
+    })
+  })
+
+  it('prints a price-only sticker for a product of kind "Само цена"', () => {
+    expect(productLabel({ id: 'p3', name: 'Шампоан', price: 9.9, barcode: '3800000000002', label_kind: 'price' }).priceOnly).toBe(true)
+    expect(productLabel({ id: 'p4', name: 'Сироп', price: 9.9, label_kind: 'full' }).priceOnly).toBe(false)
+    expect(productLabel({ id: 'p5', name: 'Готов', price: 9.9, label_kind: 'none' }).priceOnly).toBe(false)
+  })
+
+  it('uses the short web description when there is no description, and no price as null', () => {
+    const l = productLabel({ id: 'p2', name: 'Чай', description: '', wp_short_description: 'Билков', price: null, barcode: '3800000000001' })
+    expect(l.description).toBe('Билков')
+    expect(l.price).toBeNull()
+    expect(l.code).toBe('3800000000001')
+  })
+})
+
+describe('deliveryItemLabel', () => {
+  it('counts the units still without a label and names the delivery', () => {
+    const l = deliveryItemLabel({
+      id: 'i1', received_qty: 10, labelled_qty: 3, delivery: { number: 29 },
+      product: { name: 'Крем', price: 5, barcode: '3800000000001' },
+    })
+    expect(l).toMatchObject({ key: 'i1', name: 'Крем', count: 7, price: 5, code: '3800000000001' })
+    expect(l.source).toMatch(/29/)
+  })
+
+  it('never goes below zero and copes with a missing product', () => {
+    const l = deliveryItemLabel({ id: 'i2', received_qty: 2, labelled_qty: 5, product: null })
+    expect(l.count).toBe(0)
+    expect(l.name).toBe('—')
+    expect(l.code).toBe('')
+  })
+})
+
+describe('labelMeta', () => {
+  it('leaves out the empty source for a catalogue label', () => {
+    expect(labelMeta({ source: '', code: '200123' }, '1,00 €')).toBe('200123 · 1,00 €')
+  })
+  it('keeps the delivery and says when there is no barcode', () => {
+    expect(labelMeta({ source: 'Д-000029', code: '' }, '1,00 €')).toBe('Д-000029 · без баркод · 1,00 €')
+  })
+})

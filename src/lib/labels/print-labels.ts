@@ -1,0 +1,66 @@
+import { labelCode } from '@/lib/barcodes'
+import { formatDeliveryNumber } from '@/lib/deliveries/format'
+import { plainText } from '@/lib/labels/sheet'
+
+/** One kind of label on the sheet page, with how many of it to print. */
+export type PrintLabel = {
+  key: string
+  name: string
+  description: string
+  price: number | null
+  /** Factory barcode, else the internal code (else SKU); empty for no barcode. */
+  code: string
+  /** Where the line comes from, e.g. "Д-000029"; empty when printed from the catalogue. */
+  source: string
+  count: number
+  /** "Само цена": a small sticker with the price only, two to a cell (lib/labels/cells). */
+  priceOnly: boolean
+}
+
+type ProductRow = {
+  name?: string | null
+  description?: string | null
+  wp_short_description?: string | null
+  price?: number | string | null
+  barcode?: string | null
+  internal_barcode?: string | null
+  sku?: string | null
+  label_kind?: string | null
+}
+
+function face(p: ProductRow | null | undefined) {
+  return {
+    name: p?.name ?? '—',
+    description: plainText(p?.description) || plainText(p?.wp_short_description),
+    price: p?.price == null ? null : Number(p.price),
+    code: labelCode(p ?? {}),
+    // Without the column (old database) a full label, as printed so far.
+    priceOnly: p?.label_kind === 'price',
+  }
+}
+
+/** A delivery line from "Етикетиране": as many labels as units still without one. */
+export function deliveryItemLabel(r: {
+  id: string
+  received_qty?: number | null
+  labelled_qty?: number | null
+  delivery?: { number?: number | null } | null
+  product?: ProductRow | null
+}): PrintLabel {
+  return {
+    key: r.id,
+    ...face(r.product),
+    source: formatDeliveryNumber(r.delivery?.number ?? null),
+    count: Math.max(0, (r.received_qty ?? 0) - (r.labelled_qty ?? 0)),
+  }
+}
+
+/** A product from the catalogue: one label to start with, the count is changed on the page. */
+export function productLabel(p: ProductRow & { id: string }): PrintLabel {
+  return { key: p.id, ...face(p), source: '', count: 1 }
+}
+
+/** The small line under the name in the list: source, code and price, the empty ones left out. */
+export function labelMeta(l: Pick<PrintLabel, 'source' | 'code'>, price: string): string {
+  return [l.source, l.code || 'без баркод', price].filter(Boolean).join(' · ')
+}

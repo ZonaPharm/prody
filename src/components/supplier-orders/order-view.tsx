@@ -11,6 +11,8 @@ import { ProductThumb } from '@/components/deliveries/product-picker'
 import { PlanEditor, planNumbers, type PlanText } from '@/components/deliveries/plan-editor'
 import { overPlanned, planRows, planSummary } from '@/lib/deliveries/plan'
 import type { StoreOption } from '@/lib/deliveries/queries'
+import { useStoreStock } from '@/components/deliveries/use-store-stock'
+import { currentStockOf } from '@/lib/deliveries/store-stock'
 import { overPlannedLine, planText, planTotals } from '@/lib/supplier-orders/plan'
 import { OrderStatusBadge } from './order-status-badge'
 import { formatOrderNumber, orderTotals } from '@/lib/supplier-orders/format'
@@ -50,6 +52,9 @@ export function OrderView({ order, stores, text, mailReady, justSent }: {
   // While editing: product_id → typed text per store.
   const [plans, setPlans] = useState<Record<string, PlanText> | null>(null)
   const [planSaved, setPlanSaved] = useState(false)
+  // „сега N“ under each store while the split is being changed.
+  const stockNow = useStoreStock(plans ? order.lines.map(l => l.product.id) : [])
+  const warehouseId = stores.find(s => s.is_warehouse)?.id
 
   function startPlan() {
     setPlanSaved(false)
@@ -326,6 +331,7 @@ export function OrderView({ order, stores, text, mailReady, justSent }: {
                       warehouseName={warehouseName}
                       plan={editing}
                       onChange={plan => setPlans(p => ({ ...(p ?? {}), [l.product.id]: plan }))}
+                      current={currentStockOf(l.product.id, stockNow.stock, stockNow.min, warehouseId) ?? null}
                       disabled={busy === 'plan'}
                     />
                   </div>

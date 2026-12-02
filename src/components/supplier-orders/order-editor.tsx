@@ -8,9 +8,14 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Copy, Loader2, Mail, Phone, Plus, Printer, Search, Store, Trash2, X } from 'lucide-react'
 import { ProductPicker, ProductThumb } from '@/components/deliveries/product-picker'
+import { NewProductDialog } from '@/components/deliveries/new-product-dialog'
 import { PlanEditor, planNumbers, type PlanText } from '@/components/deliveries/plan-editor'
+import { useStoreStock } from '@/components/deliveries/use-store-stock'
+import type { DeliveryProduct } from '@/lib/deliveries/products'
 import { overPlanned, planRows, planSummary } from '@/lib/deliveries/plan'
 import type { StoreOption } from '@/lib/deliveries/queries'
+import { currentStockOf, type CurrentStock } from '@/lib/deliveries/store-stock'
+import { addOrderLine, type OrderLine } from '@/lib/supplier-orders/lines'
 import { formatOrderNumber, orderText, orderTotals, splitForSupplier } from '@/lib/supplier-orders/format'
 import { overPlannedLine, planText, planTotals } from '@/lib/supplier-orders/plan'
 import type { OrderPlan, SupplierContact, SupplierProduct } from '@/lib/supplier-orders/queries'
@@ -28,7 +33,7 @@ import { Empty, Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/
  */
 
 export type LineProduct = { id: string; name: string; sku: string | null; image: string | null; quantity_on_hand: number; status: string }
-type Line = { product: LineProduct; quantity: string; note: string; noteOpen: boolean; hint: number | null; plan: PlanText; planOpen: boolean }
+type Line = OrderLine<LineProduct>
 
 export type OrderDraftInitial = {
   id: string
@@ -57,11 +62,14 @@ export function OrderEditor({
   signature,
   mailReady,
   senderName,
+  categories,
 }: {
   initial: OrderDraftInitial | null
   suppliers: SupplierContact[]
   /** Active stores, the warehouse among them; the warehouse gets what is not split. */
   stores: StoreOption[]
+  /** For „Нов продукт“: the same form as in the catalogue. */
+  categories: { id: string; name: string }[]
   presetSupplierId?: string | null
   signature: string | null
   mailReady: boolean
@@ -91,6 +99,9 @@ export function OrderEditor({
 
   const warehouseName = stores.find(s => s.is_warehouse)?.name ?? 'Офис'
   const shopStores = useMemo(() => stores.filter(s => !s.is_warehouse), [stores])
+  const warehouseId = stores.find(s => s.is_warehouse)?.id
+  // „сега N“ under each store of the split: what it holds at the moment.
+  const stockNow = useStoreStock(lines.map(l => l.product.id))
   const supplier = suppliers.find(s => s.id === supplierId) ?? null
   const inOrder = useMemo(() => new Set(lines.map(l => l.product.id)), [lines])
   const badLines = lines.filter(l => parseQty(l.quantity) == null)
@@ -114,13 +125,13 @@ export function OrderEditor({
 
   function touch() { setDirty(true); setError('') }
 
-  function addProduct(p: LineProduct, hint: number | null = null) {
+  function addProduct(p: LineProduct, hint: number | null = null, quantity: number | null = null) {
     if (inOrder.has(p.id)) {
       qtyRefs.current.get(p.id)?.focus()
       return
     }
     focusNext.current = p.id
-    setLines(ls => [...ls, { product: p, quantity: '', note: '', noteOpen: false, hint, plan: {}, planOpen: false }])
+    setLines(ls => addOrderLine(ls, p, { hint, quantity }).lines)
     touch()
   }
 
@@ -322,9 +333,20 @@ export function OrderEditor({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start" data-testid="order-step-products">
           <section className="min-w-0 space-y-3 rounded-xl border bg-white p-3 lg:order-2" aria-label="Поръчката">
             <SectionTitle count={`${totals.lines} ${totals.lines === 1 ? 'продукт' : 'продукта'}, ${totals.units} бр.`}>Поръчвам от {supplier.name}</SectionTitle>
-            <ProductPicker onPick={p => addProduct({ id: p.id, name: p.name, sku: p.sku, image: p.image, quantity_on_hand: p.quantity_on_hand, status: p.status })} />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-[220px] flex-1">
+                <ProductPicker onPick={p => addProduct(lineProduct(p))} />
+              </div>
+              <NewProductDialog
+                target="order"
+                categories={categories}
+                supplierName={supplier.name}
+                onCreated={(p, qty) => addProduct(lineProduct(p), null, qty)}
+                disabled={!!busy}
+              />
+            </div>
             {lines.length === 0 ? (
-              <Hint>Потърсете продукт горе или натиснете <Plus className="inline h-3.5 w-3.5" /> до продукт от списъка „Обикновено взимаме“. После напишете колко бройки и под реда колко за кой магазин.</Hint>
+              <Hint>Потърсете продукт горе или натиснете <Plus className="inline h-3.5 w-3.5" /> до продукт от списъка „Обикновено взимаме“. Продуктът е нов и го няма в каталога? Натиснете „Нов продукт“. После напишете колко бройки и под реда колко за кой магазин.</Hint>
             ) : (
               <ul className="divide-y rounded-lg border">
                 {lines.map(l => {
@@ -357,6 +379,7 @@ export function OrderEditor({
                         stores={shopStores}
                         warehouseName={warehouseName}
                         productName={l.product.name}
+                        current={currentStockOf(l.product.id, stockNow.stock, stockNow.min, warehouseId) ?? null}
                         onToggle={() => setLines(ls => ls.map(x => (x.product.id === l.product.id ? { ...x, planOpen: !x.planOpen } : x)))}
                         onChange={plan => updateLine(l.product.id, { plan })}
                       />
@@ -445,6 +468,10 @@ export function OrderEditor({
       )}
     </div>
   )
+}
+
+function lineProduct(p: DeliveryProduct): LineProduct {
+  return { id: p.id, name: p.name, sku: p.sku, image: p.image, quantity_on_hand: p.quantity_on_hand, status: p.status }
 }
 
 function SupplierStep({ suppliers, selected, onPick }: { suppliers: SupplierContact[]; selected: string | null; onPick: (id: string) => void }) {
@@ -559,13 +586,15 @@ function SupplierProducts({ supplier, inOrder, onAdd }: {
  * The split of one order line, folded to a line of text until opened: the same
  * fields as in a delivery, one per store, the rest to Офис.
  */
-function LinePlan({ quantity, plan, open, stores, warehouseName, productName, onToggle, onChange }: {
+function LinePlan({ quantity, plan, open, stores, warehouseName, productName, current, onToggle, onChange }: {
   quantity: number
   plan: PlanText
   open: boolean
   stores: StoreOption[]
   warehouseName: string
   productName: string
+  /** What each store holds now; null while loading. */
+  current: CurrentStock | null
   onToggle: () => void
   onChange: (plan: PlanText) => void
 }) {
@@ -586,7 +615,7 @@ function LinePlan({ quantity, plan, open, stores, warehouseName, productName, on
       </button>
       {open && (
         <div className="mt-1.5 rounded-md bg-slate-50 p-2">
-          <PlanEditor quantity={quantity} stores={stores} warehouseName={warehouseName} plan={plan} onChange={onChange} />
+          <PlanEditor quantity={quantity} stores={stores} warehouseName={warehouseName} plan={plan} onChange={onChange} current={current} />
         </div>
       )}
     </div>
