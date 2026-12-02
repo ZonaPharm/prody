@@ -13,6 +13,8 @@ export type PrintLabel = {
   /** Where the line comes from, e.g. "Д-000029"; empty when printed from the catalogue. */
   source: string
   count: number
+  /** "Само цена": a small sticker with the price only, two to a cell (lib/labels/cells). */
+  priceOnly: boolean
 }
 
 type ProductRow = {
@@ -23,6 +25,7 @@ type ProductRow = {
   barcode?: string | null
   internal_barcode?: string | null
   sku?: string | null
+  label_kind?: string | null
 }
 
 function face(p: ProductRow | null | undefined) {
@@ -31,6 +34,8 @@ function face(p: ProductRow | null | undefined) {
     description: plainText(p?.description) || plainText(p?.wp_short_description),
     price: p?.price == null ? null : Number(p.price),
     code: labelCode(p ?? {}),
+    // Without the column (old database) a full label, as printed so far.
+    priceOnly: p?.label_kind === 'price',
   }
 }
 
