@@ -553,8 +553,8 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         </div>
       </div>
 
-      {/* Row 4: Source, Source URL — 2 cols */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Row 4: Source, Source URL and the order date: one row on a computer, the date as wide as a date. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_11rem] gap-4">
         <div className="space-y-2">
           <Label htmlFor="source">Източник</Label>
           <Input id="source" value={source}
@@ -567,14 +567,11 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             onChange={(e) => setSourceUrl(e.target.value)}
             placeholder="https://..." />
         </div>
-      </div>
-
-      {/* Row 4b: Date + Source order date */}
-      <div className="space-y-2">
-        <Label htmlFor="source_order_date">Дата на поръчка</Label>
-        {/* As wide as a date, not the whole row. */}
-        <DateField id="source_order_date" className="w-44" value={sourceOrderDate} allowEmpty
-          onChange={setSourceOrderDate} />
+        <div className="space-y-2">
+          <Label htmlFor="source_order_date">Дата на поръчка</Label>
+          <DateField id="source_order_date" className="w-44 lg:w-full" value={sourceOrderDate} allowEmpty
+            onChange={setSourceOrderDate} />
+        </div>
       </div>
 
       {/* Row 5: Description + AI button */}
