@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Search, Package, Star, Send, Plus } from 'lucide-react'
 import { Note } from '@/components/ui/text'
 import { CategoryPills } from './category-pills'
+import { ProductInfoButton } from '@/components/products/product-info'
 import { Product } from './cart-types'
 import { getImageSrc } from '@/lib/images'
 import { looksLikeCode, matchesCode } from '@/lib/barcodes'
@@ -198,23 +199,37 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                 {inStock.shown.map(product => {
                   const n = inCart[product.id] || 0
                   return (
-                    <button
+                    // The card is a box, not a button, so the „i“ on the picture can be
+                    // its own button; a button underneath covers the card and adds to the cart.
+                    <div
                       key={product.id}
                       data-testid="till-product"
                       className={cn(
                         'relative flex items-center gap-3 rounded-lg border bg-white p-2 text-left transition-all active:scale-[0.99] active:bg-slate-50 sm:block sm:p-3 hover:shadow-md hover:border-slate-300',
                         n > 0 && 'border-emerald-400 ring-1 ring-emerald-400',
                       )}
-                      onClick={() => onAddToCart(product)}
                     >
-                      <div className="h-14 w-14 shrink-0 bg-slate-100 rounded-md flex items-center justify-center overflow-hidden sm:h-auto sm:w-full sm:aspect-square sm:mb-2">
+                      <button
+                        type="button"
+                        aria-label={`Добави ${product.name}`}
+                        className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        onClick={() => onAddToCart(product)}
+                      />
+                      <div className="pointer-events-none relative h-14 w-14 shrink-0 bg-slate-100 rounded-md flex items-center justify-center overflow-hidden sm:h-auto sm:w-full sm:aspect-square sm:mb-2">
                         {product.image_url ? (
                           <img src={getImageSrc(product.image_url)} alt="" loading="lazy" className="w-full h-full object-cover" />
                         ) : (
                           <Package className="h-6 w-6 sm:h-8 sm:w-8 text-slate-300" />
                         )}
+                        <ProductInfoButton product={product} className="pointer-events-auto left-1 top-1 sm:left-1.5 sm:top-1.5">
+                          {close => (
+                            <Button className="h-11 w-full" onClick={() => { onAddToCart(product); close() }}>
+                              <Plus className="mr-1 h-4 w-4" /> Добави в количката
+                            </Button>
+                          )}
+                        </ProductInfoButton>
                       </div>
-                      <div className="min-w-0 flex-1">
+                      <div className="pointer-events-none min-w-0 flex-1">
                         <p className="text-[15px] sm:text-sm font-medium leading-tight line-clamp-2 sm:min-h-[2.5em]" title={product.name}>{product.name}</p>
                         <div className="flex items-center justify-between gap-2 mt-1">
                           <span className="text-base sm:text-sm font-semibold tabular-nums">
@@ -227,17 +242,17 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                       </div>
                       {/* Phone: a clear "add" target on the right; it shows how many are in the cart once added. */}
                       <span className={cn(
-                        'flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-sm font-semibold sm:hidden',
+                        'pointer-events-none relative flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-sm font-semibold sm:hidden',
                         n > 0 ? 'bg-emerald-600 text-white' : 'bg-primary/10 text-primary',
                       )} aria-hidden>
                         {n > 0 ? `${n}` : <Plus className="h-5 w-5" />}
                       </span>
                       {n > 0 && (
-                        <span className="absolute right-2 top-2 hidden rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white sm:block">
+                        <span className="pointer-events-none absolute right-2 top-2 hidden rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white sm:block">
                           {n} в количката
                         </span>
                       )}
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -254,12 +269,13 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                       key={product.id}
                       className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50/30 p-2 text-left sm:block sm:p-3"
                     >
-                      <div className="h-14 w-14 shrink-0 bg-slate-100 rounded-md flex items-center justify-center overflow-hidden opacity-60 sm:h-auto sm:w-full sm:aspect-square sm:mb-2">
+                      <div className="relative h-14 w-14 shrink-0 bg-slate-100 rounded-md flex items-center justify-center overflow-hidden sm:h-auto sm:w-full sm:aspect-square sm:mb-2">
                         {product.image_url ? (
-                          <img src={getImageSrc(product.image_url)} alt="" loading="lazy" className="w-full h-full object-cover grayscale" />
+                          <img src={getImageSrc(product.image_url)} alt="" loading="lazy" className="w-full h-full object-cover grayscale opacity-60" />
                         ) : (
                           <Package className="h-6 w-6 sm:h-8 sm:w-8 text-slate-300" />
                         )}
+                        <ProductInfoButton product={product} className="left-1 top-1 sm:left-1.5 sm:top-1.5" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[15px] sm:text-sm font-medium leading-tight line-clamp-2 sm:min-h-[2.5em] text-slate-700" title={product.name}>{product.name}</p>
