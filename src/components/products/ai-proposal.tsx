@@ -8,7 +8,7 @@ import { Hint, Meta, Note } from '@/components/ui/text'
 import { FIELD_LABEL, TEXT_FIELDS, type ProductTexts, type Proposal, type TextField } from '@/lib/ai/describe'
 import { cn } from '@/lib/utils'
 
-export type AiResult = { proposal: Proposal; pageNote: string | null; usedPage: boolean }
+export type AiResult = { proposal: Proposal; pageNote: string | null; usedPage: boolean; missing?: TextField[] }
 
 /**
  * What „Напиши с AI“ wrote, as a proposal: each text can be changed here and ticked or
@@ -43,6 +43,12 @@ export function AiProposal({ result, current, labelMax, onApply, onCancel }: {
       <div className="text-sm font-medium">Предложение от AI</div>
       {result.pageNote && <Note tone="warn" small>{result.pageNote} Писах само от сегашното описание.</Note>}
       {!result.pageNote && result.usedPage && <Meta>Написано от страницата на източника, по правилата в Настройки → AI.</Meta>}
+      {result.missing && result.missing.length > 0 && (
+        <Note tone="info" small>
+          На страницата няма {result.missing.map(f => FIELD_LABEL[f].toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' и $1')}
+          {' '}(или се зареждат отделно и не се виждат). Тях попълни на ръка.
+        </Note>
+      )}
       <Hint small>Провери текстовете: AI може да сбърка. Можеш да ги поправиш тук. Слагат се само отметнатите.</Hint>
 
       {fields.map(f => {
