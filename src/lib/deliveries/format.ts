@@ -132,6 +132,7 @@ export const SIGNAL_RESOLUTION_LABEL: Record<string, string> = {
   returned_to_supplier: 'Връщане към доставчика',
   found: 'Намерено',
   other: 'Друго',
+  recounted: 'Грешно въведено при приемане, поправено',
 }
 
 export type EventForText = {
@@ -214,6 +215,10 @@ export function eventText(e: EventForText): string {
     }
     case 'signal_resolved':
       return 'Решен сигнал'
+    case 'receipt_corrected': {
+      const why = typeof d.note === 'string' && d.note ? `: ${d.note}` : ''
+      return `Поправено приемане${store ? ` в ${store}` : ''} ${product}: получени ${d.from ?? '—'} → ${d.to ?? '—'} от ${d.qty ?? '—'}${why}`.replace(/\s+/g, ' ').trim()
+    }
     case 'cancelled': {
       const why = typeof d.reason === 'string' && d.reason ? `: ${d.reason}` : ''
       const out = qty > 0 ? `. Извадени ${qty} бр. от наличностите` : ''

@@ -34,7 +34,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
   return (
     <div className="space-y-4 max-w-7xl">
       <DeliveriesTabs active="trips" problems={problems} office={user.role !== 'admin'} />
-      <TripView trip={trip} drivers={drivers} ready={ready} today={sofiaToday()}
+      <TripView trip={trip} drivers={drivers} ready={ready} today={sofiaToday()} canCorrect={user.role === 'admin'}
         stores={stores.filter(s => !s.is_warehouse).map(s => ({ id: s.id, name: s.name }))} />
     </div>
   )

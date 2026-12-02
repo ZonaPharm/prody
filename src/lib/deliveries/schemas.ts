@@ -225,6 +225,15 @@ export const confirmSchema = z.object({
     .max(5000),
 })
 
+/** "Поправи приемането": only the lines that change, and why. */
+export const correctReceiptSchema = z.object({
+  lines: z
+    .array(z.object({ line_id: id, received_qty: units() }))
+    .min(1, 'Няма редове за поправка')
+    .max(3000),
+  note: z.string().trim().min(3, 'Напишете защо поправяте').max(500),
+})
+
 export const SIGNAL_RESOLUTIONS = ['corrected', 'returned_to_supplier', 'found', 'other'] as const
 
 export const resolveSchema = z.object({

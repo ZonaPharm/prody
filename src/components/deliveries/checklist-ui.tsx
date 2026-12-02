@@ -8,10 +8,13 @@ import { AlertTriangle, Check, Loader2, PenLine, X, Lightbulb } from 'lucide-rea
 import {
   KIND_LABEL,
   STEP_KINDS,
+  countLabels,
   kindNeedsQty,
+  otherPart,
   problemError,
   qtyQuestion,
   signalReason,
+  storeCountText,
   type Problem,
   type ProblemKind,
   type RowState,
@@ -111,7 +114,16 @@ export function ProblemButton({ state, onOpen, onClear }: { state: RowState | un
   )
 }
 
-export function ProblemText({ step, problem }: { step: Step; problem: Problem }) {
+export function ProblemText({ step, problem, expected }: { step: Step; problem: Problem; expected?: number }) {
+  const count = step === 'store' && expected != null ? storeCountText(problem, expected) : null
+  if (count) {
+    return (
+      <div className="mt-1 text-sm font-semibold text-red-800" data-testid="row-count">
+        {count}
+        {problem.note ? <span className="font-normal"> · „{problem.note}“</span> : ''}
+      </div>
+    )
+  }
   return (
     <div className="mt-1 text-sm text-red-800">
       {KIND_LABEL[step][problem.kind]}
@@ -132,6 +144,7 @@ export function ProblemDialog({ step, title, expected, hint, onClose, onSave }: 
 }) {
   const [kind, setKind] = useState<ProblemKind | null>(null)
   const [qty, setQty] = useState('')
+  const [rest, setRest] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 
@@ -144,6 +157,7 @@ export function ProblemDialog({ step, title, expected, hint, onClose, onSave }: 
   }
 
   const question = kind ? qtyQuestion(step, kind) : ''
+  const pair = kind ? countLabels(step, kind) : null
 
   return (
     <Dialog open onOpenChange={o => { if (!o) onClose() }}>
@@ -158,7 +172,17 @@ export function ProblemDialog({ step, title, expected, hint, onClose, onSave }: 
             </button>
           ))}
         </div>
-        {kind && kindNeedsQty(kind) && (
+        {kind && pair && (
+          <CountSplit
+            expected={expected}
+            labels={pair}
+            have={qty}
+            rest={rest}
+            onHave={v => { setQty(v); setRest(otherPart(expected, v)); setError('') }}
+            onRest={v => { setRest(v); setQty(otherPart(expected, v)); setError('') }}
+          />
+        )}
+        {kind && !pair && kindNeedsQty(kind) && (
           <label className="block text-sm space-y-1">
             <span>{question}</span>
             <Input inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/[^0-9]/g, ''))} autoFocus aria-label={question} />
@@ -193,13 +217,74 @@ export function ProblemDialog({ step, title, expected, hint, onClose, onSave }: 
 }
 
 /**
+ * The store's count after "Не е наред": what was sent, split into two linked
+ * boxes ("Получени" + "Липсват"). The seller fills whichever number they have in
+ * mind; the other follows, and the sentence under them says plainly what will be
+ * written, so 1 typed for "1 missing" can't become "1 received" unnoticed.
+ */
+export function CountSplit({ expected, labels, have, rest, onHave, onRest }: {
+  expected: number
+  labels: { have: string; rest: string }
+  have: string
+  rest: string
+  onHave: (v: string) => void
+  onRest: (v: string) => void
+}) {
+  const h = have.trim() === '' ? null : Number(have)
+  const r = rest.trim() === '' ? null : Number(rest)
+  const valid = h != null && r != null && Number.isInteger(h) && Number.isInteger(r) && h + r === expected
+  const digits = (v: string) => v.replace(/[^0-9]/g, '')
+  return (
+    <div className="space-y-2" data-testid="count-split">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 text-center">
+        <div className="min-w-0">
+          <div className="text-xs text-muted-foreground">Изпратени</div>
+          <div className="flex h-12 items-center justify-center rounded-md border bg-slate-50 text-xl font-semibold tabular-nums">{expected}</div>
+        </div>
+        <div className="pb-3 text-lg text-muted-foreground">=</div>
+        <label className="min-w-0">
+          <span className="block text-xs font-medium text-emerald-800">{labels.have}</span>
+          <Input
+            className="h-12 text-center text-xl font-semibold tabular-nums border-emerald-300"
+            inputMode="numeric"
+            value={have}
+            onChange={e => onHave(digits(e.target.value))}
+            aria-label={`${labels.have} бр.`}
+            autoFocus
+          />
+        </label>
+        <div className="pb-3 text-lg text-muted-foreground">+</div>
+        <label className="min-w-0">
+          <span className="block text-xs font-medium text-red-700">{labels.rest}</span>
+          <Input
+            className="h-12 text-center text-xl font-semibold tabular-nums border-red-300"
+            inputMode="numeric"
+            value={rest}
+            onChange={e => onRest(digits(e.target.value))}
+            aria-label={`${labels.rest} бр.`}
+          />
+        </label>
+      </div>
+      <p className="text-xs text-muted-foreground">Попълнете което число знаете. Другото се смята само.</p>
+      {valid && (
+        <p className={cn('rounded-md px-3 py-2 text-sm font-semibold', r! > 0 ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')} data-testid="count-sentence">
+          Ще се запише: {labels.have.toLowerCase()} {h} бр., {labels.rest.toLowerCase()} {r} бр.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
  * The bar at the bottom: who signs (the account), when, and what. "Подписвам"
  * opens a confirmation with the sentence the signature stands for.
  */
-export function SignBar({ userName, summary, statement, disabled, disabledReason, error, signing, onSign, children }: {
+export function SignBar({ userName, summary, statement, warning, disabled, disabledReason, error, signing, onSign, children }: {
   userName: string
   summary: string
   statement: string
+  /** Shown in the signature dialog above the statement, e.g. the rows that are short. */
+  warning?: React.ReactNode
   disabled: boolean
   disabledReason?: string
   error?: string
@@ -237,6 +322,7 @@ export function SignBar({ userName, summary, statement, disabled, disabledReason
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Подпис</DialogTitle></DialogHeader>
+          {warning}
           <p className="text-sm">С подписа си казвате: „{statement}“</p>
           <Meta>{userName} · {sofiaDateTime(now)} · {summary}</Meta>
           <div className="flex justify-end gap-2">

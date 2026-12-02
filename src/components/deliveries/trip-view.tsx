@@ -37,13 +37,15 @@ import { Meta, Note, PageHeader } from '@/components/ui/text'
  * a packed shipment is opened to be packed and signed again, or the whole trip
  * is taken back.
  */
-export function TripView({ trip, drivers, ready = [], today, stores = [] }: {
+export function TripView({ trip, drivers, ready = [], today, stores = [], canCorrect = false }: {
   trip: TripDetail
   drivers: DriverOption[]
   ready?: StoreReadyView[]
   today: string
   /** Stores that can get a shipment, for "Добави от Офис". */
   stores?: StoreChoice[]
+  /** An admin: "Поправи приемането" on accepted shipments. */
+  canCorrect?: boolean
 }) {
   const live = trip.shipments.filter(s => s.status !== 'cancelled')
   const canSend = trip.status === 'open' && tripReadyToSend(live)
@@ -163,6 +165,9 @@ export function TripView({ trip, drivers, ready = [], today, stores = [] }: {
                   )}
                   {s.status === 'sent' && (
                     <Button asChild size="sm" variant="outline"><Link href={`/deliveries/shipments/${s.id}/confirm`}><ClipboardCheck className="mr-1 h-4 w-4" />Приеми вместо обекта</Link></Button>
+                  )}
+                  {canCorrect && (s.status === 'received' || s.status === 'received_with_issues') && (
+                    <Button asChild size="sm" variant="outline"><Link href={`/deliveries/shipments/${s.id}/correct`}><PenLine className="mr-1 h-4 w-4" />Поправи приемането</Link></Button>
                   )}
                   {s.status !== 'cancelled' && (
                     <Button asChild size="sm" variant="ghost"><Link href={`/print/trip/${trip.id}?shipment=${s.id}`} target="_blank"><Printer className="mr-1 h-4 w-4" />Печат</Link></Button>

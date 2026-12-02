@@ -74,3 +74,12 @@ describe('eventText', () => {
     expect(eventText({ type: 'unpacked', qty: null, details: { box_count: 2 } })).toBe('Опаковането е отворено отново')
   })
 })
+
+describe('receipt correction in the log', () => {
+  it('says who was corrected from what to what, and why', () => {
+    expect(eventText({
+      type: 'receipt_corrected', qty: 8, product_name: 'Крем', store_name: 'Бургас',
+      details: { from: 1, to: 9, qty: 10, note: 'грешно въведено' },
+    })).toBe('Поправено приемане в Бургас „Крем“: получени 1 → 9 от 10: грешно въведено')
+  })
+})
