@@ -31,6 +31,7 @@ import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
 import { initialOrderDate, newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 import { cn } from '@/lib/utils'
+import { listBg, siteMissing } from '@/lib/products/site-ready'
 import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
 import type { ProductTexts, Proposal } from '@/lib/ai/describe'
 
@@ -83,9 +84,15 @@ interface ProductFormProps {
     onSaved: (productId: string, quantity: number | null) => void | Promise<void>
     onCancel: () => void
   }
+  /** The tab to open with; „За уебсайта“ when the product page's „Към сайта“ sent here. */
+  initialTab?: ProductFormTab
+  /** Where to go after saving; the catalogue when left out. */
+  afterSaveHref?: string
 }
 
-export default function ProductForm({ initialData, categories, inDelivery }: ProductFormProps) {
+export type ProductFormTab = 'info' | 'about' | 'label' | 'website'
+
+export default function ProductForm({ initialData, categories, inDelivery, initialTab, afterSaveHref }: ProductFormProps) {
   const router = useRouter()
   const lineTexts = inDelivery ? newProductTexts(inDelivery.target ?? 'delivery') : null
 
@@ -415,7 +422,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         setRestockCost(costPrice ? parseFloat(costPrice) : 0)
         setRestockStores(storeList || [])
       } else {
-        router.push('/catalog')
+        router.push(afterSaveHref ?? '/catalog')
         router.refresh()
       }
     } catch (err) {
@@ -441,7 +448,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         </div>
       )}
 
-      <Tabs defaultValue="info" className="w-full">
+      <Tabs defaultValue={isEdit ? initialTab ?? 'info' : 'info'} className="w-full">
         {/* A new product needs only "Информация"; label and website texts are added when editing it. */}
         {isEdit && (
           <TabsList>
@@ -718,6 +725,12 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             Тези полета отиват в сайта при качване. Празните се пропускат. Начинът на употреба, съставът и предупрежденията са в „Описание“.
           </p>
 
+          {siteMissing({ wp_title: wpTitle }).length > 0 && (
+            <Note tone="warn">
+              За да се качи в сайта, липсва {listBg(siteMissing({ wp_title: wpTitle }))}. Попълнете го и натиснете „Запази промените“.
+            </Note>
+          )}
+
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="wp_title" className="text-sm font-medium">
@@ -736,6 +749,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             </div>
             <Input
               id="wp_title"
+              autoFocus={initialTab === 'website' && !wpTitle.trim()}
               value={wpTitle}
               onChange={e => setWpTitle(e.target.value)}
               placeholder="Както да се казва продуктът в сайта"
