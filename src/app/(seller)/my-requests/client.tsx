@@ -10,6 +10,7 @@ import { Search, Plus, X, Send, CheckCircle2, Loader2, Package, Truck } from 'lu
 import { useToast } from '@/hooks/use-toast'
 import { sofiaTime, sofiaDate } from '@/lib/date-utils'
 import { getImageSrc } from '@/lib/images'
+import { ProductInfoButton } from '@/components/products/product-info'
 import { NOT_REQUESTABLE_TEXT, type NotRequestable } from '@/lib/requests/office-stock'
 import { Empty, Hint, Note, PageHeader } from '@/components/ui/text'
 
@@ -328,44 +329,61 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {filteredProducts.map(p => {
                   const inBasket = basket.find(i => i.product.id === p.id)
+                  const add = () => inBasket ? updateQty(p.id, inBasket.qty + 1) : addToBasket(p)
                   return (
-                    <button
+                    // A box, not a button, so the „i“ on the picture can be its own
+                    // button; a button underneath covers the card and adds to the request.
+                    <div
                       key={p.id}
-                      className={`rounded-lg border p-3 text-left transition-all ${
+                      className={`relative rounded-lg border p-3 text-left transition-all ${
                         inBasket
                           ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-200'
                           : 'bg-white hover:shadow-md hover:border-slate-300'
                       }`}
-                      onClick={() => inBasket ? updateQty(p.id, inBasket.qty + 1) : addToBasket(p)}
-                      disabled={!storeId}
                     >
-                      <div className="aspect-square bg-slate-100 rounded-md mb-2 flex items-center justify-center overflow-hidden">
+                      <button
+                        type="button"
+                        aria-label={`Заяви ${p.name}`}
+                        className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"
+                        onClick={add}
+                        disabled={!storeId}
+                      />
+                      <div className="pointer-events-none relative aspect-square bg-slate-100 rounded-md mb-2 flex items-center justify-center overflow-hidden">
                         {imageMap[p.id] ? (
                           <img src={getImageSrc(imageMap[p.id])} alt="" className="w-full h-full object-cover" />
                         ) : (
                           <Package className="h-8 w-8 text-slate-300" />
                         )}
+                        <ProductInfoButton product={{ ...p, image_url: imageMap[p.id] }} className="pointer-events-auto left-1 top-1">
+                          {storeId ? close => (
+                            <Button className="h-11 w-full" onClick={() => { add(); close() }}>
+                              <Plus className="mr-1 h-4 w-4" /> {inBasket ? 'Още 1 в заявката' : 'Добави в заявката'}
+                            </Button>
+                          ) : undefined}
+                        </ProductInfoButton>
                       </div>
-                      <p className="text-sm font-medium leading-tight line-clamp-2 min-h-[2.5em]">{p.name}</p>
-                      <div className="flex items-center justify-between mt-1">
-                        <span className="text-sm font-semibold tabular-nums">
-                          {p.price != null ? `${p.price.toFixed(2)} €` : '—'}
-                        </span>
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          в Офис {p.office_qty}
-                        </span>
-                      </div>
-                      {incoming[p.id] && (
-                        <p className="mt-1.5 flex items-start gap-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] font-medium leading-tight text-amber-800">
-                          <Truck className="h-3.5 w-3.5 shrink-0" />{incoming[p.id]}
-                        </p>
-                      )}
-                      {inBasket && (
-                        <div className="mt-2 text-xs font-medium text-blue-600 bg-blue-100 -mx-3 -mb-3 px-3 py-1.5 rounded-b-lg text-center">
-                          В заявката: {inBasket.qty} бр.
+                      <div className="pointer-events-none">
+                        <p className="text-sm font-medium leading-tight line-clamp-2 min-h-[2.5em]">{p.name}</p>
+                        <div className="flex items-center justify-between mt-1">
+                          <span className="text-sm font-semibold tabular-nums">
+                            {p.price != null ? `${p.price.toFixed(2)} €` : '—'}
+                          </span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            в Офис {p.office_qty}
+                          </span>
                         </div>
-                      )}
-                    </button>
+                        {incoming[p.id] && (
+                          <p className="mt-1.5 flex items-start gap-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] font-medium leading-tight text-amber-800">
+                            <Truck className="h-3.5 w-3.5 shrink-0" />{incoming[p.id]}
+                          </p>
+                        )}
+                        {inBasket && (
+                          <div className="mt-2 text-xs font-medium text-blue-600 bg-blue-100 -mx-3 -mb-3 px-3 py-1.5 rounded-b-lg text-center">
+                            В заявката: {inBasket.qty} бр.
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   )
                 })}
               </div>
