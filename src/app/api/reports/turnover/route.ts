@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { isCeo } from '@/lib/roles'
+import { canSeeFigures } from '@/lib/reports/figures-access'
 import { buildTurnover, isGrain, rangeStart, sumSalesByDay, type DayRow } from '@/lib/reports/turnover'
 
 export const dynamic = 'force-dynamic'
@@ -17,7 +18,8 @@ const isMissingFunction = (e: unknown) => {
 /**
  * GET /api/reports/turnover?grain=day|week|month[&profit=1]
  *
- * Turnover per store and in total over the last periods (Табло, every admin).
+ * Turnover per store and in total over the last periods (Табло): the CEO, and
+ * admins only while the CEO lets them (lib/reports/figures-access).
  * With profit=1 also profit and margin: CEO only (Владимир, 2026-12-02: admins
  * see the turnover, only the CEO sees profit, margin and people).
  */
@@ -27,6 +29,7 @@ export async function GET(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { data: profile } = await (supabase.from('users') as any).select('role, roles').eq('id', user.id).single()
   if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!(await canSeeFigures(profile))) return NextResponse.json({ error: 'Само за CEO' }, { status: 403 })
 
   const { searchParams } = new URL(request.url)
   const grain = searchParams.get('grain') || 'week'

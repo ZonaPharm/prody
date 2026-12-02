@@ -7,11 +7,16 @@ import { TopProductsChart } from './charts'
 import { TurnoverSection } from '@/components/reports/turnover-section'
 import { sofiaToday } from '@/lib/date-utils'
 import { fetchAll } from '@/lib/fetch-all'
-import { PageHeader } from '@/components/ui/text'
+import { Note, PageHeader } from '@/components/ui/text'
+import { canSeeFigures } from '@/lib/reports/figures-access'
 
 export default async function DashboardPage() {
-  await requireAdmin()
+  const user = await requireAdmin()
   const supabase = await createServerSupabaseClient()
+  // Computed sales figures (Днес, Месец, the turnover charts, top products):
+  // the CEO, and admins only while the CEO lets them (Владимир, 2026-12-02).
+  const figures = await canSeeFigures(user)
+  const none = Promise.resolve({ data: [] as any[] })
 
   const today = sofiaToday()
   const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0]
@@ -41,9 +46,9 @@ export default async function DashboardPage() {
     supabase.from('products').select('*', { count: 'exact', head: true }).eq('status', 'active'),
     supabase.from('products').select('*', { count: 'exact', head: true }).eq('status', 'inactive').eq('inactive_reason', 'ordered'),
     supabase.from('products').select('*', { count: 'exact', head: true }).eq('status', 'active').lte('quantity_on_hand', 5),
-    salesSince(today, 'quantity, sale_price'),
-    salesSince(monthAgo, 'quantity, sale_price, sale_date'),
-    salesSince(monthAgo, 'quantity, sale_price, product:products(name)'),
+    figures ? salesSince(today, 'quantity, sale_price') : none,
+    figures ? salesSince(monthAgo, 'quantity, sale_price, sale_date') : none,
+    figures ? salesSince(monthAgo, 'quantity, sale_price, product:products(name)') : none,
   ])
 
   const sumReducer = (sum: number, s: any) => sum + s.quantity * Number(s.sale_price)
@@ -67,7 +72,7 @@ export default async function DashboardPage() {
       <PageHeader title="Табло" />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${figures ? 'lg:grid-cols-4' : ''}`}>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Продукти</CardTitle>
@@ -79,6 +84,7 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
+        {figures && <>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Днес</CardTitle>
@@ -100,6 +106,7 @@ export default async function DashboardPage() {
             <p className="text-xs text-muted-foreground">последните 30 дни</p>
           </CardContent>
         </Card>
+        </>}
 
         <Card className="border-amber-200">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -108,16 +115,18 @@ export default async function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-amber-600">{lowStockCount ?? 0}</div>
-            <Link href="/reports" className="text-xs text-blue-600 hover:underline">Виж кои</Link>
+            <Link href={figures ? '/reports' : '/deliveries/low-stock'} className="text-xs text-blue-600 hover:underline">Виж кои</Link>
           </CardContent>
         </Card>
 
       </div>
 
-      {/* How each store moves: days, weeks, months, with links to the sales */}
-      <TurnoverSection />
+      {!figures && <Note>Сметнатите продажби (оборот, графики, топ продукти) вижда само управителят (CEO).</Note>}
 
-      <Card>
+      {/* How each store moves: days, weeks, months, with links to the sales */}
+      {figures && <TurnoverSection />}
+
+      {figures && <Card>
         <CardHeader>
           <CardTitle className="text-base">Топ продукти (30 дни)</CardTitle>
         </CardHeader>
@@ -128,7 +137,7 @@ export default async function DashboardPage() {
             <TopProductsChart data={topProductsData} />
           )}
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   )
 }

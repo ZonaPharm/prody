@@ -1,7 +1,7 @@
 -- Tests for migration 20261202_ceo_role_turnover. Run against STAGING first
 -- (then production), after the migration, in the SQL Editor. Every change runs
 -- in its own sub-transaction that is rolled back, so nothing stays.
--- Every row should read passed = true (20 rows).
+-- Every row should read passed = true (23 rows).
 
 -- Runs p_setup, then p_probe (one value), and rolls both back.
 -- Returns the probe's value as text, or 'ERR <sqlstate>' when something fails.
@@ -136,5 +136,13 @@ select * from (values
           from public.stale_stock(60) x order by x.value desc, x.product_id limit 1
         $f$, pg_temp.ceo_a()),
         'select count(*) from public.stale_stock(60)')
-      = ((select count(*) from public.stale_stock(60)) - 1)::text)
+      = ((select count(*) from public.stale_stock(60)) - 1)::text),
+  ('K1 the switch exists, one row, off by default',
+   (select count(*) = 1 and bool_and(not admins_see_figures) from public.ceo_settings)),
+  ('K2 a signed-in admin cannot read the switch table',
+   pg_temp.ceo_probe('set local role authenticated; ' || pg_temp.as_user(pg_temp.ceo_a()), 'select count(*) from public.ceo_settings')
+   = 'ERR 42501'),
+  ('K3 only one row is allowed',
+   pg_temp.ceo_probe('insert into public.ceo_settings (id) values (2)', 'select 1')
+   = 'ERR 23514')
 ) as t(test, passed);

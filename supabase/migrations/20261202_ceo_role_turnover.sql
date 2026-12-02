@@ -245,3 +245,22 @@ GRANT EXECUTE ON FUNCTION public.stale_stock(int) TO service_role;
 -- 3. Индекс -------------------------------------------------------------------
 
 CREATE INDEX IF NOT EXISTS idx_movements_sale ON public.stock_movements (sale_id) WHERE sale_id IS NOT NULL;
+
+-- 4. Ключ „Админите виждат сметнатото“ ----------------------------------------
+-- Владимир, 2026-12-02: сметнатите продажби (оборот, графики, Отчети, експорт по
+-- обекти и продукти) вижда само CEO. Не е сигурен колко е нужно, затова е един
+-- ключ, който CEO включва на „Развитие“, и админите пак ги виждат. Един ред,
+-- по подразбиране изключен. Чете и пише само сървърът (service role), след като
+-- провери, че човекът е CEO.
+
+CREATE TABLE IF NOT EXISTS public.ceo_settings (
+  id                 integer PRIMARY KEY DEFAULT 1 CONSTRAINT ceo_settings_one_row CHECK (id = 1),
+  admins_see_figures boolean NOT NULL DEFAULT false,
+  updated_by         uuid REFERENCES public.users(id),
+  updated_at         timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.ceo_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.ceo_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.ceo_settings FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.ceo_settings TO service_role;
