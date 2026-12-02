@@ -7,7 +7,7 @@ describe('addOrderLine', () => {
   it('adds a product at the end with an empty quantity to fill in', () => {
     const { lines, added } = addOrderLine([], p('a'), { hint: 6 })
     expect(added).toBe(true)
-    expect(lines).toEqual([{ product: p('a'), quantity: '', note: '', noteOpen: false, hint: 6 }])
+    expect(lines).toEqual([{ product: p('a'), quantity: '', note: '', noteOpen: false, hint: 6, plan: {}, planOpen: false }])
   })
 
   it('a new product from „Нов продукт“ comes with the quantity typed in its form', () => {
@@ -24,7 +24,7 @@ describe('addOrderLine', () => {
 
   it('a product already in the order is not added twice', () => {
     const start: OrderLine<{ id: string; name: string }>[] = [
-      { product: p('a'), quantity: '4', note: '', noteOpen: false, hint: null },
+      { product: p('a'), quantity: '4', note: '', noteOpen: false, hint: null, plan: {}, planOpen: false },
     ]
     const { lines, added } = addOrderLine(start, p('a'), { quantity: 9 })
     expect(added).toBe(false)
