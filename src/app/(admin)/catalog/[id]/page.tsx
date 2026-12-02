@@ -20,6 +20,10 @@ import { ProductMoreMenu } from '@/components/products/product-more-menu'
 import { Meta, Note, PageHeader } from '@/components/ui/text'
 import { DELETE_REFS, deleteBlockedReason, type DeleteRefTable } from '@/lib/products/delete-check'
 import { listBg, siteMissing } from '@/lib/products/site-ready'
+import { LabelPreviewPanel } from '@/components/products/label-settings'
+import { productLabelFace } from '@/lib/labels/product-face'
+import { labelOptionsOf } from '@/lib/labels/options'
+import { labelKindOf } from '@/lib/label-kind'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { getProductDeliveries, type ProductDeliveryLine } from '@/lib/deliveries/queries'
 import { DeliveriesList, LatestDelivery } from '@/components/deliveries/product-deliveries'
@@ -79,6 +83,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   const wpProductId: number | null = (product as any).wp_product_id ?? null
   const wpSyncedAt: string | null = (product as any).wp_synced_at ?? null
   const forSite = siteMissing({ wp_title: wpTitle })
+  // The label as it prints (the same preview as in the „Етикет“ tab).
+  const labelOptions = labelOptionsOf((product as any).label_options)
+  const labelFace = productLabelFace(product as any, labelOptions)
+  const labelKind = labelKindOf(product as any)
 
   async function deleteProduct(formData: FormData) {
     'use server'
@@ -215,56 +223,70 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
               <CardTitle className="text-lg">Детайли</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                <div className="hidden lg:block">
-                  <p className="text-sm text-muted-foreground">Цена</p>
-                  <p className="font-medium">
-                    {product.price != null ? `${Number(product.price).toFixed(2)} €` : '—'}
-                  </p>
+              {/* Computer: category, status and the label on the right, the numbers on the
+                  left. Phone and tablet: one column, the label after the numbers. */}
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="grid grid-cols-2 content-start gap-4 lg:grid-cols-3 xl:grid-cols-2">
+                  <div className="hidden lg:block">
+                    <p className="text-sm text-muted-foreground">Цена</p>
+                    <p className="font-medium">
+                      {product.price != null ? `${Number(product.price).toFixed(2)} €` : '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Доставна цена</p>
+                    <p className="font-medium">
+                      {product.cost_price != null ? `${Number(product.cost_price).toFixed(2)} €` : '—'}
+                    </p>
+                  </div>
+                  <div className="hidden lg:block">
+                    <p className="text-sm text-muted-foreground">Наличност</p>
+                    <p className="font-medium">{product.quantity_on_hand}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Мин. к-во</p>
+                    <p className="font-medium">{(product as any).min_quantity ?? 5}</p>
+                  </div>
+                  {Object.keys(storeStockMap).length > 0 && (
+                    <div className="col-span-full">
+                      <p className="text-sm text-muted-foreground mb-2">Наличности по обекти</p>
+                      <div className="flex flex-wrap gap-2">
+                        {Object.entries(storeStockMap)
+                          .sort(([, a], [, b]) => b - a)
+                          .map(([name, qty]) => (
+                            <span key={name} className={`text-xs px-2 py-1 rounded-full ${
+                              qty === 0 ? 'bg-red-100 text-red-700' :
+                              qty <= ((product as any).min_quantity ?? 5) ? 'bg-amber-100 text-amber-700' :
+                              'bg-green-100 text-green-700'
+                            }`}>
+                              {name}: <strong>{qty}</strong>
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-sm text-muted-foreground">Източник</p>
+                    <p className="font-medium">{product.source || '—'}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Доставна цена</p>
-                  <p className="font-medium">
-                    {product.cost_price != null ? `${Number(product.cost_price).toFixed(2)} €` : '—'}
-                  </p>
-                </div>
-                <div className="hidden lg:block">
-                  <p className="text-sm text-muted-foreground">Категория</p>
-                  <p className="font-medium">{product.category?.name || '—'}</p>
-                </div>
-                <div className="hidden lg:block">
-                  <p className="text-sm text-muted-foreground">Статус</p>
-                  <Badge variant="secondary" className={`mt-0.5 ${statusColors.bg} ${statusColors.text} ${statusColors.border} border`}>{statusLabel}</Badge>
-                </div>
-                <div className="hidden lg:block">
-                  <p className="text-sm text-muted-foreground">Наличност</p>
-                  <p className="font-medium">{product.quantity_on_hand}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Мин. к-во</p>
-                  <p className="font-medium">{(product as any).min_quantity ?? 5}</p>
-                </div>
-                {Object.keys(storeStockMap).length > 0 && (
-                  <div className="col-span-full">
-                    <p className="text-sm text-muted-foreground mb-2">Наличности по обекти</p>
-                    <div className="flex flex-wrap gap-2">
-                      {Object.entries(storeStockMap)
-                        .sort(([, a], [, b]) => b - a)
-                        .map(([name, qty]) => (
-                          <span key={name} className={`text-xs px-2 py-1 rounded-full ${
-                            qty === 0 ? 'bg-red-100 text-red-700' :
-                            qty <= ((product as any).min_quantity ?? 5) ? 'bg-amber-100 text-amber-700' :
-                            'bg-green-100 text-green-700'
-                          }`}>
-                            {name}: <strong>{qty}</strong>
-                          </span>
-                        ))}
+                <div className="space-y-4">
+                  <div className="hidden lg:grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-sm text-muted-foreground">Категория</p>
+                      <p className="font-medium">{product.category?.name || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-muted-foreground">Статус</p>
+                      <Badge variant="secondary" className={`mt-0.5 ${statusColors.bg} ${statusColors.text} ${statusColors.border} border`}>{statusLabel}</Badge>
                     </div>
                   </div>
-                )}
-                <div>
-                  <p className="text-sm text-muted-foreground">Източник</p>
-                  <p className="font-medium">{product.source || '—'}</p>
+                  <div className="space-y-1">
+                    <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} />
+                    <Link href={`/catalog/${product.id}/edit?tab=label`} className="inline-block text-xs text-sky-700 hover:underline">
+                      Промени етикета
+                    </Link>
+                  </div>
                 </div>
               </div>
               {product.description && (

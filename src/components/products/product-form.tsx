@@ -21,8 +21,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
 import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
-import { factoryBarcodeProblem, labelCode, normalizeCode } from '@/lib/barcodes'
-import { labelBodyText, labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
+import { factoryBarcodeProblem, normalizeCode } from '@/lib/barcodes'
+import { labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
 import { plainText } from '@/lib/labels/sheet'
 import { LabelPreviewPanel, LabelSettings, labelCheck } from '@/components/products/label-settings'
 import { labelKindOf, type LabelKind } from '@/lib/label-kind'
@@ -31,6 +31,7 @@ import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
 import { initialOrderDate, newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 import { cn } from '@/lib/utils'
+import { productLabelFace } from '@/lib/labels/product-face'
 import { listBg, siteMissing } from '@/lib/products/site-ready'
 import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
 import type { ProductTexts, Proposal } from '@/lib/ai/describe'
@@ -140,16 +141,11 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
 
   // The label as it will print, from what is typed now (the preview in both tabs).
   const descPlain = (plainText(description) || plainText(wpShortDescription)).replace(/\s+/g, ' ').trim()
-  const labelFace = {
-    name: name.trim() || 'Име на продукта',
-    description: labelBodyText({
-      description: descPlain,
-      usage: plainText(wpUsage), ingredients: plainText(wpIngredients), warnings: plainText(wpWarnings),
-    }, labelOptions),
-    price: price ? parseFloat(price) : null,
-    code: labelCode({ barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku }),
-    options: labelOptions,
-  }
+  const labelFace = productLabelFace({
+    name, description, wp_short_description: wpShortDescription,
+    wp_usage: wpUsage, wp_ingredients: wpIngredients, wp_warnings: wpWarnings,
+    price, barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku,
+  }, labelOptions)
   const labelInfo = labelCheck(labelFace, labelKind, labelOptions)
   const labelProblems = labelInfo.problems
 
