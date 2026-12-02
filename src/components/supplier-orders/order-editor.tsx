@@ -8,6 +8,9 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Mail, Phone, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 import { ProductPicker, ProductThumb } from '@/components/deliveries/product-picker'
+import { NewProductDialog } from '@/components/deliveries/new-product-dialog'
+import type { DeliveryProduct } from '@/lib/deliveries/products'
+import { addOrderLine, type OrderLine } from '@/lib/supplier-orders/lines'
 import { formatOrderNumber, orderText, orderTotals } from '@/lib/supplier-orders/format'
 import type { SupplierContact, SupplierProduct } from '@/lib/supplier-orders/queries'
 import { cn } from '@/lib/utils'
@@ -22,7 +25,7 @@ import { Empty, Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/
  */
 
 export type LineProduct = { id: string; name: string; sku: string | null; image: string | null; quantity_on_hand: number; status: string }
-type Line = { product: LineProduct; quantity: string; note: string; noteOpen: boolean; hint: number | null }
+type Line = OrderLine<LineProduct>
 
 export type OrderDraftInitial = {
   id: string
@@ -49,9 +52,12 @@ export function OrderEditor({
   signature,
   mailReady,
   senderName,
+  categories,
 }: {
   initial: OrderDraftInitial | null
   suppliers: SupplierContact[]
+  /** For „Нов продукт“: the same form as in the catalogue. */
+  categories: { id: string; name: string }[]
   presetSupplierId?: string | null
   signature: string | null
   mailReady: boolean
@@ -97,13 +103,13 @@ export function OrderEditor({
 
   function touch() { setDirty(true); setError('') }
 
-  function addProduct(p: LineProduct, hint: number | null = null) {
+  function addProduct(p: LineProduct, hint: number | null = null, quantity: number | null = null) {
     if (inOrder.has(p.id)) {
       qtyRefs.current.get(p.id)?.focus()
       return
     }
     focusNext.current = p.id
-    setLines(ls => [...ls, { product: p, quantity: '', note: '', noteOpen: false, hint }])
+    setLines(ls => addOrderLine(ls, p, { hint, quantity }).lines)
     touch()
   }
 
@@ -284,9 +290,20 @@ export function OrderEditor({
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <section className="space-y-3 rounded-xl border bg-white p-3 lg:order-2" aria-label="Поръчката">
             <SectionTitle count={`${totals.lines} ${totals.lines === 1 ? 'продукт' : 'продукта'}, ${totals.units} бр.`}>Поръчвам от {supplier.name}</SectionTitle>
-            <ProductPicker onPick={p => addProduct({ id: p.id, name: p.name, sku: p.sku, image: p.image, quantity_on_hand: p.quantity_on_hand, status: p.status })} />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-[220px] flex-1">
+                <ProductPicker onPick={p => addProduct(lineProduct(p))} />
+              </div>
+              <NewProductDialog
+                target="order"
+                categories={categories}
+                supplierName={supplier.name}
+                onCreated={(p, qty) => addProduct(lineProduct(p), null, qty)}
+                disabled={!!busy}
+              />
+            </div>
             {lines.length === 0 ? (
-              <Hint>Потърсете продукт горе или натиснете <Plus className="inline h-3.5 w-3.5" /> до продукт от списъка „Обикновено взимаме“. После напишете колко бройки.</Hint>
+              <Hint>Потърсете продукт горе или натиснете <Plus className="inline h-3.5 w-3.5" /> до продукт от списъка „Обикновено взимаме“. Продуктът е нов и го няма в каталога? Натиснете „Нов продукт“. После напишете колко бройки.</Hint>
             ) : (
               <ul className="divide-y rounded-lg border">
                 {lines.map(l => {
@@ -387,6 +404,10 @@ export function OrderEditor({
       )}
     </div>
   )
+}
+
+function lineProduct(p: DeliveryProduct): LineProduct {
+  return { id: p.id, name: p.name, sku: p.sku, image: p.image, quantity_on_hand: p.quantity_on_hand, status: p.status }
 }
 
 function SupplierStep({ suppliers, selected, onPick }: { suppliers: SupplierContact[]; selected: string | null; onPick: (id: string) => void }) {
