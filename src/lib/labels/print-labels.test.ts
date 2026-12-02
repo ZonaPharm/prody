@@ -25,6 +25,13 @@ describe('productLabel', () => {
     expect(productLabel({ id: 'p7', name: 'Крем', price: 1 }).options).toEqual(DEFAULT_LABEL_OPTIONS)
   })
 
+  it('adds the shop texts the product is set to print, as plain text', () => {
+    const p = { id: 'p8', name: 'Крем', description: 'Нощен крем.', price: 1, wp_usage: '<p>Вечер.</p>', wp_ingredients: 'Aqua', wp_warnings: 'Само външно.' }
+    expect(productLabel(p).description).toBe('Нощен крем.')
+    expect(productLabel({ ...p, label_options: { usage: true, warnings: true } }).description)
+      .toBe('Нощен крем. Употреба: Вечер. Внимание: Само външно.')
+  })
+
   it('uses the short web description when there is no description, and no price as null', () => {
     const l = productLabel({ id: 'p2', name: 'Чай', description: '', wp_short_description: 'Билков', price: null, barcode: '3800000000001' })
     expect(l.description).toBe('Билков')

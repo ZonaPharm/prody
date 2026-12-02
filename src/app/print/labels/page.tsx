@@ -54,7 +54,7 @@ export default async function LabelsPrintPage({ searchParams }: { searchParams: 
 // has not had it yet still prints (without the label settings, the kind, the internal
 // code): 20261202_product_label_options, 20261112_product_label_kind, _internal_barcode.
 const PRODUCT_COLUMN_SETS = [
-  'name, description, wp_short_description, price, barcode, internal_barcode, sku, label_kind, label_options',
+  'name, description, wp_short_description, wp_usage, wp_ingredients, wp_warnings, price, barcode, internal_barcode, sku, label_kind, label_options',
   'name, description, wp_short_description, price, barcode, internal_barcode, sku, label_kind',
   'name, description, wp_short_description, price, barcode, sku',
 ]

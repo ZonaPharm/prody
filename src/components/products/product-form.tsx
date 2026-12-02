@@ -22,7 +22,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
 import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
 import { factoryBarcodeProblem, labelCode, normalizeCode } from '@/lib/barcodes'
-import { labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
+import { labelBodyText, labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
 import { plainText } from '@/lib/labels/sheet'
 import { LabelPreviewPanel, LabelSettings, labelCheck } from '@/components/products/label-settings'
 import { labelKindOf, type LabelKind } from '@/lib/label-kind'
@@ -132,9 +132,13 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
   const [wooCategories, setWooCategories] = useState<{ id: number; name: string }[]>([])
 
   // The label as it will print, from what is typed now (the preview in both tabs).
+  const descPlain = (plainText(description) || plainText(wpShortDescription)).replace(/\s+/g, ' ').trim()
   const labelFace = {
     name: name.trim() || 'Име на продукта',
-    description: plainText(description) || plainText(wpShortDescription),
+    description: labelBodyText({
+      description: descPlain,
+      usage: plainText(wpUsage), ingredients: plainText(wpIngredients), warnings: plainText(wpWarnings),
+    }, labelOptions),
     price: price ? parseFloat(price) : null,
     code: labelCode({ barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku }),
     options: labelOptions,
@@ -172,7 +176,12 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
   const [aiApplied, setAiApplied] = useState(false)
   const currentTexts: ProductTexts = { description, wpDescription, usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }
   // About how many characters of description fit on the label (none when it is not printed).
-  const labelDescMax = labelInfo.counts.find(c => c.label === 'Описание')?.fit.max || null
+  // The chosen shop texts take part of the room, and the description is left out of the
+  // label when it is switched off.
+  const labelBody = labelInfo.counts.find(c => c.field === 'description')
+  const labelDescMax = labelBody && labelOptions.description
+    ? Math.max(0, labelBody.fit.max - (labelFace.description.length - descPlain.length)) || null
+    : null
   const canAskAi = Boolean(sourceUrl.trim() || description.trim())
 
   const handleAiDescribe = async () => {
@@ -629,7 +638,8 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         </TabsContent>
 
         <TabsContent value="label" className="pt-4">
-          <LabelSettings face={labelFace} kind={labelKind} options={labelOptions} onChange={setLabelOptions} oldText={oldLabelText} />
+          <LabelSettings face={labelFace} kind={labelKind} options={labelOptions} onChange={setLabelOptions} oldText={oldLabelText}
+            sectionTexts={{ usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }} />
         </TabsContent>
 
         <TabsContent value="website" className="space-y-4 pt-4">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LABEL_OPTIONS, labelOptionsOf, labelOptionsToStore, sheetIdOfLayout, sheetShortName, textScale } from './options'
+import { DEFAULT_LABEL_OPTIONS, hasSections, labelBodyText, labelOptionsOf, labelOptionsToStore, sheetIdOfLayout, sheetShortName, textScale } from './options'
 
 describe('labelOptionsOf', () => {
   it('gives the defaults for {}, null and junk', () => {
@@ -41,5 +41,25 @@ describe('sheets and sizes', () => {
     expect(textScale(-1)).toBeLessThan(1)
     expect(textScale(0)).toBe(1)
     expect(textScale(1)).toBeGreaterThan(1)
+  })
+})
+
+describe('shop texts on the label', () => {
+  it('are off by default, read and stored only when on', () => {
+    expect(DEFAULT_LABEL_OPTIONS.usage || DEFAULT_LABEL_OPTIONS.ingredients || DEFAULT_LABEL_OPTIONS.warnings).toBe(false)
+    const o = labelOptionsOf({ ingredients: true, warnings: 'yes' })
+    expect(o.ingredients).toBe(true)
+    expect(o.warnings).toBe(false)
+    expect(labelOptionsToStore(o)).toEqual({ ingredients: true })
+    expect(hasSections(o)).toBe(true)
+    expect(hasSections(DEFAULT_LABEL_OPTIONS)).toBe(false)
+  })
+
+  it('come after the description with a prefix, empty ones and unchosen ones left out', () => {
+    const t = { description: 'Нощен  крем.', usage: 'Вечер.', ingredients: 'Aqua,\nGlycerin.', warnings: '' }
+    expect(labelBodyText(t, DEFAULT_LABEL_OPTIONS)).toBe('Нощен крем.')
+    expect(labelBodyText(t, { ...DEFAULT_LABEL_OPTIONS, ingredients: true, warnings: true }))
+      .toBe('Нощен крем. Състав: Aqua, Glycerin.')
+    expect(labelBodyText(t, { ...DEFAULT_LABEL_OPTIONS, description: false, usage: true })).toBe('Употреба: Вечер.')
   })
 })

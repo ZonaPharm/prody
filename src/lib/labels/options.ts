@@ -13,6 +13,10 @@ export type LabelOptions = {
   description: boolean
   barcode: boolean
   price: boolean
+  /** Also print these shop texts under the description (none by default). */
+  usage: boolean
+  ingredients: boolean
+  warnings: boolean
   /** "Само цена" sticker: the name above the price (true) or the price alone. */
   priceName: boolean
   /** A short extra line at the bottom, e.g. "Само за външна употреба". */
@@ -40,6 +44,9 @@ export const DEFAULT_LABEL_OPTIONS: LabelOptions = {
   description: true,
   barcode: true,
   price: true,
+  usage: false,
+  ingredients: false,
+  warnings: false,
   priceName: true,
   extra: '',
   rotate: 0,
@@ -82,6 +89,9 @@ export function labelOptionsOf(raw: unknown): LabelOptions {
     description: bool(o.description, d.description),
     barcode: bool(o.barcode, d.barcode),
     price: bool(o.price, d.price),
+    usage: bool(o.usage, d.usage),
+    ingredients: bool(o.ingredients, d.ingredients),
+    warnings: bool(o.warnings, d.warnings),
     priceName: bool(o.priceName, d.priceName),
     extra: typeof o.extra === 'string' ? o.extra.replace(/\s+/g, ' ').trim().slice(0, EXTRA_MAX) : '',
     rotate: (ROTATIONS as readonly number[]).includes(rotate) ? (rotate as Rotation) : 0,
@@ -98,6 +108,34 @@ export function labelOptionsToStore(o: LabelOptions): Record<string, unknown> {
     if (clean[k] !== DEFAULT_LABEL_OPTIONS[k]) out[k] = clean[k]
   }
   return out
+}
+
+/** Shop texts that can go on the label under the description, in this order. */
+export const LABEL_SECTIONS = [
+  { key: 'usage', label: 'Начин на употреба', prefix: 'Употреба:' },
+  { key: 'ingredients', label: 'Състав', prefix: 'Състав:' },
+  { key: 'warnings', label: 'Предупреждения', prefix: 'Внимание:' },
+] as const
+export type LabelSection = (typeof LABEL_SECTIONS)[number]['key']
+
+/** Any of the shop texts is set to print. */
+export function hasSections(o: Pick<LabelOptions, LabelSection>): boolean {
+  return LABEL_SECTIONS.some(s => o[s.key])
+}
+
+/**
+ * The text under the name: the description (if on), then each chosen shop text with
+ * its prefix ("Състав: …"), one flowing text so no line is wasted. Texts are plain.
+ */
+export function labelBodyText(t: { description: string } & Partial<Record<LabelSection, string>>, o: LabelOptions): string {
+  const parts: string[] = []
+  const one = (x: string | undefined) => (x ?? '').replace(/\s+/g, ' ').trim()
+  if (o.description && one(t.description)) parts.push(one(t.description))
+  for (const s of LABEL_SECTIONS) {
+    const v = one(t[s.key])
+    if (o[s.key] && v) parts.push(`${s.prefix} ${v}`)
+  }
+  return parts.join(' ')
 }
 
 export function presetOf(sheet: SheetId | null | undefined): { id: string; name: string; layout: SheetLayout } | null {

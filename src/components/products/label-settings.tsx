@@ -9,8 +9,8 @@ import { LabelPreview, type FaceLabel } from '@/components/labels/label-face'
 import { formatMoney } from '@/lib/deliveries/format'
 import { faceSize, fitProblems, fullLabelFit, priceLabelFit, type TextFit } from '@/lib/labels/fit'
 import {
-  EXTRA_MAX, ROTATIONS, ROTATION_LABEL, TEXT_SIZES, TEXT_SIZE_LABEL,
-  presetOf, sheetShortName, type LabelOptions,
+  EXTRA_MAX, LABEL_SECTIONS, ROTATIONS, ROTATION_LABEL, TEXT_SIZES, TEXT_SIZE_LABEL,
+  hasSections, presetOf, sheetShortName, type LabelOptions, type LabelSection,
 } from '@/lib/labels/options'
 import { DEFAULT_PRESET, SHEET_PRESETS } from '@/lib/labels/sheet'
 import type { LabelKind } from '@/lib/label-kind'
@@ -32,19 +32,19 @@ export function labelCheck(face: FaceLabel, kind: LabelKind, o: LabelOptions) {
     const f = priceLabelFit(face.name, priceText, o, w, h)
     return {
       sheet, priceOnly,
-      counts: f.showName ? [{ label: 'Име', fit: f.name }] : [],
+      counts: f.showName ? [{ field: 'name' as const, label: 'Име', fit: f.name }] : [],
       problems: f.showName && !f.name.fits ? [{ field: 'name' as const, text: 'Името не се събира цялото дори с най-малкия шрифт: краят ще се отреже.' }] : [],
     }
   }
   const f = fullLabelFit({ name: face.name, description: face.description, code: face.code, priceText }, o, w, h)
-  const counts: { label: string; fit: TextFit }[] = []
-  if (o.name) counts.push({ label: 'Име', fit: f.name })
-  if (o.description) counts.push({ label: 'Описание', fit: f.description })
-  if (o.extra) counts.push({ label: 'Допълнителен ред', fit: f.extra })
+  const counts: { field: 'name' | 'description' | 'extra'; label: string; fit: TextFit }[] = []
+  if (o.name) counts.push({ field: 'name', label: 'Име', fit: f.name })
+  if (o.description || hasSections(o)) counts.push({ field: 'description', label: hasSections(o) ? 'Текст (описание и др.)' : 'Описание', fit: f.description })
+  if (o.extra) counts.push({ field: 'extra', label: 'Допълнителен ред', fit: f.extra })
   return { sheet, priceOnly, counts, problems: fitProblems(f, o) }
 }
 
-function CountLine({ label, fit }: { label: string; fit: TextFit }) {
+function CountLine({ label, fit }: { field?: string; label: string; fit: TextFit }) {
   return (
     <div className={cn('flex justify-between gap-2 text-xs', fit.fits ? 'text-muted-foreground' : 'font-medium text-red-600')}>
       <span>{label}</span>
@@ -97,13 +97,15 @@ function Choice<T extends string | number>({ value, options, label, onChange }: 
  * The "Етикет" tab of a product: what goes on its label and how, with the label beside
  * it as it will print. Nothing set = the label as it always was.
  */
-export function LabelSettings({ face, kind, options, onChange, oldText }: {
+export function LabelSettings({ face, kind, options, onChange, oldText, sectionTexts }: {
   face: FaceLabel
   kind: LabelKind
   options: LabelOptions
   onChange: (o: LabelOptions) => void
   /** Text from the old "Етикет" tab (labels table), to move into the extra line. */
   oldText?: string
+  /** The product's shop texts (usage, ingredients, warnings), to say which are empty. */
+  sectionTexts?: Partial<Record<LabelSection, string>>
 }) {
   const set = <K extends keyof LabelOptions>(k: K, v: LabelOptions[K]) => onChange({ ...options, [k]: v })
   const priceOnly = kind === 'price'
@@ -141,14 +143,31 @@ export function LabelSettings({ face, kind, options, onChange, oldText }: {
               label={v => (v === 'price' ? 'Само цена' : 'Име и цена')}
               onChange={v => set('priceName', v === 'name')} />
           ) : (
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
-              {parts.map(p => (
-                <label key={p.key} className="flex cursor-pointer items-center gap-2 text-sm">
-                  <Checkbox checked={options[p.key]} onCheckedChange={v => set(p.key, v === true)} />
-                  {p.label}
-                </label>
-              ))}
-            </div>
+            <>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {parts.map(p => (
+                  <label key={p.key} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Checkbox checked={options[p.key]} onCheckedChange={v => set(p.key, v === true)} />
+                    {p.label}
+                  </label>
+                ))}
+              </div>
+              <div className="space-y-1.5 pt-1">
+                <Meta>По избор и от „За уебсайта“, след описанието:</Meta>
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  {LABEL_SECTIONS.map(sec => {
+                    const empty = sectionTexts ? !(sectionTexts[sec.key] ?? '').trim() : false
+                    return (
+                      <label key={sec.key} className="flex cursor-pointer items-center gap-2 text-sm">
+                        <Checkbox checked={options[sec.key]} onCheckedChange={v => set(sec.key, v === true)} />
+                        {sec.label}
+                        {empty && <span className="text-xs text-muted-foreground">(празно)</span>}
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            </>
           )}
           {priceOnly && <Meta>Продуктът е „Само цена“: малък стикер, по два в клетка.</Meta>}
         </div>

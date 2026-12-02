@@ -65,3 +65,18 @@ describe('priceLabelFit', () => {
     expect(withName.name.fits).toBe(true)
   })
 })
+
+describe('shop texts under the description', () => {
+  const t = { name: 'Крем', description: 'Състав: Aqua, Glycerin, Tocopherol.', code: '', priceText: '1,00 €' }
+  it('keep the text room with the description off, and say "Текстът" when it is cut', () => {
+    const o = { ...D, description: false, ingredients: true }
+    const f = fullLabelFit(t, o, 38, 21.2)
+    expect(f.descLines).toBeGreaterThan(0)
+    expect(f.description.used).toBe(t.description.length)
+    const long = fullLabelFit({ ...t, description: 'а '.repeat(400) }, o, 38, 21.2)
+    expect(fitProblems(long, o).find(p => p.field === 'description')?.text).toMatch(/^Текстът/)
+  })
+  it('with the description and every text off there is no room for it', () => {
+    expect(fullLabelFit(t, { ...D, description: false }, 38, 21.2).descLines).toBe(0)
+  })
+})

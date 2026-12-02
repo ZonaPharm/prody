@@ -1,7 +1,7 @@
 import { code128Bars } from '@/lib/labels/code128'
 import { wrapLines, priceStickerFit } from '@/lib/labels/cells'
 import { LINE_HEIGHT } from '@/lib/labels/sheet'
-import { DEFAULT_LABEL_OPTIONS, textScale, type LabelOptions, type Rotation } from '@/lib/labels/options'
+import { DEFAULT_LABEL_OPTIONS, hasSections, textScale, type LabelOptions, type Rotation } from '@/lib/labels/options'
 
 /** 1 pt in mm. */
 const PT = 25.4 / 72
@@ -54,6 +54,7 @@ export type FullLabelFit = {
   extra: TextFit
 }
 
+/** `description` is the whole text under the name: the description and the chosen shop texts (labelBodyText). */
 export type LabelText = { name: string; description: string; code: string; priceText: string }
 
 /**
@@ -88,7 +89,8 @@ export function fullLabelFit(t: LabelText, o: LabelOptions, w: number, h: number
     (extraLines ? gap + extraLines * extraPt * PT * LINE_HEIGHT : 0) +
     (hasCode ? barH + (codePt ? 0.3 + codePt * PT * 1.1 : 0) : 0) +
     (o.price ? gap + pricePt * PT : 0)
-  const descLines = o.description ? Math.max(0, Math.floor((h - used - gap) / (descPt * PT * LINE_HEIGHT))) : 0
+  const body = o.description || hasSections(o)
+  const descLines = body ? Math.max(0, Math.floor((h - used - gap) / (descPt * PT * LINE_HEIGHT))) : 0
 
   const bars = hasCode ? code128Bars(t.code) : null
   const total = bars ? bars.total + 12 : 0
@@ -98,7 +100,7 @@ export function fullLabelFit(t: LabelText, o: LabelOptions, w: number, h: number
   return {
     pad, gap, namePt, nameLines, descPt, descLines, extraPt, extraLines, barH, codePt, pricePt, barWidth, module: moduleMm,
     name: textFit(o.name ? t.name : '', innerW / (namePt * PT * CHAR_EM_BOLD), nameLines),
-    description: textFit(o.description ? t.description : '', innerW / (descPt * PT * CHAR_EM), descLines),
+    description: textFit(body ? t.description : '', innerW / (descPt * PT * CHAR_EM), descLines),
     extra: textFit(extraText, extraPer, 2),
   }
 }
@@ -125,12 +127,13 @@ export type FitProblem = { field: 'name' | 'description' | 'extra' | 'barcode'; 
 export function fitProblems(f: FullLabelFit, o: LabelOptions = DEFAULT_LABEL_OPTIONS): FitProblem[] {
   const out: FitProblem[] = []
   if (o.name && !f.name.fits) out.push({ field: 'name', text: `Името е ${f.name.used} знака, събират се около ${f.name.max} (${f.name.lines} ${f.name.lines === 1 ? 'ред' : 'реда'}): краят ще се отреже.` })
-  if (o.description && !f.description.fits) {
+  if ((o.description || hasSections(o)) && !f.description.fits) {
+    const what = hasSections(o) ? 'Текстът' : 'Описанието'
     out.push({
       field: 'description',
       text: f.description.lines === 0
-        ? 'Описанието не се събира: няма място за него на този етикет.'
-        : `Описанието е ${f.description.used} знака, събират се около ${f.description.max}: краят ще се отреже.`,
+        ? `${what} не се събира: няма място за него на този етикет.`
+        : `${what} е ${f.description.used} знака, събират се около ${f.description.max}: краят ще се отреже.`,
     })
   }
   if (!f.extra.fits) out.push({ field: 'extra', text: `Допълнителният ред е ${f.extra.used} знака, събират се около ${f.extra.max}: краят ще се отреже.` })
