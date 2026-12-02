@@ -11,7 +11,8 @@ import { formatDeliveryNumber, formatShipmentNumber, formatTripNumber } from '@/
 import { storeReadyText, type ReadyLine, type StoreReady } from '@/lib/deliveries/queue'
 import type { DriverOption, TripListRow } from '@/lib/deliveries/work'
 import { whenText } from '@/lib/deliveries/notify-text'
-import { TRIP_STATUS_TONE, SHIPMENT_STATUS_LABEL, tripStatusLabel } from '@/lib/deliveries/trip-format'
+import { TRIP_STATUS_TONE, shipmentLabel, tripStatusLabel } from '@/lib/deliveries/trip-format'
+import { CARRIER_NAME, isCarrier } from '@/lib/deliveries/carriers'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import { postJson } from './checklist-ui'
@@ -192,17 +193,17 @@ export function TripsBoard({ trips, ready, storeName, filter, waitingLabel = 0, 
               <li key={t.id}>
                 <Link href={`/deliveries/trips/${t.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-slate-50">
                   <span className="font-semibold tabular-nums">{formatTripNumber(t.number)}</span>
-                  <span className={cn('rounded-full border px-2 py-0.5 text-xs', TRIP_STATUS_TONE[t.status])}>{tripStatusLabel(t.status, t.shipments)}</span>
+                  <span className={cn('rounded-full border px-2 py-0.5 text-xs', TRIP_STATUS_TONE[t.status])}>{tripStatusLabel(t.status, t.shipments, t.carrier)}</span>
                   <span className="text-sm text-muted-foreground">
                     {t.status === 'open' && t.planned_date
                       ? `тръгва ${whenText(t.planned_date, t.planned_time, today)}`
                       : sofiaDateTime(t.departed_at ?? t.created_at)}
-                    {t.driver ? ` · шофьор ${t.driver}` : t.planned_driver ? ` · шофьор ${t.planned_driver}` : t.status === 'open' ? ' · без шофьор' : ''}
+                    {isCarrier(t.carrier) ? ` · ${CARRIER_NAME[t.carrier]}` : t.driver ? ` · шофьор ${t.driver}` : t.planned_driver ? ` · шофьор ${t.planned_driver}` : t.status === 'open' ? ' · без шофьор' : ''}
                   </span>
                   <span className="basis-full sm:basis-auto sm:ml-auto flex flex-wrap gap-1">
                     {t.shipments.map(s => (
-                      <span key={s.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs" title={SHIPMENT_STATUS_LABEL[s.status]}>
-                        {formatShipmentNumber(s.number)} {storeName[s.store_id] ?? '?'} · {s.units} бр. · {SHIPMENT_STATUS_LABEL[s.status]}
+                      <span key={s.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
+                        {formatShipmentNumber(s.number)} {storeName[s.store_id] ?? '?'} · {s.units} бр. · {shipmentLabel({ ...s, carrier: t.carrier })}
                       </span>
                     ))}
                   </span>

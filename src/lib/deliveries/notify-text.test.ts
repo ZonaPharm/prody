@@ -68,6 +68,10 @@ describe('notification texts', () => {
   it('on the way: driver and boxes when known', () => {
     expect(shipmentSentText({ number: 35, units: 10, products: 2, boxes: 3 }, 'Ивайло').body).toMatch(/^Шофьор Ивайло, 3 кашона\. /)
     expect(shipmentSentText({ number: 35, units: 10, products: 2, boxes: null }, null).body).toMatch(/^Стоката вече се продава/)
+    const courier = shipmentSentText({ number: 35, units: 10, products: 2, boxes: 2, carrier: 'econt', waybill: '1050012345' }, 'Ивайло')
+    expect(courier.title).toBe('П-000035 е изпратена към вас с Еконт: 10 бр.')
+    expect(courier.body).toMatch(/^Еконт, товарителница 1050012345, 2 кашона\. Стоката е при куриера/)
+    expect(courier.body).not.toMatch(/вече се продава/)
   })
 
   it('cancelled and issues', () => {

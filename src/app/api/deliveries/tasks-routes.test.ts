@@ -55,6 +55,7 @@ vi.mock('@/lib/supabase/admin', () => ({
       if (table === 'users') return query({ data: mocks.driver }, table)
       if (table === 'notifications') return query({ data: null }, table)
       if (table === 'shipments') return query({ data: { number: 45 } }, table)
+      if (table === 'trips') return query({ data: { id: 'trip', carrier: null } }, table)
       throw new Error(`unexpected admin table ${table}`)
     },
   }),

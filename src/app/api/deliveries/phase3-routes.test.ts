@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   user: null as null | { id: string },
   profile: null as null | Record<string, unknown>,
   driver: null as null | Record<string, unknown>,
+  trip: { id: 'trip', carrier: null } as null | Record<string, unknown>,
   passwordOk: true,
   adminRpc: vi.fn(),
   verify: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('@/lib/supabase/admin', () => ({
     from: (table: string) => {
       if (table === 'users') return query({ data: mocks.driver })
       if (table === 'shipments') return query({ data: { number: 45 } })
+      if (table === 'trips') return query({ data: mocks.trip })
       throw new Error(`unexpected admin table ${table}`)
     },
   }),
@@ -59,6 +61,9 @@ import { POST as readyPOST } from './ready/route'
 import { POST as tripPOST } from './trips/route'
 import { POST as tripCancelPOST } from './trips/[id]/cancel/route'
 import { POST as tripSendPOST } from './trips/[id]/send/route'
+import { POST as carrierPOST } from './trips/[id]/carrier/route'
+import { POST as waybillPOST } from './shipments/[id]/waybill/route'
+import { POST as arrivedPOST } from './shipments/[id]/arrived/route'
 import { POST as packPOST } from './shipments/[id]/pack/route'
 import { POST as tripAddPOST } from './trips/[id]/add/route'
 import { POST as removePOST } from './shipments/[id]/remove/route'
@@ -78,6 +83,7 @@ describe('phase 3 delivery routes', () => {
     mocks.profile = { ...ADMIN }
     mocks.driver = { ...DRIVER }
     mocks.passwordOk = true
+    mocks.trip = { id: TRIP, carrier: null, planned_driver_id: null, planned_date: null, planned_time: null }
     mocks.adminRpc.mockResolvedValue({ data: { ready: 5, signals: 0 }, error: null })
   })
   afterEach(() => vi.unstubAllEnvs())
@@ -247,6 +253,61 @@ describe('phase 3 delivery routes', () => {
       mocks.driver = { ...DRIVER, roles: ['office', 'driver'] }
       const res = await tripSendPOST(req({ driver_id: DRIVER.id, password: 'тайна' }), params({ id: TRIP }))
       expect(res.status).toBe(200)
+    })
+
+    it('our own driver must be chosen and type the password', async () => {
+      const res = await tripSendPOST(req({}), params({ id: TRIP }))
+      expect(res.status).toBe(400)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
+    })
+
+    it('a courier trip: Офис hands it over, no driver password', async () => {
+      mocks.trip = { id: TRIP, carrier: 'econt' }
+      mocks.adminRpc.mockResolvedValue({ data: { shipments: 1, units: 4, carrier: 'econt' }, error: null })
+      const res = await tripSendPOST(req({}), params({ id: TRIP }))
+      expect(res.status).toBe(200)
+      expect(mocks.verify).not.toHaveBeenCalled()
+      expect(mocks.adminRpc).toHaveBeenCalledWith('send_trip', { p_trip_id: TRIP, p_driver: ADMIN.id })
+      expect(mocks.logAction.mock.calls[0][0].details).toMatch(/^Куриер Еконт, предаде Админ/)
+    })
+
+    it('an unknown trip is a 404', async () => {
+      mocks.trip = null
+      expect((await tripSendPOST(req({}), params({ id: TRIP }))).status).toBe(404)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('courier', () => {
+    it('who carries: a courier or our driver; anything else refused', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { trip_id: TRIP, carrier: 'speedy' }, error: null })
+      expect((await carrierPOST(req({ carrier: 'speedy' }), params({ id: TRIP }))).status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('set_trip_carrier', { p_trip_id: TRIP, p_user: ADMIN.id, p_carrier: 'speedy' })
+      expect((await carrierPOST(req({ carrier: null }), params({ id: TRIP }))).status).toBe(200)
+      expect((await carrierPOST(req({ carrier: 'dhl' }), params({ id: TRIP }))).status).toBe(400)
+      expect((await carrierPOST(req({ carrier: 'econt' }), params({ id: 'x' }))).status).toBe(404)
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(2)
+    })
+
+    it('a waybill is checked before the database; the database message reaches the screen', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { shipment_id: SHIP, waybill_number: '1050012345' }, error: null })
+      expect((await waybillPOST(req({ number: ' 1050012345 ', price: 6.5 }), params({ id: SHIP }))).status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('set_shipment_waybill', { p_shipment_id: SHIP, p_user: ADMIN.id, p_number: '1050012345', p_price: 6.5 })
+      expect((await waybillPOST(req({ number: '12 34' }), params({ id: SHIP }))).status).toBe(400)
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(1)
+      mocks.adminRpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'Пратка П-000045 е с наш шофьор: няма товарителница' } })
+      const res = await waybillPOST(req({ number: '1' }), params({ id: SHIP }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('Пратка П-000045 е с наш шофьор: няма товарителница')
+    })
+
+    it('"Куриерът я достави" is marked by Офис; a seller cannot', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { shipment_id: SHIP, arrived: true, units: 4 }, error: null })
+      expect((await arrivedPOST(req({}), params({ id: SHIP }))).status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('mark_shipment_arrived', { p_shipment_id: SHIP, p_user: ADMIN.id, p_source: 'admin' })
+      mocks.profile = { ...SELLER }
+      expect((await arrivedPOST(req({}), params({ id: SHIP }))).status).toBe(403)
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(1)
     })
   })
 

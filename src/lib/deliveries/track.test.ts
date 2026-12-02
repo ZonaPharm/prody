@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { STAGE_ORDER, whereabouts, whereSummary, type TrackLine } from './track'
-import { tripStatusLabel } from './trip-format'
+import { shipmentLabel, tripStatusLabel } from './trip-format'
 
 const plan = (id: string, store_id: string, planned_qty: number, ready_qty = 0, shipped_qty = 0) => ({ id, store_id, planned_qty, ready_qty, shipped_qty })
 const line = (plan_id: string, qty: number, shipment_status: TrackLine['shipment_status'], received_qty: number | null = null): TrackLine => ({
@@ -73,5 +73,12 @@ describe('waiting for the driver', () => {
     expect(tripStatusLabel('open', [{ status: 'packed' }, { status: 'packing' }])).toBe('Събира се')
     expect(tripStatusLabel('open', [])).toBe('Събира се')
     expect(tripStatusLabel('departed', [{ status: 'sent' }])).toBe('Тръгнал')
+    expect(tripStatusLabel('open', [{ status: 'packed', waybill_number: null }], 'econt')).toBe('Чака товарителници')
+    expect(tripStatusLabel('open', [{ status: 'packed', waybill_number: '1' }], 'econt')).toBe('Чака куриера')
+    expect(tripStatusLabel('departed', [{ status: 'sent' }], 'speedy')).toBe('Изпратен с куриер')
+    expect(shipmentLabel({ status: 'packed', carrier: 'econt' })).toBe('Чака куриера')
+    expect(shipmentLabel({ status: 'sent', carrier: 'econt', arrived_at: null })).toBe('Изпратена · Еконт')
+    expect(shipmentLabel({ status: 'sent', carrier: null })).toBe('На път')
+    expect(shipmentLabel({ status: 'received', carrier: 'econt' })).toBe('Приета')
   })
 })
