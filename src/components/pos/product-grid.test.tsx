@@ -67,3 +67,41 @@ describe('.no-scrollbar', () => {
     expect(inside).toEqual(all)
   })
 })
+
+// 02.12.2026: sellers wanted the product's description from the till. An „i“
+// on every picture opens it (src/components/products/product-info.tsx).
+describe('till product „i“ (description)', () => {
+  const product = (id: string, name: string) => ({
+    id, name, price: 4.5, quantity_on_hand: 3, category_id: null, image_url: null,
+  })
+  const html = renderToStaticMarkup(createElement(ProductGrid, {
+    products: [product('p1', 'Крем за ръце'), product('p2', 'Витамин C')],
+    outOfStock: [product('p3', 'Цинк')],
+    categories: [], frequentlySold: [], onAddToCart: () => {},
+  }))
+
+  it('puts an „i“ on every product, in stock and sold out', () => {
+    expect(html.match(/data-testid="product-info"/g)).toHaveLength(3)
+    for (const name of ['Крем за ръце', 'Витамин C', 'Цинк']) {
+      expect(html).toContain(`aria-label="Описание: ${name}"`)
+    }
+  })
+
+  it('never puts a button inside a button (the „i“ would add to the cart, or not work at all)', () => {
+    // Walk the tags: no <button> opens while another is still open.
+    let depth = 0
+    for (const m of html.matchAll(/<(\/?)button\b/g)) {
+      if (m[1]) depth--
+      else {
+        expect(depth, 'nested button').toBe(0)
+        depth++
+      }
+    }
+    expect(depth).toBe(0)
+  })
+
+  it('still adds to the cart from the whole card', () => {
+    expect(html).toContain('aria-label="Добави Крем за ръце"')
+    expect(html.match(/data-testid="till-product"/g)).toHaveLength(2)
+  })
+})

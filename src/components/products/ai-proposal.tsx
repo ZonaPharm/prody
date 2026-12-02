@@ -54,7 +54,7 @@ export function AiProposal({ result, current, labelMax, onApply, onCancel }: {
             <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
               <Checkbox checked={picked[f]} onCheckedChange={v => setPicked(p => ({ ...p, [f]: v === true }))} />
               {FIELD_LABEL[f]}
-              {f !== 'description' && <span className="text-xs font-normal text-muted-foreground">(в „За уебсайта“)</span>}
+              {f !== 'description' && <span className="text-xs font-normal text-muted-foreground">({f === 'wpDescription' ? 'в „За уебсайта“' : 'в таб „Описание“'})</span>}
             </label>
             <Textarea
               value={t}
