@@ -6,28 +6,33 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { PackagePlus } from 'lucide-react'
 import ProductForm from '@/components/products/product-form'
 import type { DeliveryProduct } from '@/lib/deliveries/products'
+import { newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 
 type Option = { id: string; name: string }
 
 /**
- * "Нов продукт" without leaving the delivery: the same form as Каталог → Нов
- * продукт (all fields, photos, label, website), so nothing has to be filled in
- * twice. Once saved, the product becomes the delivery's next line; its stock
- * comes with the delivery, so the form has no stock field.
+ * "Нов продукт" without leaving the delivery or the order to a supplier: the
+ * same form as Каталог → Нов продукт (all fields, photos, label, website), so
+ * nothing has to be filled in twice. Once saved, the product becomes the next
+ * line; its stock comes with the delivery, so the form has no stock field.
  */
 export function NewProductDialog({
   categories,
   supplierName,
   onCreated,
   disabled,
+  target = 'delivery',
 }: {
   categories: Option[]
-  /** The delivery's supplier, to fill in "Източник". */
+  /** The delivery's or the order's supplier, to fill in "Източник". */
   supplierName: string | null
   /** quantity: the "Наличност (бр.)" typed in the form, for the line. */
   onCreated: (p: DeliveryProduct, quantity: number | null) => void
   disabled?: boolean
+  /** Where the product goes: a delivery (default) or an order to a supplier. */
+  target?: NewProductTarget
 }) {
+  const texts = newProductTexts(target)
   const [open, setOpen] = useState(false)
   // A new form every time the window opens, so nothing is left from the last product.
   const [formKey, setFormKey] = useState(0)
@@ -43,7 +48,7 @@ export function NewProductDialog({
       setOpen(false)
     } catch (err: any) {
       // The product is saved: say so and how to add it, rather than lose it.
-      setError(`${err.message}. Потърсете го по име в реда и го изберете.`)
+      setError(`${err.message}. Потърсете го по име и го изберете.`)
     }
   }
 
@@ -67,7 +72,7 @@ export function NewProductDialog({
           <DialogHeader className="pr-6 text-left">
             <DialogTitle>Нов продукт</DialogTitle>
             <DialogDescription>
-              Попълнете го както в „Каталог“. Наличността идва с доставката.
+              {texts.intro}
             </DialogDescription>
           </DialogHeader>
           <div className="-mx-4 -mb-4 min-h-0 overflow-y-auto px-4 sm:-mx-6 sm:-mb-6 sm:px-6">
@@ -81,6 +86,7 @@ export function NewProductDialog({
               key={formKey}
               categories={categories}
               inDelivery={{
+                target,
                 defaultSource: supplierName ?? undefined,
                 onSaved: saved,
                 onCancel: () => setOpen(false),

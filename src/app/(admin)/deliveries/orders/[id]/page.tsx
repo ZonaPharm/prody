@@ -6,6 +6,7 @@ import { isUuid } from '@/lib/deliveries/api'
 import { countOpenProblems } from '@/lib/deliveries/work'
 import { DeliveriesTabs } from '@/components/deliveries/deliveries-tabs'
 import { OrderEditor } from '@/components/supplier-orders/order-editor'
+import { getCategories } from '@/lib/db/categories'
 import { OrderView } from '@/components/supplier-orders/order-view'
 import { getOrderDetail, getSupplierContacts } from '@/lib/supplier-orders/queries'
 import { getOrderSignature, orderDocFrom } from '@/lib/supplier-orders/doc'
@@ -35,7 +36,7 @@ export default async function OrderPage({ params, searchParams }: {
   const mailReady = mailNotReady(mail.data) === null
 
   if (order.status === 'draft') {
-    const suppliers = await getSupplierContacts(supabase)
+    const [suppliers, categories] = await Promise.all([getSupplierContacts(supabase), getCategories()])
     return (
       <OrderEditor
         initial={{
@@ -50,6 +51,7 @@ export default async function OrderPage({ params, searchParams }: {
         signature={signature}
         mailReady={mailReady}
         senderName={user.display_name}
+        categories={(categories as any[]).map(c => ({ id: c.id, name: c.name }))}
       />
     )
   }

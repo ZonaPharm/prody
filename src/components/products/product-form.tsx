@@ -26,7 +26,7 @@ import { labelKindOf, type LabelKind } from '@/lib/label-kind'
 import { LabelKindSelect } from '@/components/deliveries/label-kind-select'
 import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
-import { initialOrderDate } from '@/lib/products/new-product'
+import { initialOrderDate, newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 import { cn } from '@/lib/utils'
 
 type CategoryOption = { id: string; name: string }
@@ -64,12 +64,14 @@ interface ProductFormProps {
   }
   categories: CategoryOption[]
   /**
-   * The form opened from a delivery's "Нов продукт": no stock field (the stock
-   * comes with the delivery), and the saved product goes back to the delivery
-   * instead of to the catalogue.
+   * The form opened from "Нов продукт" in a delivery or an order to a
+   * supplier: no stock field (the stock comes with the delivery), and the saved
+   * product goes back there as a line instead of to the catalogue.
    */
   inDelivery?: {
-    /** "Източник" to start with: the delivery's supplier. */
+    /** Where the product goes; a delivery when left out. */
+    target?: NewProductTarget
+    /** "Източник" to start with: the delivery's or the order's supplier. */
     defaultSource?: string
     /** quantity: "Наличност (бр.)" as typed; it becomes the line's quantity, not stock. */
     onSaved: (productId: string, quantity: number | null) => void | Promise<void>
@@ -79,6 +81,7 @@ interface ProductFormProps {
 
 export default function ProductForm({ initialData, categories, inDelivery }: ProductFormProps) {
   const router = useRouter()
+  const lineTexts = inDelivery ? newProductTexts(inDelivery.target ?? 'delivery') : null
 
   const [name, setName] = useState(initialData?.name || '')
   const [description, setDescription] = useState(initialData?.description || '')
@@ -468,12 +471,12 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="quantity">Наличност (бр.)</Label>
-          {inDelivery ? (
+          <Label htmlFor="quantity">{lineTexts?.quantityLabel ?? 'Наличност (бр.)'}</Label>
+          {lineTexts ? (
             <>
               <Input id="quantity" type="number" min="0" inputMode="numeric" value={quantityOnHand}
                 onChange={(e) => setQuantityOnHand(e.target.value)} placeholder="0" />
-              <p className="text-[10px] text-muted-foreground">Отиват в доставката като бройки на реда</p>
+              <p className="text-[10px] text-muted-foreground">{lineTexts.quantityHint}</p>
             </>
           ) : isEdit ? (
             <>
@@ -803,7 +806,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
       )}>
         <Button type="submit" disabled={submitLoading} className="h-11 flex-1 sm:flex-none">
           {submitLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-          {submitLoading ? 'Запазва...' : isEdit ? 'Запази промените' : inDelivery ? 'Създай и добави в доставката' : 'Добави продукт'}
+          {submitLoading ? 'Запазва...' : isEdit ? 'Запази промените' : lineTexts ? lineTexts.save : 'Добави продукт'}
         </Button>
         <Button type="button" variant="outline" className="h-11" onClick={() => inDelivery ? inDelivery.onCancel() : router.push('/catalog')}>Отказ</Button>
       </div>
