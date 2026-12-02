@@ -118,7 +118,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
             wpSyncedAt={(product as any).wp_synced_at ?? null}
           />
           <Button variant="outline" size="sm" asChild>
-            <Link href={`/labels?productId=${product.id}`}>
+            {/* The same A4 sheets as "Етикетиране", for this product; printing marks nothing. */}
+            <Link href={`/print/labels?product=${product.id}`} target="_blank">
               <Printer className="mr-1 h-4 w-4" />
               Етикет
             </Link>
