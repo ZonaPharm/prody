@@ -116,7 +116,7 @@ export async function sendIntegrityAlert(report: IntegrityReport): Promise<void>
     if (!settings) return
 
     const { data: admins } = await (admin.from('users') as any)
-      .select('email').eq('role', 'admin')
+      .select('email').eq('role', 'admin').not('is_active', 'is', false)
     const recipients = (admins || []).map((u: any) => u.email).filter(Boolean)
     if (recipients.length === 0) return
 

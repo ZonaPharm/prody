@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { logAction } from '@/lib/audit'
 import { rolesText } from '@/lib/roles'
 import { rolesFromBody, rolesRow, usersWriteError } from '@/lib/user-roles-db'
+import { listAuthUsers, withLastSignIn } from '@/lib/users/status'
 
 export async function GET() {
   const supabase = await createServerSupabaseClient()
@@ -18,7 +19,10 @@ export async function GET() {
     .select('*')
     .order('created_at', { ascending: false })
 
-  return NextResponse.json(data || [])
+  // The last sign-in is kept only by Supabase Auth; without it everybody
+  // looked like „Поканен“.
+  const authUsers = await listAuthUsers(admin as any)
+  return NextResponse.json(withLastSignIn(data || [], authUsers))
 }
 
 export async function POST(request: NextRequest) {

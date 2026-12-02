@@ -173,7 +173,7 @@ export async function runBackup(extraHtml = ''): Promise<BackupResult> {
 
       if (settings) {
         const { data: admins } = await (admin.from('users') as any)
-          .select('email').eq('role', 'admin')
+          .select('email').eq('role', 'admin').not('is_active', 'is', false)
         const adminEmails = (admins || []).map((u: any) => u.email).filter(Boolean)
 
         if (adminEmails.length > 0) {

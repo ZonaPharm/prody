@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Save, Send, Plus, X, Loader2 } from 'lucide-react'
+import { Meta, Note } from '@/components/ui/text'
+import { reportDay } from '@/lib/reports/weekly-schedule'
 
 const DAYS = ['Неделя', 'Понеделник', 'Вторник', 'Сряда', 'Четвъртък', 'Петък', 'Събота']
 const SECTIONS = [
@@ -25,6 +27,9 @@ export function EmailSettings() {
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [toast, setToast] = useState('')
+  // Adding or removing a recipient, a day or a section is kept only after „Запази“.
+  const [dirty, setDirty] = useState(false)
+  const change = (patch: Record<string, unknown>) => { setSettings((s: any) => ({ ...s, ...patch })); setDirty(true) }
 
   useEffect(() => {
     fetch('/api/email-settings').then(r => r.json()).then(setSettings)
@@ -43,6 +48,7 @@ export function EmailSettings() {
       if (!res.ok) throw new Error(data.error)
       setSettings(data)
       setNewPass('')
+      setDirty(false)
       setToast('Запазено')
     } catch (e: any) {
       setToast('Грешка: ' + (e.message || 'неуспешно'))
@@ -65,18 +71,18 @@ export function EmailSettings() {
   const addRecipient = () => {
     if (!newRecipient || !newRecipient.includes('@')) return
     const list = settings?.recipients || []
-    if (!list.includes(newRecipient)) setSettings({ ...settings, recipients: [...list, newRecipient] })
+    if (!list.includes(newRecipient)) change({ recipients: [...list, newRecipient] })
     setNewRecipient('')
   }
 
   const removeRecipient = (email: string) => {
-    setSettings({ ...settings, recipients: (settings?.recipients || []).filter((e: string) => e !== email) })
+    change({ recipients: (settings?.recipients || []).filter((e: string) => e !== email) })
   }
 
   const toggleSection = (key: string) => {
     const list = settings?.report_sections || []
     const next = list.includes(key) ? list.filter((s: string) => s !== key) : [...list, key]
-    setSettings({ ...settings, report_sections: next })
+    change({ report_sections: next })
   }
 
   if (!settings) return <div className="p-4 text-muted-foreground">Зареждане...</div>
@@ -94,15 +100,15 @@ export function EmailSettings() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="space-y-1">
               <Label className="text-xs">Хост</Label>
-              <Input value={settings.smtp_host || ''} onChange={e => setSettings({ ...settings, smtp_host: e.target.value })} placeholder="smtp.gmail.com" className="h-9" />
+              <Input value={settings.smtp_host || ''} onChange={e => change({ smtp_host: e.target.value })} placeholder="smtp.gmail.com" className="h-9" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Порт</Label>
-              <Input type="number" value={settings.smtp_port || 587} onChange={e => setSettings({ ...settings, smtp_port: parseInt(e.target.value) || 587 })} className="h-9" />
+              <Input type="number" value={settings.smtp_port || 587} onChange={e => change({ smtp_port: parseInt(e.target.value) || 587 })} className="h-9" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Потребител</Label>
-              <Input value={settings.smtp_user || ''} onChange={e => setSettings({ ...settings, smtp_user: e.target.value })} placeholder="prody@gmail.com" className="h-9" />
+              <Input value={settings.smtp_user || ''} onChange={e => change({ smtp_user: e.target.value })} placeholder="prody@gmail.com" className="h-9" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Парола (App Password)</Label>
@@ -112,7 +118,7 @@ export function EmailSettings() {
           </div>
           <div className="mt-3 max-w-xs">
             <Label className="text-xs">Имейл подател</Label>
-            <Input value={settings.sender_email || ''} onChange={e => setSettings({ ...settings, sender_email: e.target.value })} placeholder="prody@zonapharm.com" className="h-9" />
+            <Input value={settings.sender_email || ''} onChange={e => change({ sender_email: e.target.value })} placeholder="prody@zonapharm.com" className="h-9" />
           </div>
         </div>
 
@@ -143,17 +149,15 @@ export function EmailSettings() {
           {/* Report schedule */}
           <div>
             <h3 className="text-sm font-semibold mb-2">Седмичен отчет</h3>
-            <div className="flex items-center gap-2 mb-3">
-              <Select value={String(settings.report_day || 5)} onValueChange={v => setSettings({ ...settings, report_day: parseInt(v) })}>
-                <SelectTrigger className="w-[130px] h-8 text-sm"><SelectValue /></SelectTrigger>
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="text-xs text-muted-foreground">Всеки</span>
+              <Select value={String(reportDay(settings))} onValueChange={v => change({ report_day: parseInt(v) })}>
+                <SelectTrigger className="w-[140px] h-8 text-sm" aria-label="Ден"><SelectValue /></SelectTrigger>
                 <SelectContent>{DAYS.map((d, i) => <SelectItem key={i} value={String(i)}>{d}</SelectItem>)}</SelectContent>
               </Select>
-              <span className="text-xs text-muted-foreground">в</span>
-              <Select value={String(settings.report_hour || 18)} onValueChange={v => setSettings({ ...settings, report_hour: parseInt(v) })}>
-                <SelectTrigger className="w-[75px] h-8 text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>{Array.from({ length: 24 }, (_, i) => <SelectItem key={i} value={String(i)}>{i}:00</SelectItem>)}</SelectContent>
-              </Select>
+              <span className="text-xs text-muted-foreground">сутринта, около 7 ч.</span>
             </div>
+            <Meta className="mb-3">За последните 7 дни, с Excel с всички продажби. Отива до получателите вляво.</Meta>
             <div className="space-y-1.5">
               {SECTIONS.map(s => (
                 <label key={s.key} className="flex items-center gap-2 cursor-pointer text-sm">
@@ -166,6 +170,7 @@ export function EmailSettings() {
         </div>
 
         {/* Actions */}
+        {(dirty || newPass) && <Note tone="warn" small>Има незаписани промени: натиснете „Запази“.</Note>}
         <div className="flex flex-wrap items-center gap-3 pt-3 border-t">
           <Button onClick={save} disabled={saving} size="sm">
             {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
