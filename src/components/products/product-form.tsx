@@ -402,24 +402,6 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
 
   const isEdit = Boolean(initialData?.id)
 
-  // The catalogue description: printed on the label (as much as fits) and shown to
-  // sellers behind the „i“ on the product picture (till, Заявки).
-  const descriptionField = (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <Label htmlFor="description">Описание</Label>
-        <Button type="button" variant="outline" size="sm"
-          onClick={handleAiRewrite}
-          disabled={rewriteLoading || !description.trim()}>
-          {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-          Пренапиши с AI
-        </Button>
-      </div>
-      <Textarea id="description" rows={4} value={description}
-        onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта" />
-    </div>
-  )
-
   return (
     <>
     <form onSubmit={handleSubmit} className="space-y-6">
@@ -599,8 +581,20 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
           onChange={setSourceOrderDate} />
       </div>
 
-      {/* Row 5: Description. A new product has no tabs, so it stays here; when editing it is under „Описание“. */}
-      {!isEdit && descriptionField}
+      {/* Row 5: Description + AI button */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <Label htmlFor="description">Описание</Label>
+          <Button type="button" variant="outline" size="sm"
+            onClick={handleAiRewrite}
+            disabled={rewriteLoading || !description.trim()}>
+            {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+            Пренапиши с AI
+          </Button>
+        </div>
+        <Textarea id="description" rows={4} value={description}
+          onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта" />
+      </div>
 
         </TabsContent>
 
@@ -610,7 +604,20 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             Описанието се печата и на етикета (колкото се побере); начинът на употреба, съставът и предупрежденията отиват и в сайта.
           </Hint>
 
-          {descriptionField}
+          {/* The same description as under „Информация“ (one field, shown in both tabs). */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="about_description">Описание</Label>
+              <Button type="button" variant="outline" size="sm"
+                onClick={handleAiRewrite}
+                disabled={rewriteLoading || !description.trim()}>
+                {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+                Пренапиши с AI
+              </Button>
+            </div>
+            <Textarea id="about_description" rows={4} value={description}
+              onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта" />
+          </div>
 
           <div className="space-y-2">
             <label htmlFor="wp_usage" className="text-sm font-medium">
