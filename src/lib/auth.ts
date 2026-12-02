@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
-import { homePath } from '@/lib/roles'
+import { homePath, isCeo } from '@/lib/roles'
 
 export type AppUser = {
   id: string
@@ -49,5 +49,15 @@ export async function requireAdmin(): Promise<AppUser> {
   if (user.role !== 'admin') redirect(homePath(user))
   const effectiveRole = await getEffectiveRole(user)
   if (effectiveRole !== 'admin') redirect('/record-sale')
+  return user
+}
+
+/**
+ * Pages only a CEO opens (profit, margin, people). An admin who is not a CEO
+ * goes back to Табло.
+ */
+export async function requireCeo(): Promise<AppUser> {
+  const user = await requireAdmin()
+  if (!isCeo(user)) redirect('/dashboard')
   return user
 }

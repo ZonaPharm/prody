@@ -10,10 +10,11 @@ import { deliveriesActive, deliveriesEnabledFor, type FeatureEnv } from './deliv
  * role = 'admin' when the roles hold 'admin', 'seller' otherwise.
  */
 
-export const ROLES = ['admin', 'office', 'seller', 'driver', 'accountant'] as const
+export const ROLES = ['ceo', 'admin', 'office', 'seller', 'driver', 'accountant'] as const
 export type Role = (typeof ROLES)[number]
 
 export const ROLE_LABEL: Record<Role, string> = {
+  ceo: 'CEO',
   admin: 'Администратор',
   office: 'Офис',
   seller: 'Продавач',
@@ -23,6 +24,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 /** One line under each tick in Настройки → Потребители. */
 export const ROLE_HINT: Record<Role, string> = {
+  ceo: 'Ръководство: вижда всичко като администратор и развитието в детайли (печалба, марж). Дава се само от CEO.',
   admin: 'Всичко: продажби, отчети, каталог, настройки; въвежда, приема и разпределя доставките.',
   office: 'Етикетира, опакова и праща курсовете. Не вижда продажби и не приема доставки.',
   seller: 'Продава в избран магазин (може и Офис), прави заявки, приема пратките.',
@@ -86,7 +88,10 @@ export type RolesCheck =
 export function checkRoles(input: RolesInput): RolesCheck {
   if (!Array.isArray(input.roles)) return { ok: false, error: 'Изберете поне една роля' }
   if (input.roles.some(r => !isRole(r))) return { ok: false, error: 'Непозната роля' }
-  const roles = sortRoles(input.roles as Role[])
+  // CEO stands above Администратор and holds it too (the legacy role, every
+  // admin check and RLS policy then work for a CEO unchanged).
+  const ticked = input.roles as Role[]
+  const roles = sortRoles(ticked.includes('ceo') ? [...ticked, 'admin'] : ticked)
   if (roles.length === 0) return { ok: false, error: 'Изберете поне една роля' }
 
   const picked = typeof input.store_id === 'string' && input.store_id.trim() ? input.store_id.trim() : null
@@ -115,6 +120,35 @@ export function driverSort<T extends { name: string; driver: boolean }>(list: T[
 export function canWorkDeliveries(profile: { roles?: unknown; role?: unknown } | null | undefined): boolean {
   const r = rolesOf(profile)
   return r.includes('admin') || r.includes('office')
+}
+
+/**
+ * CEO (Владимир, 2026-12-02): the top line of management. Admins see the
+ * turnover; only a CEO sees profit, margin, sales per seller and the stock in
+ * money. A CEO always holds Администратор as well.
+ */
+export function isCeo(profile: { roles?: unknown; role?: unknown } | null | undefined): boolean {
+  const r = rolesOf(profile)
+  return r.includes('ceo') && r.includes('admin')
+}
+
+/**
+ * May this person save these roles for that account? Only a CEO gives or takes
+ * the CEO role, and only a CEO changes a CEO's account (otherwise any admin
+ * could make themselves CEO, or take it away). The database refuses the same
+ * (users_guard_ceo), this is the clear message first.
+ * `before` is the account's roles now, null for a new account.
+ */
+export function ceoChangeError(
+  actor: { roles?: unknown; role?: unknown } | null | undefined,
+  before: readonly Role[] | null,
+  after: readonly Role[],
+): string | null {
+  if (isCeo(actor)) return null
+  const wasCeo = !!before?.includes('ceo')
+  if (wasCeo) return 'Само CEO може да променя профила на CEO'
+  if (after.includes('ceo')) return 'Само CEO може да дава ролята CEO'
+  return null
 }
 
 /** Sells at the till: Продавач (and Администратор, who may look as a seller). */

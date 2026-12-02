@@ -24,7 +24,8 @@ interface UserRow {
   created_at: string
 }
 
-export function UsersManager() {
+/** viewerIsCeo: only a CEO gives the CEO role or changes a CEO's account. */
+export function UsersManager({ viewerIsCeo = false }: { viewerIsCeo?: boolean }) {
   const [users, setUsers] = useState<UserRow[]>([])
   const [stores, setStores] = useState<{ id: string; name: string; is_warehouse?: boolean }[]>([])
   const [loading, setLoading] = useState(true)
@@ -127,8 +128,17 @@ export function UsersManager() {
     setTimeout(() => setToast(''), 2000)
   }
 
+  // CEO holds Администратор too: ticking CEO ticks it, and while CEO is ticked
+  // Администратор stays on.
   const toggleRole = (r: Role, on: boolean) =>
-    setFormRoles(prev => sortRoles(on ? [...prev, r] : prev.filter(x => x !== r)))
+    setFormRoles(prev => {
+      if (!on && r === 'admin' && prev.includes('ceo')) return prev
+      const next = on ? [...prev, r, ...(r === 'ceo' ? ['admin' as Role] : [])] : prev.filter(x => x !== r)
+      return sortRoles(next)
+    })
+  // A non-CEO admin cannot touch the CEO tick, nor edit a CEO's account at all.
+  const editingCeo = !!editing && rolesOf(editing).includes('ceo')
+  const lockedForViewer = editingCeo && !viewerIsCeo
 
   if (loading) return <div className="p-4 text-muted-foreground">Зареждане...</div>
 
@@ -184,9 +194,11 @@ export function UsersManager() {
                       <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => openEdit(u)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => deactivate(u)}>
-                        <Ban className="h-3.5 w-3.5" />
-                      </Button>
+                      {(viewerIsCeo || !rolesOf(u).includes('ceo')) && (
+                        <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => deactivate(u)}>
+                          <Ban className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -213,17 +225,21 @@ export function UsersManager() {
               <fieldset className="space-y-1">
                 <legend className="text-xs font-medium">Роли <span className="font-normal text-muted-foreground">(може няколко)</span></legend>
                 <div className="divide-y rounded-lg border">
-                  {ROLES.map(r => (
-                    <label key={r} className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-slate-50" data-testid={`role-${r}`}>
-                      <input type="checkbox" className="mt-1 h-4 w-4" checked={formRoles.includes(r)}
+                  {ROLES.filter(r => r !== 'ceo' || viewerIsCeo || formRoles.includes('ceo')).map(r => {
+                    const disabled = lockedForViewer || (r === 'ceo' && !viewerIsCeo) || (r === 'admin' && formRoles.includes('ceo'))
+                    return (
+                    <label key={r} className={`flex items-start gap-3 px-3 py-2 ${disabled ? 'opacity-70' : 'cursor-pointer hover:bg-slate-50'}`} data-testid={`role-${r}`}>
+                      <input type="checkbox" className="mt-1 h-4 w-4" checked={formRoles.includes(r)} disabled={disabled}
                         onChange={e => toggleRole(r, e.target.checked)} />
                       <span>
                         <span className="block text-sm font-medium">{ROLE_LABEL[r]}</span>
                         <Meta as="span" className="block">{ROLE_HINT[r]}</Meta>
                       </span>
                     </label>
-                  ))}
+                    )
+                  })}
                 </div>
+                {lockedForViewer && <Note tone="info" small>Това е профил на CEO: ролите му се променят само от CEO.</Note>}
                 {formRoles.length === 0 && <Note tone="danger" small>Изберете поне една роля.</Note>}
               </fieldset>
               {needsStore(formRoles) && (
@@ -287,6 +303,7 @@ export function UsersManager() {
 }
 
 const ROLE_TONE: Record<Role, string> = {
+  ceo: 'bg-slate-900 text-white',
   admin: 'bg-purple-100 text-purple-800',
   office: 'bg-amber-100 text-amber-800',
   seller: 'bg-blue-100 text-blue-800',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canSell, canWorkDeliveries, checkRoles, hasRole, homePath, legacyRole, mayDrive, driverSort, needsStore, rolesOf, rolesText, sortRoles } from './roles'
+import { ceoChangeError, isCeo, canSell, canWorkDeliveries, checkRoles, hasRole, homePath, legacyRole, mayDrive, driverSort, needsStore, rolesOf, rolesText, sortRoles } from './roles'
 
 const OFFICE = '11111111-1111-1111-1111-111111111111'
 const BOTEV = '22222222-2222-2222-2222-222222222222'
@@ -127,5 +127,33 @@ describe('what a person may do', () => {
     expect(homePath({ roles: ['admin', 'office'], email: 'n@x.bg' }, prod)).toBe('/dashboard')
     expect(homePath({ role: 'seller' }, prod)).toBe('/record-sale')
     expect(homePath(null, prod)).toBe('/record-sale')
+  })
+})
+
+describe('CEO', () => {
+  it('holds Администратор too: ticking CEO alone adds it', () => {
+    const c = checkRoles({ roles: ['ceo'] })
+    expect(c).toEqual({ ok: true, roles: ['ceo', 'admin'], store_id: null })
+    if (c.ok) expect(legacyRole(c.roles)).toBe('admin')
+  })
+
+  it('isCeo needs both ticks', () => {
+    expect(isCeo({ roles: ['ceo', 'admin'] })).toBe(true)
+    expect(isCeo({ roles: ['admin'] })).toBe(false)
+    expect(isCeo({ roles: ['ceo'] })).toBe(false)
+    expect(isCeo({ role: 'admin' })).toBe(false)
+  })
+
+  it('only a CEO gives, takes or changes CEO', () => {
+    const admin = { roles: ['admin'] }
+    const ceo = { roles: ['ceo', 'admin'] }
+    expect(ceoChangeError(admin, null, ['admin'])).toBeNull()
+    expect(ceoChangeError(admin, ['seller'], ['seller', 'driver'])).toBeNull()
+    expect(ceoChangeError(admin, null, ['ceo', 'admin'])).toMatch(/Само CEO/)
+    expect(ceoChangeError(admin, ['admin'], ['ceo', 'admin'])).toMatch(/Само CEO/)
+    expect(ceoChangeError(admin, ['ceo', 'admin'], ['ceo', 'admin'])).toMatch(/Само CEO/)
+    expect(ceoChangeError(admin, ['ceo', 'admin'], ['admin'])).toMatch(/Само CEO/)
+    expect(ceoChangeError(ceo, ['admin'], ['ceo', 'admin'])).toBeNull()
+    expect(ceoChangeError(ceo, ['ceo', 'admin'], ['admin'])).toBeNull()
   })
 })
