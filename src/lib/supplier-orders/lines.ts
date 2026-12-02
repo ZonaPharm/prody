@@ -9,6 +9,9 @@ export type OrderLine<P extends { id: string }> = {
   noteOpen: boolean
   /** How many we took last time, shown beside the line. */
   hint: number | null
+  /** How many of it go to which store (store_id → typed text); the rest stays in Офис. */
+  plan: Record<string, string>
+  planOpen: boolean
 }
 
 export function addOrderLine<P extends { id: string }>(
@@ -20,7 +23,7 @@ export function addOrderLine<P extends { id: string }>(
   const q = opts.quantity
   const quantity = q != null && Number.isInteger(q) && q > 0 ? String(q) : ''
   return {
-    lines: [...lines, { product, quantity, note: '', noteOpen: false, hint: opts.hint ?? null }],
+    lines: [...lines, { product, quantity, note: '', noteOpen: false, hint: opts.hint ?? null, plan: {}, planOpen: false }],
     added: true,
   }
 }
