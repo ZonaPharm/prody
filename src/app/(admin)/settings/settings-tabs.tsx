@@ -29,8 +29,10 @@ export function SettingsTabs({ tabs, initialTab, children }: { tabs: SettingsTab
       <div className="mb-3 sm:hidden">
         <Select value={tab} onValueChange={open}>
           <SelectTrigger className="h-11 text-base font-medium" aria-label="Раздел">
-            <span className="mr-1 font-normal text-muted-foreground">Раздел:</span>
-            <SelectValue />
+            <span className="flex-1 text-left">
+              <span className="mr-1.5 font-normal text-muted-foreground">Раздел:</span>
+              <SelectValue />
+            </span>
           </SelectTrigger>
           <SelectContent>
             {tabs.map(t => <SelectItem key={t.value} value={t.value} className="py-2.5 text-base">{t.label}</SelectItem>)}

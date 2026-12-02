@@ -201,7 +201,7 @@ export function UsersManager() {
                 <tr key={u.id} className={`border-b last:border-0 hover:bg-slate-50/50 ${u.is_active === false ? 'opacity-60' : ''}`}>
                   <td className="px-4 py-3">
                     <div className="font-medium">{u.display_name}</div>
-                    <Meta className="break-all">{u.email}</Meta>
+                    <Meta className="whitespace-nowrap">{u.email}</Meta>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">

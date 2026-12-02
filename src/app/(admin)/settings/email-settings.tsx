@@ -157,7 +157,7 @@ export function EmailSettings() {
               </Select>
               <span className="text-xs text-muted-foreground">сутринта, около 7 ч.</span>
             </div>
-            <Meta className="mb-3">За последните 7 дни, с Excel с всички продажби. Отива до получателите вляво.</Meta>
+            <Meta className="mb-3">За последните 7 дни, с Excel с всички продажби. Отива до получателите.</Meta>
             <div className="space-y-1.5">
               {SECTIONS.map(s => (
                 <label key={s.key} className="flex items-center gap-2 cursor-pointer text-sm">
