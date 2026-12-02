@@ -21,7 +21,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
 import { Loader2, Upload, Star, ScanBarcode } from 'lucide-react'
-import { factoryBarcodeProblem, normalizeCode } from '@/lib/barcodes'
+import { factoryBarcodeProblem, labelCode, normalizeCode } from '@/lib/barcodes'
+import { labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
+import { plainText } from '@/lib/labels/sheet'
+import { LabelPreviewPanel, LabelSettings, labelCheck } from '@/components/products/label-settings'
 import { labelKindOf, type LabelKind } from '@/lib/label-kind'
 import { LabelKindSelect } from '@/components/deliveries/label-kind-select'
 import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
@@ -43,6 +46,7 @@ interface ProductFormProps {
     internal_barcode?: string | null
     small_item?: boolean | null
     label_kind?: string | null
+    label_options?: unknown
     needs_label?: boolean | null
     category_id?: string | null
     source?: string | null
@@ -111,8 +115,9 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
   >(initialData?.images || [])
   const [removedImageIds, setRemovedImageIds] = useState<string[]>([])
 
-  const [labelTitle, setLabelTitle] = useState(initialData?.label?.title || '')
-  const [labelContent, setLabelContent] = useState(initialData?.label?.content || '')
+  const [labelOptions, setLabelOptions] = useState<LabelOptions>(() => labelOptionsOf(initialData?.label_options))
+  /** The old "Етикет" text (labels table): shown in the tab to move into the extra line, no longer printed or edited. */
+  const oldLabelText = [initialData?.label?.title, initialData?.label?.content].filter(Boolean).join('\n')
 
   const [wpTitle, setWpTitle] = useState(initialData?.wp_title || '')
   const [wpShortDescription, setWpShortDescription] = useState(initialData?.wp_short_description || '')
@@ -123,6 +128,16 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
   const [wpUsageTabTitle, setWpUsageTabTitle] = useState(initialData?.wp_usage_tab_title || '')
   const [wpCategoryIds, setWpCategoryIds] = useState<number[]>(initialData?.wp_category_ids || [])
   const [wooCategories, setWooCategories] = useState<{ id: number; name: string }[]>([])
+
+  // The label as it will print, from what is typed now (the preview in both tabs).
+  const labelFace = {
+    name: name.trim() || 'Име на продукта',
+    description: plainText(description) || plainText(wpShortDescription),
+    price: price ? parseFloat(price) : null,
+    code: labelCode({ barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku }),
+    options: labelOptions,
+  }
+  const labelProblems = labelCheck(labelFace, labelKind, labelOptions).problems
 
   useEffect(() => {
     fetch('/api/woocommerce/categories')
@@ -219,6 +234,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         // 20261112_product_label_kind); needs_label is sent too for a database without it.
         label_kind: labelKind,
         needs_label: labelKind === 'full',
+        label_options: labelOptionsToStore(labelOptions),
         wp_title: wpTitle.trim() || null,
         wp_short_description: wpShortDescription.trim() || null,
         wp_description: wpDescription.trim() || null,
@@ -237,12 +253,15 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
 
       let productId: string
 
-      // Until migration 20261112_product_label_kind runs, the database has no
-      // label_kind: save without it rather than not at all.
+      // Until migrations 20261112_product_label_kind and 20261202_product_label_options
+      // run, the database has no label_kind / label_options: save without them rather
+      // than not at all.
       const withoutMissingLabelKind = (error: { code?: string; message?: string } | null) => {
-        if (error?.code === 'PGRST204' && /label_kind/.test(error.message ?? '') && 'label_kind' in payload) {
-          delete payload.label_kind
-          return true
+        for (const col of ['label_options', 'label_kind']) {
+          if (error?.code === 'PGRST204' && new RegExp(col).test(error.message ?? '') && col in payload) {
+            delete payload[col]
+            return true
+          }
         }
         return false
       }
@@ -250,7 +269,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
       if (initialData?.id) {
         const update = () => (supabase.from('products') as any).update(payload).eq('id', initialData.id)
         let { error } = await update()
-        if (withoutMissingLabelKind(error)) ({ error } = await update())
+        while (withoutMissingLabelKind(error)) ({ error } = await update())
 
         if (error) throw error
         productId = initialData.id
@@ -259,7 +278,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
       } else {
         const insert = () => (supabase.from('products') as any).insert(payload).select('id').single()
         let { data, error } = await insert()
-        if (withoutMissingLabelKind(error)) ({ data, error } = await insert())
+        while (withoutMissingLabelKind(error)) ({ data, error } = await insert())
 
         if (error) throw error
         productId = data.id
@@ -345,28 +364,6 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             await (supabase.from('product_images') as any).update({ url: newUrlData.publicUrl }).eq('id', img.id)
             await supabase.storage.from('products').remove([img.id])
           } catch { /* skip failed moves */ }
-        }
-      }
-
-      // Upsert label
-      if (labelTitle.trim() || labelContent.trim()) {
-        const { data: existingLabel } = await (supabase
-          .from('labels') as any)
-          .select('id')
-          .eq('product_id', productId)
-          .maybeSingle()
-
-        if (existingLabel) {
-          await (supabase.from('labels') as any).update({
-            title: labelTitle.trim(),
-            content: labelContent.trim(),
-          }).eq('id', existingLabel.id)
-        } else {
-          await (supabase.from('labels') as any).insert({
-            product_id: productId,
-            title: labelTitle.trim(),
-            content: labelContent.trim(),
-          })
         }
       }
 
@@ -592,23 +589,17 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
           </Button>
         </div>
         <Textarea id="description" rows={4} value={description}
-          onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта" />
+          onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта"
+          aria-invalid={labelProblems.some(p => p.field === 'description')} />
       </div>
+
+      {/* The label as it will print, while the name and the description are typed. */}
+      <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
 
         </TabsContent>
 
-        <TabsContent value="label" className="space-y-4 pt-4">
-          <p className="text-sm text-muted-foreground">Не е задължително. Етикетът се показва в детайлите на продукта и може да се принтира.</p>
-          <div className="grid grid-cols-1 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="label_title">Заглавие</Label>
-              <Input id="label_title" value={labelTitle} onChange={(e) => setLabelTitle(e.target.value)} placeholder="Заглавие на етикета" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="label_content">Текст</Label>
-              <Textarea id="label_content" rows={6} value={labelContent} onChange={(e) => setLabelContent(e.target.value)} placeholder="Текст на етикета" />
-            </div>
-          </div>
+        <TabsContent value="label" className="pt-4">
+          <LabelSettings face={labelFace} kind={labelKind} options={labelOptions} onChange={setLabelOptions} oldText={oldLabelText} />
         </TabsContent>
 
         <TabsContent value="website" className="space-y-4 pt-4">

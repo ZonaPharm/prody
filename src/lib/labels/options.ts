@@ -1,0 +1,116 @@
+import { SHEET_PRESETS, type SheetLayout } from '@/lib/labels/sheet'
+
+/**
+ * A product's label settings (products.label_options, migration
+ * 20261202_product_label_options), set in the product's „Етикет“ tab. Everything is
+ * optional in the database; a missing key means the default, so {} prints the label
+ * exactly as before the settings existed.
+ */
+export type LabelOptions = {
+  /** The sheet the label is made for (a SHEET_PRESETS id), or null: any sheet. */
+  sheet: SheetId | null
+  name: boolean
+  description: boolean
+  barcode: boolean
+  price: boolean
+  /** "Само цена" sticker: the name above the price (true) or the price alone. */
+  priceName: boolean
+  /** A short extra line at the bottom, e.g. "Само за външна употреба". */
+  extra: string
+  /** Degrees, clockwise. */
+  rotate: Rotation
+  /** -1 smaller, 0 normal, 1 bigger. */
+  textSize: TextSize
+  /** How many lines the name may take on a full label. */
+  nameLines: 1 | 2 | 3
+}
+
+export const SHEET_IDS = SHEET_PRESETS.map(p => p.id)
+export type SheetId = string
+export const ROTATIONS = [0, 90, 270] as const
+export type Rotation = (typeof ROTATIONS)[number]
+export const TEXT_SIZES = [-1, 0, 1] as const
+export type TextSize = (typeof TEXT_SIZES)[number]
+
+export const EXTRA_MAX = 80
+
+export const DEFAULT_LABEL_OPTIONS: LabelOptions = {
+  sheet: null,
+  name: true,
+  description: true,
+  barcode: true,
+  price: true,
+  priceName: true,
+  extra: '',
+  rotate: 0,
+  textSize: 0,
+  nameLines: 2,
+}
+
+/** Text size factor: smaller / normal / bigger. */
+export function textScale(size: TextSize): number {
+  return size < 0 ? 0.85 : size > 0 ? 1.15 : 1
+}
+
+export const ROTATION_LABEL: Record<Rotation, string> = {
+  0: 'Направо',
+  90: 'Завъртян 90° надясно',
+  270: 'Завъртян 90° наляво',
+}
+
+export const TEXT_SIZE_LABEL: Record<TextSize, string> = {
+  [-1]: 'По-малък',
+  0: 'Нормален',
+  1: 'По-голям',
+} as Record<TextSize, string>
+
+function bool(v: unknown, d: boolean): boolean {
+  return typeof v === 'boolean' ? v : d
+}
+
+/** The settings from the database (anything at all) with a default for every key that is missing or wrong. */
+export function labelOptionsOf(raw: unknown): LabelOptions {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const d = DEFAULT_LABEL_OPTIONS
+  const n = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN)
+  const rotate = n(o.rotate)
+  const textSize = n(o.textSize)
+  const nameLines = n(o.nameLines)
+  return {
+    sheet: typeof o.sheet === 'string' && SHEET_IDS.includes(o.sheet) ? o.sheet : null,
+    name: bool(o.name, d.name),
+    description: bool(o.description, d.description),
+    barcode: bool(o.barcode, d.barcode),
+    price: bool(o.price, d.price),
+    priceName: bool(o.priceName, d.priceName),
+    extra: typeof o.extra === 'string' ? o.extra.replace(/\s+/g, ' ').trim().slice(0, EXTRA_MAX) : '',
+    rotate: (ROTATIONS as readonly number[]).includes(rotate) ? (rotate as Rotation) : 0,
+    textSize: (TEXT_SIZES as readonly number[]).includes(textSize) ? (textSize as TextSize) : 0,
+    nameLines: nameLines === 1 || nameLines === 2 || nameLines === 3 ? nameLines : d.nameLines,
+  }
+}
+
+/** What is saved: only what differs from the default, so an untouched product stays {}. */
+export function labelOptionsToStore(o: LabelOptions): Record<string, unknown> {
+  const clean = labelOptionsOf(o)
+  const out: Record<string, unknown> = {}
+  for (const k of Object.keys(DEFAULT_LABEL_OPTIONS) as (keyof LabelOptions)[]) {
+    if (clean[k] !== DEFAULT_LABEL_OPTIONS[k]) out[k] = clean[k]
+  }
+  return out
+}
+
+export function presetOf(sheet: SheetId | null | undefined): { id: string; name: string; layout: SheetLayout } | null {
+  return SHEET_PRESETS.find(p => p.id === sheet) ?? null
+}
+
+/** "65 на лист" from "65 на лист (38 × 21,2 мм)". */
+export function sheetShortName(sheet: SheetId | null | undefined): string {
+  const p = presetOf(sheet)
+  return p ? p.name.split(' (')[0] : ''
+}
+
+/** The preset a layout is a version of (same columns × rows), e.g. a saved printer profile of 65 a sheet. */
+export function sheetIdOfLayout(l: Pick<SheetLayout, 'cols' | 'rows'>): SheetId | null {
+  return SHEET_PRESETS.find(p => p.layout.cols === l.cols && p.layout.rows === l.rows)?.id ?? null
+}

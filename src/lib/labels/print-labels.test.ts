@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { deliveryItemLabel, labelMeta, productLabel } from './print-labels'
+import { DEFAULT_LABEL_OPTIONS } from './options'
 
 describe('productLabel', () => {
   it('prints one label of the product, with no delivery number', () => {
@@ -8,7 +9,7 @@ describe('productLabel', () => {
       barcode: null, internal_barcode: '2000000000015', sku: 'K-1',
     })).toEqual({
       key: 'p1', name: 'Крем', description: 'Нощен крем', price: 12.5,
-      code: '2000000000015', source: '', count: 1, priceOnly: false,
+      code: '2000000000015', source: '', count: 1, priceOnly: false, options: DEFAULT_LABEL_OPTIONS,
     })
   })
 
@@ -16,6 +17,12 @@ describe('productLabel', () => {
     expect(productLabel({ id: 'p3', name: 'Шампоан', price: 9.9, barcode: '3800000000002', label_kind: 'price' }).priceOnly).toBe(true)
     expect(productLabel({ id: 'p4', name: 'Сироп', price: 9.9, label_kind: 'full' }).priceOnly).toBe(false)
     expect(productLabel({ id: 'p5', name: 'Готов', price: 9.9, label_kind: 'none' }).priceOnly).toBe(false)
+  })
+
+  it('carries the label settings of the product, with defaults for the rest', () => {
+    const l = productLabel({ id: 'p6', name: 'Крем', price: 1, label_options: { sheet: '5x13', barcode: false } })
+    expect(l.options).toEqual({ ...DEFAULT_LABEL_OPTIONS, sheet: '5x13', barcode: false })
+    expect(productLabel({ id: 'p7', name: 'Крем', price: 1 }).options).toEqual(DEFAULT_LABEL_OPTIONS)
   })
 
   it('uses the short web description when there is no description, and no price as null', () => {
