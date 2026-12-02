@@ -574,24 +574,25 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         </div>
       </div>
 
-      {/* Row 5: Description + AI button */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="description">Описание</Label>
-          <Button type="button" variant="outline" size="sm"
-            onClick={handleAiRewrite}
-            disabled={rewriteLoading || !description.trim()}>
-            {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-            Пренапиши с AI
-          </Button>
+      {/* Row 5: Description + AI button, and the label as it will print while the name and
+          the description are typed: side by side on a computer, the label under it on a phone. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="description">Описание</Label>
+            <Button type="button" variant="outline" size="sm"
+              onClick={handleAiRewrite}
+              disabled={rewriteLoading || !description.trim()}>
+              {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+              Пренапиши с AI
+            </Button>
+          </div>
+          <Textarea id="description" rows={4} value={description} className="lg:min-h-[14rem]"
+            onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта"
+            aria-invalid={labelProblems.some(p => p.field === 'description')} />
         </div>
-        <Textarea id="description" rows={4} value={description}
-          onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта"
-          aria-invalid={labelProblems.some(p => p.field === 'description')} />
+        <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
       </div>
-
-      {/* The label as it will print, while the name and the description are typed. */}
-      <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
 
         </TabsContent>
 

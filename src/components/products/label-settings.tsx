@@ -59,9 +59,10 @@ function CountLine({ label, fit }: { label: string; fit: TextFit }) {
  */
 export function LabelPreviewPanel({ face, kind, options, compact }: { face: FaceLabel; kind: LabelKind; options: LabelOptions; compact?: boolean }) {
   const c = labelCheck(face, kind, options)
-  // As big as fits the panel (about 84 mm wide on screen), at most 2.5 times.
+  // As big as fits the panel (about 84 mm wide on screen), at most 2.5 times; compact
+  // (beside the description) only changes the wording around it.
   const cellW = c.sheet.layout.width
-  const zoom = Math.min(2.5, (compact ? 110 : 84) / cellW)
+  const zoom = Math.min(2.5, 84 / cellW)
   return (
     <div className="space-y-2 rounded-lg border bg-slate-50 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
