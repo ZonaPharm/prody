@@ -20,7 +20,7 @@ import { STATUS_LABELS } from '@/lib/constants'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
-import { Loader2, Upload, Star, ScanBarcode } from 'lucide-react'
+import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
 import { factoryBarcodeProblem, labelCode, normalizeCode } from '@/lib/barcodes'
 import { labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
 import { plainText } from '@/lib/labels/sheet'
@@ -31,6 +31,8 @@ import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
 import { initialOrderDate, newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 import { cn } from '@/lib/utils'
+import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
+import type { ProductTexts, Proposal } from '@/lib/ai/describe'
 
 type CategoryOption = { id: string; name: string }
 
@@ -137,7 +139,8 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
     code: labelCode({ barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku }),
     options: labelOptions,
   }
-  const labelProblems = labelCheck(labelFace, labelKind, labelOptions).problems
+  const labelInfo = labelCheck(labelFace, labelKind, labelOptions)
+  const labelProblems = labelInfo.problems
 
   useEffect(() => {
     fetch('/api/woocommerce/categories')
@@ -161,25 +164,46 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
     if (submitError) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [submitError])
 
-  const [rewriteLoading, setRewriteLoading] = useState(false)
+  // „Напиши с AI“: a proposal from the source link and the shared rules (Настройки → AI),
+  // put into the form only with „Сложи“.
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiError, setAiError] = useState('')
+  const [aiResult, setAiResult] = useState<AiResult | null>(null)
+  const [aiApplied, setAiApplied] = useState(false)
+  const currentTexts: ProductTexts = { description, wpDescription, usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }
+  // About how many characters of description fit on the label (none when it is not printed).
+  const labelDescMax = labelInfo.counts.find(c => c.label === 'Описание')?.fit.max || null
+  const canAskAi = Boolean(sourceUrl.trim() || description.trim())
 
-  const handleAiRewrite = async () => {
-    if (!description.trim()) return
-    setRewriteLoading(true)
+  const handleAiDescribe = async () => {
+    if (!canAskAi) return
+    setAiLoading(true)
+    setAiError('')
+    setAiApplied(false)
     try {
-      const res = await fetch('/api/ai/rewrite', {
+      const res = await fetch('/api/ai/describe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ description: description.trim() }),
+        body: JSON.stringify({ name, sourceUrl: sourceUrl.trim(), ...currentTexts, labelMax: labelDescMax }),
       })
-      const data = await res.json()
-      if (!res.ok) { setSubmitError(data.error || 'AI грешка'); return }
-      if (data.description) setDescription(data.description)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setAiError(data.error || 'AI грешка'); return }
+      setAiResult({ proposal: data.proposal, pageNote: data.pageNote ?? null, usedPage: Boolean(data.usedPage) })
     } catch {
-      setSubmitError('Грешка при свързване с AI')
+      setAiError('Грешка при свързване с AI')
     } finally {
-      setRewriteLoading(false)
+      setAiLoading(false)
     }
+  }
+
+  const applyAi = (p: Proposal) => {
+    if (p.description !== undefined) setDescription(p.description)
+    if (p.wpDescription !== undefined) setWpDescription(p.wpDescription)
+    if (p.usage !== undefined) setWpUsage(p.usage)
+    if (p.ingredients !== undefined) setWpIngredients(p.ingredients)
+    if (p.warnings !== undefined) setWpWarnings(p.warnings)
+    setAiResult(null)
+    setAiApplied(true)
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -581,15 +605,23 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
           <div className="flex items-center justify-between">
             <Label htmlFor="description">Описание</Label>
             <Button type="button" variant="outline" size="sm"
-              onClick={handleAiRewrite}
-              disabled={rewriteLoading || !description.trim()}>
-              {rewriteLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-              Пренапиши с AI
+              onClick={handleAiDescribe}
+              disabled={aiLoading || !canAskAi}
+              title={canAskAi ? 'AI чете линка на източника и пише описанието по правилата в Настройки → AI' : 'Сложи линк на източника или няколко думи в описанието'}>
+              {aiLoading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Sparkles className="mr-1 h-3 w-3" />}
+              {aiLoading ? 'AI пише…' : 'Напиши с AI'}
             </Button>
           </div>
           <Textarea id="description" rows={4} value={description} className="lg:min-h-[14rem]"
             onChange={(e) => setDescription(e.target.value)} placeholder="Описание на продукта"
             aria-invalid={labelProblems.some(p => p.field === 'description')} />
+          {!canAskAi && !aiResult && <Meta>За „Напиши с AI“ сложи линк на източника (AI чете страницата) или няколко думи тук.</Meta>}
+          {aiError && <Note tone="danger" small>{aiError}</Note>}
+          {aiApplied && <Note tone="success" small>Сложено. Провери текстовете и запази продукта.</Note>}
+          {aiResult && (
+            <AiProposal result={aiResult} current={currentTexts} labelMax={labelDescMax}
+              onApply={applyAi} onCancel={() => setAiResult(null)} />
+          )}
         </div>
         <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
       </div>
