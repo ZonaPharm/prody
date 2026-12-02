@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countText, pricePt, toCells } from './cells'
+import { countText, priceStickerFit, toCells, wrapLines } from './cells'
 
 const full = (label: string) => ({ label, priceOnly: false })
 const price = (label: string) => ({ label, priceOnly: true })
@@ -56,22 +56,46 @@ describe('countText', () => {
   })
 })
 
-describe('pricePt', () => {
+describe('wrapLines', () => {
+  it('wraps at spaces', () => {
+    expect(wrapLines('', 10)).toBe(0)
+    expect(wrapLines('Чай', 10)).toBe(1)
+    expect(wrapLines('Билков чай Лайка', 10)).toBe(2)
+    expect(wrapLines('Билков чай Лайка', 16)).toBe(1)
+  })
+  it('breaks a word longer than a line', () => {
+    expect(wrapLines('Антихистаминово', 5)).toBe(3)
+  })
+})
+
+describe('priceStickerFit', () => {
   const MM = 25.4 / 72
-  it('fits the price on half a 65-a-sheet cell (19 × 21.2 mm) with a margin', () => {
-    for (const text of ['1,50 €', '12,50 €', '125,50 €', '1 250,00 €']) {
-      const pt = pricePt(text, 19, 21.2)
-      expect(pt).toBeGreaterThanOrEqual(7)
-      // 0.56 em is the real width of an Arial bold digit; it must fit inside 19 mm.
-      expect(text.length * 0.56 * pt * MM).toBeLessThan(19 - 1.5)
+  const fits = (name: string, price: string, w: number, h: number) => {
+    const f = priceStickerFit(name, price, w, h)
+    const inner = w - 2 * f.pad
+    const lines = wrapLines(name, inner / (f.namePt * MM * 0.55))
+    const used = 2 * f.pad + lines * f.namePt * MM * 1.12 + f.gap + f.pricePt * MM
+    return { f, used }
+  }
+
+  it('fits the whole name and the price on half a 65-a-sheet cell (19 × 21.2 mm)', () => {
+    for (const name of ['Чай', 'Шампоан против пърхот Head & Shoulders 400 мл', 'Витамин C 1000 мг с шипка и цинк, 30 ефервесцентни таблетки за разтваряне']) {
+      const { f, used } = fits(name, '125,50 €', 19, 21.2)
+      expect(used).toBeLessThanOrEqual(21.2)
+      expect(f.namePt).toBeGreaterThanOrEqual(4)
+      expect(f.pricePt).toBeGreaterThanOrEqual(9)
     }
   })
 
-  it('is readable on the 65 sheet for an ordinary price', () => {
-    expect(pricePt('12,50 €', 19, 21.2)).toBeGreaterThanOrEqual(11)
+  it('keeps a short name at 7 pt and makes a long one smaller', () => {
+    expect(priceStickerFit('Чай', '3,20 €', 19, 21.2).namePt).toBe(7)
+    expect(priceStickerFit('Витамин C 1000 мг с шипка и цинк, 30 ефервесцентни таблетки за разтваряне', '3,20 €', 19, 21.2).namePt).toBeLessThan(7)
   })
 
-  it('is capped on a big sticker', () => {
-    expect(pricePt('9,90 €', 35, 37)).toBe(22)
+  it('keeps the price on one line inside the sticker', () => {
+    for (const price of ['1,50 €', '12,50 €', '125,50 €', '1 250,00 €']) {
+      const f = priceStickerFit('Крем', price, 19, 21.2)
+      expect(price.length * 0.56 * f.pricePt * MM).toBeLessThan(19 - 2 * f.pad)
+    }
   })
 })

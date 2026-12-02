@@ -10,7 +10,7 @@ import { formatMoney } from '@/lib/deliveries/format'
 import { Barcode } from '@/components/labels/barcode'
 import { labelMeta, type PrintLabel } from '@/lib/labels/print-labels'
 import type { SheetProfile } from '@/lib/labels/profiles'
-import { countText, pricePt, toCells, type Cell } from '@/lib/labels/cells'
+import { NAME_LINE_HEIGHT, countText, priceStickerFit, toCells, type Cell } from '@/lib/labels/cells'
 import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, LINE_HEIGHT, SHEET_PRESETS, correctSpread, labelMetrics, layoutError, paginate, perSheet, type SheetLayout } from '@/lib/labels/sheet'
 
 export type { PrintLabel }
@@ -510,8 +510,7 @@ function LabelFace({ label, width, height }: { label: PrintLabel; width: number;
 
 /**
  * A cell of price-only stickers ("Само цена"): side by side, a dashed line to cut along
- * between them. Each has the price, big, and the product's name in small print under it,
- * so the stickers can be matched to the products.
+ * between them. Each has the whole name of the product on top and the price under it.
  */
 function PriceCell({ labels, width, height }: { labels: (PrintLabel | null)[]; width: number; height: number }) {
   const w = width / labels.length
@@ -520,8 +519,8 @@ function PriceCell({ labels, width, height }: { labels: (PrintLabel | null)[]; w
       {labels.map((l, i) => (
         <div
           key={i}
-          className="flex h-full flex-col items-center justify-center overflow-hidden text-center"
-          style={{ width: `${w}mm`, padding: '0 0.8mm', borderLeft: i > 0 ? '0.2mm dashed #9ca3af' : undefined }}
+          className="h-full overflow-hidden"
+          style={{ width: `${w}mm`, borderLeft: i > 0 ? '0.2mm dashed #9ca3af' : undefined }}
         >
           {l && <PriceFace label={l} width={w} height={height} />}
         </div>
@@ -531,11 +530,12 @@ function PriceCell({ labels, width, height }: { labels: (PrintLabel | null)[]; w
 }
 
 function PriceFace({ label, width, height }: { label: PrintLabel; width: number; height: number }) {
-  const text = formatMoney(label.price)
+  const price = formatMoney(label.price)
+  const f = priceStickerFit(label.name, price, width, height)
   return (
-    <>
-      <div className="whitespace-nowrap font-bold" style={{ fontSize: `${pricePt(text, width, height)}pt`, lineHeight: 1 }}>{text}</div>
-      <div className="w-full truncate" style={{ fontSize: '5pt', lineHeight: 1.15, marginTop: '1mm' }}>{label.name}</div>
-    </>
+    <div className="flex h-full w-full flex-col items-center justify-center text-center" style={{ padding: `${f.pad}mm` }}>
+      <div className="w-full" style={{ fontSize: `${f.namePt}pt`, lineHeight: NAME_LINE_HEIGHT, overflowWrap: 'anywhere' }}>{label.name}</div>
+      <div className="whitespace-nowrap font-bold" style={{ fontSize: `${f.pricePt}pt`, lineHeight: 1, marginTop: `${f.gap}mm` }}>{price}</div>
+    </div>
   )
 }
