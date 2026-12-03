@@ -18,12 +18,16 @@ import {
 import {
   actionCount,
   adminTasks,
+  collectTasks,
+  handoverTasks,
   driverPoolTasks,
   driverTasks,
   sortTasks,
   storeTasks,
   type AdminTrip,
+  type CollectRow,
   type DriverTrip,
+  type HandoverTrip,
   type StorePlanned,
   type StoreShipment,
   type Task,
@@ -81,6 +85,79 @@ export async function getDriverTrips(db: Db, userId: string): Promise<DriverTrip
         }))
         .sort((a: any, b: any) => a.store.localeCompare(b.store, 'bg')),
     }))
+}
+
+/** Open courier trips this person takes to the courier (or hands over when it comes). */
+export async function getHandoverTrips(db: Db, userId: string): Promise<HandoverTrip[]> {
+  const { data, error } = await db
+    .from('trips')
+    .select('id, number, carrier, handover_mode, handover_date, handover_from, handover_to, handover_office_name, pickup_request_id, ' +
+      'shipments:shipments!shipments_trip_id_fkey(status, box_count, waybill_number, store:stores!shipments_store_id_fkey(name))')
+    .eq('status', 'open')
+    .eq('handover_user_id', userId)
+    .not('carrier', 'is', null)
+    .order('number')
+    .limit(50)
+  if (error) throw error
+  return (data ?? []).map((t: any) => ({
+    id: t.id,
+    number: t.number,
+    carrier: t.carrier,
+    mode: t.handover_mode ?? null,
+    date: t.handover_date ?? null,
+    from: hhmm(t.handover_from),
+    to: hhmm(t.handover_to),
+    office: t.handover_office_name ?? null,
+    pickup_request_id: t.pickup_request_id ?? null,
+    shipments: (t.shipments ?? [])
+      .map((s: any) => ({ status: s.status, store: s.store?.name ?? '?', boxes: s.box_count ?? null, waybill: s.waybill_number ?? null }))
+      .sort((a: any, b: any) => a.store.localeCompare(b.store, 'bg')),
+  }))
+}
+
+const COLLECT_SELECT = 'id, number, status, carrier, store_id, collect_note, collect_to_store_id, collect_done_at, ' +
+  'store:stores!shipments_store_id_fkey(name), collect_to:stores!shipments_collect_to_store_id_fkey(name)'
+
+/**
+ * "Вземи от куриера" for one store: what it is to take from the courier (shipments on
+ * the way or just accepted, not yet ticked) and what others take for it (until 3 days
+ * after they took it).
+ */
+export async function getCollectRows(db: Db, storeId: string | null): Promise<CollectRow[]> {
+  if (!storeId) return []
+  const since = new Date(Date.now() - 3 * 86_400_000).toISOString()
+  const [take, forUs] = await Promise.all([
+    db.from('shipments').select(COLLECT_SELECT)
+      .eq('store_id', storeId).in('status', ['sent', 'received'])
+      .not('collect_note', 'is', null).is('collect_done_at', null)
+      .order('number').limit(50),
+    db.from('shipments').select(COLLECT_SELECT)
+      .eq('collect_to_store_id', storeId).in('status', ['sent', 'received'])
+      .or(`collect_done_at.is.null,collect_done_at.gte.${since}`)
+      .order('number').limit(50),
+  ])
+  if (take.error) throw take.error
+  if (forUs.error) throw forUs.error
+  const seen = new Set<string>()
+  return [...(take.data ?? []), ...(forUs.data ?? [])]
+    .filter((r: any) => !seen.has(r.id) && seen.add(r.id))
+    .map((r: any) => ({
+      shipment_id: r.id,
+      number: r.number,
+      status: r.status,
+      carrier: r.carrier ?? null,
+      store_id: r.store_id,
+      store: r.store?.name ?? '?',
+      note: r.collect_note ?? '',
+      to_store_id: r.collect_to_store_id,
+      to_store: r.collect_to?.name ?? '?',
+      done_at: r.collect_done_at ?? null,
+    }))
+}
+
+async function warehouseId(db: Db): Promise<string | null> {
+  const { data } = await db.from('stores').select('id').eq('is_warehouse', true).eq('is_active', true).limit(1).maybeSingle()
+  return data?.id ?? null
 }
 
 /** Shipments to this store that are on a trip or on the way (not yet accepted). */
@@ -267,7 +344,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -276,6 +353,12 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     getNotifications(supabase, who.userId).catch(logEmpty<NotificationRow[]>('notifications', [])),
     pool ? getAdminTrips(admin).catch(logEmpty<AdminTrip[]>('driver pool', [])) : Promise.resolve([] as AdminTrip[]),
     ordersFor ? getOrderTaskRows(supabase).catch(logEmpty<OrderTaskRow[]>('supplier orders', [])) : Promise.resolve([] as OrderTaskRow[]),
+    getHandoverTrips(admin, who.userId).catch(logEmpty<HandoverTrip[]>('courier handover', [])),
+    (async () => {
+      // Sellers: their store; Офис and admins: what is taken from a courier for Офис.
+      const storeId = who.role === 'seller' ? who.storeId : await warehouseId(admin)
+      return { storeId, rows: await getCollectRows(admin, storeId) }
+    })().catch(logEmpty('courier collect', { storeId: null as string | null, rows: [] as CollectRow[] })),
   ])
   const tasks = sortTasks([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
@@ -283,6 +366,8 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...(office ? adminTasks(office, today, { office: who.officeOnly }) : []),
     ...driverPoolTasks(poolTrips, who.userId, today),
     ...orderTasks(orders, today, sofiaDayOf),
+    ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
+    ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
   ])
   return { tasks, notifications }
 }
@@ -293,11 +378,15 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
  */
 export async function taskBadge(supabase: Db, admin: Db, who: TasksFor): Promise<number> {
   const today = sofiaToday()
-  const [unread, driving] = await Promise.all([
+  const [unread, driving, handover] = await Promise.all([
     countUnread(supabase, who.userId).catch(() => 0),
     getDriverTrips(admin, who.userId).catch(() => [] as DriverTrip[]),
+    getHandoverTrips(admin, who.userId).catch(() => [] as HandoverTrip[]),
   ])
-  return unread + actionCount(driverTasks(driving, today, { admin: who.role === 'admin' }))
+  return unread + actionCount([
+    ...driverTasks(driving, today, { admin: who.role === 'admin' }),
+    ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
+  ])
 }
 
 function logEmpty<T>(what: string, empty: T) {

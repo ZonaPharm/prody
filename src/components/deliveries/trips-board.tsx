@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { postJson } from './checklist-ui'
 import { NextStep } from './step-trail'
 import { OfficeStockButton, type StoreChoice } from './office-stock-dialog'
+import { CourierSync } from './courier-parts'
 import { Empty, Hint, Note } from '@/components/ui/text'
 
 export type StoreReadyView = StoreReady & { name: string; lines?: ReadyLine[] }
@@ -80,8 +81,11 @@ export function TripsBoard({ trips, ready, storeName, filter, waitingLabel = 0, 
     })
   }
 
+  // A courier trip on the way: ask the couriers where its shipments are (at most every 30 min).
+  const withCourier = trips.some(t => t.status === 'departed' && isCarrier(t.carrier) && t.shipments.some(x => x.status === 'sent' && !x.arrived_at))
   return (
     <div className="space-y-6">
+      <CourierSync enabled={withCourier} />
       <section className="rounded-lg border bg-white">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-3">
           <Plus className="h-4 w-4" />

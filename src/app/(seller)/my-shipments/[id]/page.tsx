@@ -14,6 +14,7 @@ import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, Truck } fr
 import { cn } from '@/lib/utils'
 import { shipmentPeople } from '@/lib/deliveries/store-people'
 import { ShipmentChecklist } from '@/components/deliveries/shipment-checklist'
+import { CollectCard } from '@/components/deliveries/courier-parts'
 
 export const dynamic = 'force-dynamic'
 
@@ -73,7 +74,23 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
               Стоката е при куриера. Влиза във Вашата наличност, когато я получите и отметнете тук.
             </span>
           )}
+          {shipment.status === 'sent' && !shipment.arrived_at && shipment.carrier_status && (
+            <span className="basis-full text-xs text-muted-foreground">
+              {CARRIER_NAME[courier]}: {shipment.carrier_status}{shipment.carrier_status_at ? `, ${sofiaDateTime(shipment.carrier_status_at)}` : ''}
+            </span>
+          )}
         </div>
+      )}
+
+      {courier && shipment.collect_note && (
+        <CollectCard
+          shipmentId={shipment.id}
+          note={shipment.collect_note}
+          toStore={shipment.collect_to_store}
+          carrierName={CARRIER_NAME[courier]}
+          doneAt={shipment.collect_done_at}
+          mine={shipment.collect_to_store_id === shipment.store_id}
+        />
       )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">

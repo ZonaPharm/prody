@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
   actionCount,
   adminTasks,
+  collectTasks,
   driverPoolTasks,
+  handoverTasks,
   driverTasks,
   incomingByProduct,
   incomingText,
   sortTasks,
   storeTasks,
   type AdminState,
+  type CollectRow,
   type DriverTrip,
+  type HandoverTrip,
   type StoreShipment,
 } from './tasks'
 
@@ -199,5 +203,64 @@ describe('Офис', () => {
     expect(other[0].detail).toContain('Кара Ивайло. Ако го няма')
     expect(other[1].title).toBe('Курс К-000028 до Център чака транспорт')
     expect(driverPoolTasks(trips, 'ivo', TODAY).map(t => t.key)).toEqual(['pool-b'])
+  })
+})
+
+describe('courier handover and collect', () => {
+  const TODAY = '2026-12-03'
+  const trip = (over: Partial<HandoverTrip> = {}): HandoverTrip => ({
+    id: 't1', number: 12, carrier: 'econt', mode: 'dropoff', date: '2026-12-04', from: '10:00', to: '12:00',
+    office: 'Еконт София – Витоша', pickup_request_id: null,
+    shipments: [
+      { status: 'packed', store: 'Варна', boxes: 2, waybill: '1051' },
+      { status: 'packed', store: 'Бургас', boxes: 1, waybill: '1052' },
+      { status: 'cancelled', store: 'Русе', boxes: null, waybill: null },
+    ],
+    ...over,
+  })
+
+  it('the person who takes the boxes sees where, when and if all is ready', () => {
+    const [t] = handoverTasks([trip()], TODAY, { admin: false })
+    expect(t).toMatchObject({
+      tone: 'do', label: 'Към Еконт',
+      title: 'Занеси курс К-000012 в офис Еконт София – Витоша',
+      when: 'утре, 10:00–12:00',
+      items: ['Варна · 2 кашона · товарителница 1051', 'Бургас · 1 кашон · товарителница 1052'],
+    })
+    expect(t.detail).toMatch(/^Готово: 3 кашона с товарителници\./)
+    expect(t.href).toBeUndefined()
+    expect(handoverTasks([trip()], TODAY, { admin: true })[0].href).toBe('/deliveries/trips/t1')
+  })
+
+  it('pickup: the courier comes; not ready yet is "coming"; a day late is late', () => {
+    const [p] = handoverTasks([trip({ mode: 'pickup', office: null, pickup_request_id: '777',
+      shipments: [{ status: 'packing', store: 'Варна', boxes: null, waybill: null }] })], TODAY, { admin: false })
+    expect(p.title).toBe('Еконт идва в Офис за курс К-000012: дай кашоните')
+    expect(p.tone).toBe('coming')
+    expect(p.detail).toContain('опаковат (0 от 1)')
+    expect(p.detail).toContain('заявка 777')
+    expect(handoverTasks([trip({ date: '2026-12-02' })], TODAY, { admin: false })[0]).toMatchObject({ tone: 'late', when: 'вчера, 10:00–12:00: закъснява' })
+    expect(handoverTasks([trip({ carrier: 'dhl' })], TODAY, { admin: false })).toEqual([])
+  })
+
+  const row = (over: Partial<CollectRow> = {}): CollectRow => ({
+    shipment_id: 's1', number: 45, status: 'sent', carrier: 'speedy', store_id: 'varna', store: 'Варна',
+    note: 'кашон от Арома', to_store_id: 'office', to_store: 'Офис', done_at: null, ...over,
+  })
+
+  it('the store takes it from the courier; the store it is for sees it coming', () => {
+    expect(collectTasks([row()], 'varna')).toEqual([expect.objectContaining({
+      tone: 'do', label: 'Вземи от куриера',
+      title: 'При доставка на П-000045 вземете от Спиди: кашон от Арома',
+      detail: 'Отива за Офис. Отметнете „Взех го“ в пратката.',
+      href: '/my-shipments/s1',
+    })])
+    expect(collectTasks([row({ to_store_id: 'varna', to_store: 'Варна' })], 'varna')[0].detail).toBe('Остава при вас.')
+    expect(collectTasks([row({ done_at: '2026-12-03T10:00:00Z' })], 'varna')).toEqual([])
+    expect(collectTasks([row()], 'office', { admin: true })).toEqual([expect.objectContaining({
+      tone: 'coming', title: 'Варна ще вземе от Спиди за вас: кашон от Арома',
+    })])
+    expect(collectTasks([row({ done_at: '2026-12-03T10:00:00Z' })], 'office')[0].title).toBe('Варна взе от Спиди за вас: кашон от Арома')
+    expect(collectTasks([row()], null)).toEqual([])
   })
 })

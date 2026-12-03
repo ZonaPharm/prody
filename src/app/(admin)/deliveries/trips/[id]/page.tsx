@@ -8,6 +8,8 @@ import { readyByStore } from '@/lib/deliveries/queue'
 import { DeliveriesTabs } from '@/components/deliveries/deliveries-tabs'
 import { TripView } from '@/components/deliveries/trip-view'
 import { sofiaToday } from '@/lib/date-utils'
+import { CARRIERS } from '@/lib/deliveries/carriers'
+import { courierClient } from '@/lib/couriers'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,11 +33,14 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
     .filter(s => storeName[s.store_id] && !stores.find(x => x.id === s.store_id)?.is_warehouse)
     .map(s => ({ ...s, name: storeName[s.store_id] }))
     .sort((a, b) => a.name.localeCompare(b.name, 'bg'))
+  // Only whether each courier can be used and why not: no key leaves the server.
+  const api = Object.fromEntries(CARRIERS.map(c => [c, courierClient(c).reason])) as Record<(typeof CARRIERS)[number], string | null>
   return (
     <div className="space-y-4 max-w-7xl">
       <DeliveriesTabs active="trips" problems={problems} office={user.role !== 'admin'} />
       <TripView trip={trip} drivers={drivers} ready={ready} today={sofiaToday()}
-        stores={stores.filter(s => !s.is_warehouse).map(s => ({ id: s.id, name: s.name }))} />
+        stores={stores.filter(s => !s.is_warehouse).map(s => ({ id: s.id, name: s.name }))}
+        api={api} collectStores={stores.map(s => ({ id: s.id, name: s.name }))} />
     </div>
   )
 }

@@ -12,7 +12,7 @@
  */
 
 import { formatDeliveryNumber, formatShipmentNumber, formatTripNumber } from './format'
-import { boxesWord, isLate, listText, unitsText, whenText } from './notify-text'
+import { boxesWord, isLate, listText, shortTime, unitsText, whenText } from './notify-text'
 import { CARRIER_NAME, isCarrier } from './carriers'
 
 export type TaskTone = 'do' | 'late' | 'problem' | 'coming'
@@ -421,6 +421,114 @@ export function driverPoolTasks(trips: AdminTrip[], userId: string, today: strin
         ? `Кара ${t.planned_driver}. Ако го няма, можеш да го поемеш: в Офис подписваш с паролата си при тръгване.`
         : 'Няма избран шофьор. Ако можеш да го поемеш, ела в Офис и подпиши с паролата си при тръгване.',
     })
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// Courier handover and "вземи от куриера" (migration 20261204_courier_handover)
+// ---------------------------------------------------------------------------
+
+export type HandoverTrip = {
+  id: string
+  number: number
+  carrier: string
+  mode: 'dropoff' | 'pickup' | null
+  date: string | null
+  from: string | null
+  to: string | null
+  office: string | null
+  pickup_request_id: string | null
+  shipments: { status: string; store: string; boxes: number | null; waybill: string | null }[]
+}
+
+/**
+ * The person who takes the boxes of a courier trip to the courier's office, or hands
+ * them to the courier when it comes to Офис: one card until the trip has left.
+ */
+export function handoverTasks(trips: HandoverTrip[], today: string, opts: { admin: boolean }): Task[] {
+  const out: Task[] = []
+  for (const t of trips) {
+    if (!isCarrier(t.carrier)) continue
+    const live = t.shipments.filter(s => s.status !== 'cancelled')
+    if (live.length === 0) continue
+    const name = CARRIER_NAME[t.carrier]
+    const late = isLate(t.date, today)
+    const packed = live.filter(s => s.status === 'packed').length
+    const boxes = live.reduce((n, s) => n + (s.boxes ?? 0), 0)
+    const without = live.filter(s => !s.waybill).length
+    const ready = packed === live.length && without === 0
+    const hours = [t.from, t.to].every(Boolean) ? `${shortTime(t.from)}–${shortTime(t.to)}` : shortTime(t.from)
+    const day = t.date ? whenText(t.date, null, today) : 'без ден'
+    const when = [day, hours].filter(Boolean).join(', ')
+    const href = opts.admin ? `/deliveries/trips/${t.id}` : undefined
+    const state = ready
+      ? `Готово: ${boxes ? boxesWord(boxes) : plural(live.length, 'пратка', 'пратки')} с товарителници.`
+      : `В Офис още ${packed < live.length ? `опаковат (${packed} от ${live.length})` : `чакат товарителници (${without})`}.`
+    out.push({
+      key: `handover-${t.id}`,
+      tone: late ? 'late' : ready ? 'do' : 'coming',
+      icon: 'truck',
+      label: t.mode === 'pickup' ? `${name} идва` : `Към ${name}`,
+      title: t.mode === 'pickup'
+        ? `${name} идва в Офис за курс ${formatTripNumber(t.number)}: дай кашоните`
+        : `Занеси курс ${formatTripNumber(t.number)} в ${t.office ? `офис ${t.office}` : `офис на ${name}`}`,
+      when: late ? `${when}: закъснява` : when,
+      detail: `${state} ${t.mode === 'pickup'
+        ? `${t.pickup_request_id ? `Куриерът е поръчан (заявка ${t.pickup_request_id}).` : `Куриерът още не е поръчан.`} Дай кашоните срещу подпис и натисни „Предадох на куриера“ в курса.`
+        : 'Вземи кашоните от Офис, предай ги в офиса и натисни „Предадох на куриера“ в курса.'}`,
+      items: live.map(s => [s.store, s.boxes ? boxesWord(s.boxes) : null, s.waybill ? `товарителница ${s.waybill}` : 'без товарителница'].filter(Boolean).join(' · ')),
+      href,
+      cta: href ? 'Отвори курса' : undefined,
+    })
+  }
+  return out
+}
+
+export type CollectRow = {
+  shipment_id: string
+  number: number
+  status: string
+  carrier: string | null
+  /** The store the shipment goes to (it takes the thing from the courier). */
+  store_id: string
+  store: string
+  note: string
+  to_store_id: string
+  to_store: string
+  done_at: string | null
+}
+
+/**
+ * "Вземи от куриера": the store the shipment goes to takes something from the courier
+ * at delivery ("Взех го" on the shipment); the store it is for sees it coming.
+ */
+export function collectTasks(rows: CollectRow[], storeId: string | null, opts: { admin?: boolean } = {}): Task[] {
+  const out: Task[] = []
+  if (!storeId) return out
+  for (const r of rows) {
+    const courier = isCarrier(r.carrier) ? CARRIER_NAME[r.carrier] : 'куриера'
+    if (r.store_id === storeId && !r.done_at && !opts.admin) {
+      out.push({
+        key: `collect-${r.shipment_id}`,
+        tone: 'do',
+        icon: 'inbox',
+        label: 'Вземи от куриера',
+        title: `При доставка на ${formatShipmentNumber(r.number)} вземете от ${courier}: ${r.note}`,
+        detail: r.to_store_id === storeId ? 'Остава при вас.' : `Отива за ${r.to_store}. Отметнете „Взех го“ в пратката.`,
+        href: `/my-shipments/${r.shipment_id}`,
+        cta: 'Отвори пратката',
+      })
+    } else if (r.to_store_id === storeId && r.store_id !== storeId) {
+      out.push({
+        key: `collect-for-${r.shipment_id}`,
+        tone: 'coming',
+        icon: 'package',
+        label: 'Идва за вас',
+        title: r.done_at ? `${r.store} взе от ${courier} за вас: ${r.note}` : `${r.store} ще вземе от ${courier} за вас: ${r.note}`,
+        detail: `С пратка ${formatShipmentNumber(r.number)}.`,
+      })
+    }
   }
   return out
 }
