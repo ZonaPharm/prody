@@ -1,19 +1,9 @@
 import { NextResponse } from 'next/server'
-import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { isCeo } from '@/lib/roles'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
+import { ceoGate as ceoOrError } from '@/lib/ceo/gate'
 
 export const dynamic = 'force-dynamic'
-
-async function ceoOrError() {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
-  const { data: profile } = await (supabase.from('users') as any).select('role, roles').eq('id', user.id).single()
-  if (!isCeo(profile)) return { error: NextResponse.json({ error: 'Само за CEO' }, { status: 403 }) }
-  return { userId: user.id }
-}
 
 /** GET /api/ceo/settings — CEO only: { adminsSeeFigures }. */
 export async function GET() {

@@ -7,7 +7,8 @@ import { hasRole } from '@/lib/roles'
 import type { Task } from '@/lib/deliveries/tasks'
 import { TaskCard } from '@/components/tasks/tasks-view'
 import { TurnoverSection } from '@/components/reports/turnover-section'
-import { CeoInsightsSection } from '@/components/reports/ceo-insights-section'
+import { PeriodBoard } from '@/components/ceo/period-board'
+import { sofiaToday } from '@/lib/date-utils'
 import { AdminsFiguresSwitch } from '@/components/ceo/admins-figures-switch'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
 import { Note, PageHeader, SectionTitle } from '@/components/ui/text'
@@ -55,9 +56,9 @@ export default async function CeoPage() {
         </section>
       )}
 
-      <TurnoverSection withProfit title="Обекти, печалба и хора" />
+      <PeriodBoard today={sofiaToday()} />
 
-      <CeoInsightsSection />
+      <TurnoverSection withProfit title="Как се движат обектите" />
 
       <AdminsFiguresSwitch initial={adminsSee} />
     </div>

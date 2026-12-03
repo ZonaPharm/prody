@@ -7,6 +7,7 @@ import { Empty, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import { formatDateBg } from '@/lib/date-input'
 import type { StaleSummary, Strength, TopProduct } from '@/lib/reports/ceo-insights'
+import { rangeLabel, type Range } from '@/lib/ceo/period'
 
 type Data = {
   days: number
@@ -23,9 +24,8 @@ const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'
 const eur = (v: number) => `${Math.round(v).toLocaleString('bg-BG')} €`
 const n1 = (v: number) => v.toLocaleString('bg-BG', { maximumFractionDigits: 1 })
 
-/** „Развитие“ (CEO): what sells where, who sells what more, what stagnates. */
-export function CeoInsightsSection() {
-  const [days, setDays] = useState<30 | 90>(30)
+/** „Развитие“ (CEO): what sells where, who sells what more, what stagnates. For the period of the page. */
+export function CeoInsightsSection({ range }: { range: Range }) {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -35,7 +35,7 @@ export function CeoInsightsSection() {
     const id = ++latest.current
     setLoading(true)
     setError('')
-    fetch(`/api/reports/ceo-insights?days=${days}`)
+    fetch(`/api/reports/ceo-insights?from=${range.from}&to=${range.to}`)
       .then(async r => {
         const d = await r.json()
         if (!r.ok) throw new Error(d.error || 'Грешка при зареждане')
@@ -44,7 +44,7 @@ export function CeoInsightsSection() {
       .then(d => { if (id === latest.current) setData(d) })
       .catch(e => { if (id === latest.current) setError(e instanceof Error ? e.message : 'Грешка при зареждане') })
       .finally(() => { if (id === latest.current) setLoading(false) })
-  }, [days])
+  }, [range.from, range.to])
 
   const name = (id: string) => data?.productNames[id] || '—'
   const storeName = (id: string) => data?.stores.find(s => s.id === id)?.name || '—'
@@ -60,15 +60,7 @@ export function CeoInsightsSection() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
           <SectionTitle>Какво се продава, от кого и какво стои</SectionTitle>
-          <Meta>Продажбите за последните {days} дни. Застоялата стока е тази, която е в обекта поне {data?.staleDays ?? 60} дни и не е продавана там през това време.</Meta>
-        </div>
-        <div className="inline-flex rounded-lg border bg-white p-0.5" role="group" aria-label="Период">
-          {([30, 90] as const).map(d => (
-            <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
-              className={cn('h-9 rounded-md px-3 text-sm', days === d ? 'bg-primary text-primary-foreground' : 'text-slate-600 hover:bg-slate-100')}>
-              {d} дни
-            </button>
-          ))}
+          <Meta>Продажбите за {rangeLabel(range)}. Застоялата стока е тази, която е в обекта поне {data?.staleDays ?? 60} дни и не е продавана там през това време (не зависи от периода).</Meta>
         </div>
       </div>
 
