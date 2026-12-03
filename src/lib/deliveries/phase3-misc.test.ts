@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { deliveriesActive } from './feature'
 import { resolutionOptions, resolveError } from './resolve'
 import { tripReadyToSend, boxesText } from './trip-format'
-import { confirmSchema, packSchema, readySchema, resolveSchema, tripSendSchema } from './schemas'
+import { confirmSchema, packSchema, readySchema, resolveSchema, shipmentWaybillSchema, tripCarrierSchema, tripSendSchema } from './schemas'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 
@@ -33,6 +33,8 @@ describe('trip format', () => {
     expect(tripReadyToSend([{ status: 'packed' }, { status: 'packing' }])).toBe(false)
     expect(tripReadyToSend([{ status: 'packed' }, { status: 'cancelled' }])).toBe(true)
     expect(tripReadyToSend([])).toBe(false)
+    expect(tripReadyToSend([{ status: 'packed', waybill_number: null }], 'econt')).toBe(false)
+    expect(tripReadyToSend([{ status: 'packed', waybill_number: '1' }, { status: 'cancelled' }], 'econt')).toBe(true)
     expect(boxesText(1)).toBe('1 кашон')
     expect(boxesText(3)).toBe('3 кашона')
   })
@@ -65,5 +67,13 @@ describe('phase 3 schemas', () => {
     expect(resolveSchema.safeParse({ resolution: 'found' }).success).toBe(true)
     expect(resolveSchema.safeParse({ resolution: 'deleted' }).success).toBe(false)
     expect(tripSendSchema.safeParse({ driver_id: ID, password: '' }).success).toBe(false)
+    expect(tripSendSchema.safeParse({ driver_id: ID, password: 'x' }).success).toBe(true)
+    expect(tripSendSchema.safeParse({}).success).toBe(true)
+    expect(tripCarrierSchema.safeParse({ carrier: 'econt' }).success).toBe(true)
+    expect(tripCarrierSchema.safeParse({ carrier: null }).success).toBe(true)
+    expect(tripCarrierSchema.safeParse({ carrier: 'dhl' }).success).toBe(false)
+    expect(shipmentWaybillSchema.safeParse({ number: ' 1050012345 ', price: 6.5 }).data?.number).toBe('1050012345')
+    expect(shipmentWaybillSchema.safeParse({ number: '12 34' }).success).toBe(false)
+    expect(shipmentWaybillSchema.safeParse({ number: '1', price: -1 }).success).toBe(false)
   })
 })

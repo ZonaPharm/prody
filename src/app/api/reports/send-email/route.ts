@@ -4,14 +4,16 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { sendWeeklyReport } from '@/lib/email'
 import { sofiaToday } from '@/lib/date-utils'
 import { fetchAll } from '@/lib/fetch-all'
+import { canSeeFigures } from '@/lib/reports/figures-access'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { data: profile } = await (supabase.from('users') as any).select('role').eq('id', user.id).single()
+  const { data: profile } = await (supabase.from('users') as any).select('role, roles').eq('id', user.id).single()
   if (!profile || profile.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!(await canSeeFigures(profile))) return NextResponse.json({ error: 'Само за CEO' }, { status: 403 })
 
   const admin = createAdminClient()
   const { data: settings } = await (admin.from('email_settings') as any).select('*').eq('id', 1).single()

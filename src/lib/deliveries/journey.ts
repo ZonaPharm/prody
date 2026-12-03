@@ -1,4 +1,5 @@
 import type { ShipmentStatus, TripStatus } from './work'
+import { CARRIER_NAME, isCarrier } from './carriers'
 
 /**
  * "Кое след какво е": the steps a delivery and a trip go through, which one is
@@ -96,37 +97,71 @@ export function deliveryJourney(
   return { steps, next, finished: shipDone }
 }
 
-/** A trip: pack every shipment → the driver signs and leaves → the stores accept. */
-export function tripJourney(trip: { status: TripStatus; shipments: { id: string; status: ShipmentStatus }[] }): Journey {
+/**
+ * A trip: pack every shipment → the driver signs and leaves → the stores accept.
+ * With a courier: pack → waybills and hand over to the courier → it reaches the
+ * stores ("Получена") → the stores tick their checklist ("Приета").
+ */
+export function tripJourney(trip: {
+  status: TripStatus
+  carrier?: string | null
+  shipments: { id: string; status: ShipmentStatus; waybill_number?: string | null; arrived_at?: string | null }[]
+}): Journey {
   const live = trip.shipments.filter(s => s.status !== 'cancelled')
   const packed = live.filter(s => s.status !== 'packing').length
   const accepted = live.filter(s => s.status === 'received' || s.status === 'received_with_issues').length
   const departed = trip.status === 'departed' || trip.status === 'completed'
   const firstToPack = live.find(s => s.status === 'packing')
+  const allPacked = live.length > 0 && packed === live.length
+  const courier = isCarrier(trip.carrier) ? trip.carrier : null
 
   const steps: JourneyStep[] = [
     {
       key: 'packed',
       label: 'Опаковане',
       detail: `${packed} от ${live.length} пратки`,
-      state: state(live.length > 0 && packed === live.length, trip.status === 'open'),
+      state: state(allPacked, trip.status === 'open'),
       href: firstToPack && trip.status === 'open' ? `/deliveries/shipments/${firstToPack.id}/pack` : undefined,
-    },
-    {
-      key: 'departed',
-      label: 'Шофьорът тръгва',
-      detail: departed ? 'тръгнал' : 'подпис на шофьора',
-      state: state(departed, trip.status === 'open' && live.length > 0 && packed === live.length),
-    },
-    {
-      key: 'accepted',
-      label: 'Приета в магазините',
-      detail: `${accepted} от ${live.length} пратки`,
-      state: state(live.length > 0 && accepted === live.length, departed),
     },
   ]
 
   let next: NextAction = null
+  if (courier) {
+    const withWaybill = live.filter(s => !!s.waybill_number).length
+    const arrived = live.filter(s => s.status !== 'sent' || !!s.arrived_at).length
+    const firstWithout = live.find(s => !s.waybill_number)
+    steps.push(
+      {
+        key: 'departed',
+        label: `Предадена на ${CARRIER_NAME[courier]}`,
+        detail: departed ? 'предадена' : `товарителници ${withWaybill} от ${live.length}`,
+        state: state(departed, trip.status === 'open' && allPacked),
+      },
+      {
+        key: 'arrived',
+        label: 'Получена в магазините',
+        detail: departed ? `${arrived} от ${live.length} пратки` : '—',
+        state: state(departed && live.length > 0 && arrived === live.length, departed),
+      },
+    )
+    if (trip.status === 'open' && !firstToPack && firstWithout) {
+      next = { label: `Въведете товарителница (липсват ${live.length - withWaybill})`, href: `#waybill-${firstWithout.id}` }
+    }
+  } else {
+    steps.push({
+      key: 'departed',
+      label: 'Шофьорът тръгва',
+      detail: departed ? 'тръгнал' : 'подпис на шофьора',
+      state: state(departed, trip.status === 'open' && allPacked),
+    })
+  }
+  steps.push({
+    key: 'accepted',
+    label: 'Приета в магазините',
+    detail: `${accepted} от ${live.length} пратки`,
+    state: state(live.length > 0 && accepted === live.length, departed),
+  })
+
   if (trip.status === 'open' && firstToPack) {
     const left = live.length - packed
     next = { label: left > 1 ? `Опаковай пратките (остават ${left})` : 'Опаковай пратката', href: `/deliveries/shipments/${firstToPack.id}/pack` }

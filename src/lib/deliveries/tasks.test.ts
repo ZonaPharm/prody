@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
   actionCount,
   adminTasks,
+  collectTasks,
   driverPoolTasks,
+  handoverTasks,
   driverTasks,
   incomingByProduct,
   incomingText,
   sortTasks,
   storeTasks,
   type AdminState,
+  type CollectRow,
   type DriverTrip,
+  type HandoverTrip,
   type StoreShipment,
 } from './tasks'
 
@@ -91,6 +95,19 @@ describe('store', () => {
     expect(t.detail).toMatch(/^Носи я Ивайло, 2 кашона\. /)
   })
 
+  it('a courier shipment: "при куриера" until it arrives, then to accept', () => {
+    const [away] = storeTasks([ship({ status: 'sent', driver: null, carrier: 'econt', waybill: '1050012345', arrived_at: null })], [], TODAY)
+    expect(away.label).toBe('Пратка с куриер')
+    expect(away.title).toBe('Идва с Еконт: П-000035: 12 бр.')
+    expect(away.detail).toBe('Еконт, товарителница 1050012345, 2 кашона. Стоката е при куриера. Когато я получите, отметнете ред по ред: тогава влиза във Вашата наличност.')
+    expect(away.href).toBe('/my-shipments/s1')
+    const [there] = storeTasks([ship({ status: 'sent', driver: null, carrier: 'econt', waybill: '1050012345', arrived_at: '2026-12-03T10:00:00Z' })], [], TODAY)
+    expect(there.title).toBe('Приеми П-000035: 12 бр.')
+    expect(there.detail).toContain('Пристигнала е и вече се продава')
+    const [coming] = storeTasks([ship({ carrier: 'speedy' })], [], TODAY)
+    expect(coming.detail).toMatch(/^С курс К-000027 и Спиди\. /)
+  })
+
   it('goods being prepared are one card; nothing prepared, no card', () => {
     const tasks = storeTasks([], [{ product_id: 'p3', product_name: 'Витамин', qty: 5 }, { product_id: 'p3', product_name: 'Витамин', qty: 2 }], TODAY)
     expect(tasks).toHaveLength(1)
@@ -157,6 +174,22 @@ describe('Офис', () => {
     expect(tasks[2].title).toBe('Курс К-000028 до Ботев чака шофьора')
   })
 
+  it('a courier trip needs a day, not a driver; waybills before handing over', () => {
+    const tasks = adminTasks(state({ trips: [
+      { id: 't1', number: 27, status: 'open', carrier: 'econt', planned_driver: null, planned_date: null, planned_time: null,
+        shipments: [{ status: 'packed', store: 'Варна', waybill_number: null }, { status: 'packed', store: 'Пловдив', waybill_number: '1' }] },
+      { id: 't2', number: 28, status: 'open', carrier: 'speedy', planned_driver: null, planned_date: '2026-11-12', planned_time: null,
+        shipments: [{ status: 'packed', store: 'Ботев', waybill_number: '600' }] },
+    ] }), TODAY)
+    expect(tasks.map(t => t.key)).toEqual(['plan-t1', 'send-t1', 'send-t2'])
+    expect(tasks[0].title).toBe('Избери ден за курс К-000027 с Еконт')
+    expect(tasks[1].label).toBe('Стъпка 6: Чака куриера')
+    expect(tasks[1].title).toBe('Предай курс К-000027 до Варна и Пловдив на Еконт')
+    expect(tasks[1].detail).toContain('товарителницата на 1 пратка')
+    expect(tasks[2].detail).toContain('с товарителници')
+    expect(driverPoolTasks([{ id: 't2', number: 28, status: 'open', carrier: 'speedy', planned_driver: null, planned_date: null, planned_time: null, shipments: [{ status: 'packed' }] }], 'pesho', TODAY)).toEqual([])
+  })
+
   it('every driver sees packed trips waiting for transport; their own, or one still packing, not', () => {
     const trips = [
       { id: 'a', number: 27, status: 'open' as const, planned_driver_id: 'ivo', planned_driver: 'Ивайло', planned_date: '2026-11-12', planned_time: '09:00', shipments: [{ status: 'packed', store: 'Ботев' }] },
@@ -170,5 +203,64 @@ describe('Офис', () => {
     expect(other[0].detail).toContain('Кара Ивайло. Ако го няма')
     expect(other[1].title).toBe('Курс К-000028 до Център чака транспорт')
     expect(driverPoolTasks(trips, 'ivo', TODAY).map(t => t.key)).toEqual(['pool-b'])
+  })
+})
+
+describe('courier handover and collect', () => {
+  const TODAY = '2026-12-03'
+  const trip = (over: Partial<HandoverTrip> = {}): HandoverTrip => ({
+    id: 't1', number: 12, carrier: 'econt', mode: 'dropoff', date: '2026-12-04', from: '10:00', to: '12:00',
+    office: 'Еконт София – Витоша', pickup_request_id: null,
+    shipments: [
+      { status: 'packed', store: 'Варна', boxes: 2, waybill: '1051' },
+      { status: 'packed', store: 'Бургас', boxes: 1, waybill: '1052' },
+      { status: 'cancelled', store: 'Русе', boxes: null, waybill: null },
+    ],
+    ...over,
+  })
+
+  it('the person who takes the boxes sees where, when and if all is ready', () => {
+    const [t] = handoverTasks([trip()], TODAY, { admin: false })
+    expect(t).toMatchObject({
+      tone: 'do', label: 'Към Еконт',
+      title: 'Занеси курс К-000012 в офис Еконт София – Витоша',
+      when: 'утре, 10:00–12:00',
+      items: ['Варна · 2 кашона · товарителница 1051', 'Бургас · 1 кашон · товарителница 1052'],
+    })
+    expect(t.detail).toMatch(/^Готово: 3 кашона с товарителници\./)
+    expect(t.href).toBeUndefined()
+    expect(handoverTasks([trip()], TODAY, { admin: true })[0].href).toBe('/deliveries/trips/t1')
+  })
+
+  it('pickup: the courier comes; not ready yet is "coming"; a day late is late', () => {
+    const [p] = handoverTasks([trip({ mode: 'pickup', office: null, pickup_request_id: '777',
+      shipments: [{ status: 'packing', store: 'Варна', boxes: null, waybill: null }] })], TODAY, { admin: false })
+    expect(p.title).toBe('Еконт идва в Офис за курс К-000012: дай кашоните')
+    expect(p.tone).toBe('coming')
+    expect(p.detail).toContain('опаковат (0 от 1)')
+    expect(p.detail).toContain('заявка 777')
+    expect(handoverTasks([trip({ date: '2026-12-02' })], TODAY, { admin: false })[0]).toMatchObject({ tone: 'late', when: 'вчера, 10:00–12:00: закъснява' })
+    expect(handoverTasks([trip({ carrier: 'dhl' })], TODAY, { admin: false })).toEqual([])
+  })
+
+  const row = (over: Partial<CollectRow> = {}): CollectRow => ({
+    shipment_id: 's1', number: 45, status: 'sent', carrier: 'speedy', store_id: 'varna', store: 'Варна',
+    note: 'кашон от Арома', to_store_id: 'office', to_store: 'Офис', done_at: null, ...over,
+  })
+
+  it('the store takes it from the courier; the store it is for sees it coming', () => {
+    expect(collectTasks([row()], 'varna')).toEqual([expect.objectContaining({
+      tone: 'do', label: 'Вземи от куриера',
+      title: 'При доставка на П-000045 вземете от Спиди: кашон от Арома',
+      detail: 'Отива за Офис. Отметнете „Взех го“ в пратката.',
+      href: '/my-shipments/s1',
+    })])
+    expect(collectTasks([row({ to_store_id: 'varna', to_store: 'Варна' })], 'varna')[0].detail).toBe('Остава при вас.')
+    expect(collectTasks([row({ done_at: '2026-12-03T10:00:00Z' })], 'varna')).toEqual([])
+    expect(collectTasks([row()], 'office', { admin: true })).toEqual([expect.objectContaining({
+      tone: 'coming', title: 'Варна ще вземе от Спиди за вас: кашон от Арома',
+    })])
+    expect(collectTasks([row({ done_at: '2026-12-03T10:00:00Z' })], 'office')[0].title).toBe('Варна взе от Спиди за вас: кашон от Арома')
+    expect(collectTasks([row()], null)).toEqual([])
   })
 })

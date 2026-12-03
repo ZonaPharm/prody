@@ -13,7 +13,8 @@ import {
 } from '@/lib/deliveries/work'
 import { daysWaiting, labelItems, readyByStore, storeReadyText } from '@/lib/deliveries/queue'
 import { formatDeliveryNumber, formatShipmentNumber, formatTripNumber } from '@/lib/deliveries/format'
-import { tripReadyToSend } from '@/lib/deliveries/trip-format'
+import { missingWaybills, tripReadyToSend } from '@/lib/deliveries/trip-format'
+import { CARRIER_NAME, isCarrier } from '@/lib/deliveries/carriers'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { DeliveriesTabs } from '@/components/deliveries/deliveries-tabs'
 import { Empty, Hint, PageHeader, SectionTitle } from '@/components/ui/text'
@@ -72,13 +73,15 @@ export default async function WorkPage() {
           ))}
         </Card>
 
-        <Card title="Чакат шофьор" count={forDriver.length} unit={forDriver.length === 1 ? 'курс' : 'курса'} empty={forDriver.length === 0}>
-          {forDriver.length > 0 && <Hint small className="px-4 pt-2">Всичко е опаковано. Стоката чака транспорт: шофьорът подписва в курса и тръгва.</Hint>}
+        <Card title="Чакат шофьор или куриер" count={forDriver.length} unit={forDriver.length === 1 ? 'курс' : 'курса'} empty={forDriver.length === 0}>
+          {forDriver.length > 0 && <Hint small className="px-4 pt-2">Всичко е опаковано. Стоката чака транспорт: шофьорът подписва в курса и тръгва, а на куриера я предава Офис.</Hint>}
           {forDriver.map(t => {
             const live = t.shipments.filter(s => s.status !== 'cancelled')
+            const missing = missingWaybills(live, t.carrier).length
+            const who = isCarrier(t.carrier) ? `${CARRIER_NAME[t.carrier]}${missing ? `, без товарителница: ${missing}` : ''} · ` : ''
             return (
               <Row key={t.id} href={`/deliveries/trips/${t.id}`} left={formatTripNumber(t.number)}
-                right={`до ${live.map(s => name(s.store_id)).join(', ')} · ${live.reduce((n, s) => n + s.units, 0)} бр.`} />
+                right={`${who}до ${live.map(s => name(s.store_id)).join(', ')} · ${live.reduce((n, s) => n + s.units, 0)} бр.`} warn={missing > 0} />
             )
           })}
         </Card>
@@ -88,7 +91,7 @@ export default async function WorkPage() {
             const days = daysWaiting(s.sent_at)
             return (
               <Row key={s.id} href={`/deliveries/trips/${s.trip_id}`} left={`${formatShipmentNumber(s.number)} ${name(s.store_id)}`}
-                right={`от ${s.sent_at ? sofiaDateTime(s.sent_at) : '—'}${days >= 1 ? ` (${days} ${days === 1 ? 'ден' : 'дни'})` : ''}`} warn={days >= 3} />
+                right={`${isCarrier(s.carrier) && !s.arrived_at ? `при ${CARRIER_NAME[s.carrier]} · ` : ''}от ${s.sent_at ? sofiaDateTime(s.sent_at) : '—'}${days >= 1 ? ` (${days} ${days === 1 ? 'ден' : 'дни'})` : ''}`} warn={days >= 3} />
             )
           })}
         </Card>
