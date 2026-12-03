@@ -6,6 +6,7 @@ import { formatDeliveryNumber } from '@/lib/deliveries/format'
 import { sofiaDate } from '@/lib/date-utils'
 import { DeliveryStatusBadge } from './status-badge'
 import { WhereIsIt } from './where-is-it'
+import { LotEdit } from './lot-edit'
 
 type Names = { storeName: (id: string) => string; warehouseName: string }
 
@@ -24,6 +25,7 @@ function Meta({ l, stacked }: { l: ProductDeliveryLine; stacked?: boolean }) {
         <DeliveryStatusBadge status={l.delivery_status} />
       </div>
       {stacked ? <p>{rest}</p> : rest}
+      <LotEdit deliveryId={l.delivery_id} itemId={l.item_id} lot={l.lot_number} expiry={l.expiry_date} />
     </div>
   )
 }

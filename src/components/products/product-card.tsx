@@ -9,6 +9,9 @@ import { STATUS_LABELS, STATUS_VARIANTS, INACTIVE_REASON_LABELS } from '@/lib/co
 import { ToggleStatusButton } from './toggle-status-button'
 import { getImageSrc } from '@/lib/images'
 import { STORE_STOCK_TONE, storeStockTone } from '@/lib/products/store-stock'
+import type { LotInStock } from '@/lib/products/lots'
+import { sofiaToday } from '@/lib/date-utils'
+import { LotsInStock } from './lots-in-stock'
 
 interface ProductCardProps {
   product: {
@@ -22,6 +25,8 @@ interface ProductCardProps {
     source_url?: string | null
     min_quantity?: number
     store_stock?: { store_name: string; qty: number }[]
+    /** Lots still in stock with their expiry date; empty when none was typed in. */
+    lots?: LotInStock[]
     images?: { url: string; is_primary?: boolean; sort_order?: number }[] | { url: string } | null
   }
   href?: string
@@ -118,6 +123,9 @@ export default function ProductCard({ product, href }: ProductCardProps) {
               </div>
             </div>
           )}
+
+          {/* Партида и срок: the soonest one still in stock; nothing when none was typed in. */}
+          {product.lots && product.lots.length > 0 && <LotsInStock lots={product.lots} today={sofiaToday()} compact />}
 
           {/* Global stock fallback (no store_stock data) */}
           {(!product.store_stock || product.store_stock.length === 0) && (

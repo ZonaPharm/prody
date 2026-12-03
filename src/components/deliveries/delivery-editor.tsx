@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, Coins, FileText, Hash, Loader2, Package, Plus, Store, Tag, Trash2, Truck, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CalendarClock, Check, ChevronDown, ChevronRight, Coins, FileText, Hash, Layers, Loader2, Package, Plus, Store, Tag, Trash2, Truck, type LucideIcon } from 'lucide-react'
 import type { DeliveryProduct } from '@/lib/deliveries/products'
 import {
   draftTotals,
@@ -25,7 +25,8 @@ import {
 } from '@/lib/deliveries/draft'
 import { formatMoney } from '@/lib/deliveries/format'
 import { planSummary } from '@/lib/deliveries/plan'
-import { sofiaDateTime, sofiaTime } from '@/lib/date-utils'
+import { sofiaDateTime, sofiaToday, sofiaTime } from '@/lib/date-utils'
+import { EXPIRY_TONE, expiryTone, formatExpiry, LOT_MAX, parseExpiry } from '@/lib/products/lots'
 import { cn } from '@/lib/utils'
 import { ProductPicker, ProductThumb } from './product-picker'
 import { CatalogDialog } from './catalog-dialog'
@@ -257,6 +258,8 @@ export function DeliveryEditor({
       product: { id: p.id, name: p.name, sku: p.sku, image: p.image, status: p.status, price: p.price },
       supplier_id: defaultSupplier ?? p.suggested.supplier_id,
       doc_number: defaultDoc,
+      lot_number: '',
+      expiry: '',
       quantity: quantity != null ? String(quantity) : '',
       pack_size: p.suggested.pack_size > 1 ? String(p.suggested.pack_size) : '',
       unit_cost: p.suggested.unit_cost != null ? String(p.suggested.unit_cost).replace('.', ',') : '',
@@ -441,6 +444,9 @@ export function DeliveryEditor({
             const isOpen = openKeys.has(l.key) || over > 0
             const dup = (productCount.get(l.product.id) ?? 0) > 1
             const costAbovePrice = cost != null && l.product.price != null && cost > l.product.price
+            const expiry = parseExpiry(l.expiry)
+            const expiryBad = !expiry.ok
+            const expiryWarn = expiry.ok && expiry.iso ? expiryTone(expiry.iso, sofiaToday()) : 'ok'
             const done = missing.length === 0 && over === 0
             return (
               <div key={l.key} data-line={l.key} className={cn('p-3 space-y-2', over > 0 && 'bg-red-50/40')} data-testid="delivery-line">
@@ -532,6 +538,24 @@ export function DeliveryEditor({
                         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextRow() } }}
                       />
                     </Field>
+                    <Field icon={Layers} label="Партида" title="Партидата от опаковката (по избор)">
+                      <Input className="h-9 w-28 bg-white" value={l.lot_number} disabled={fatal} maxLength={LOT_MAX}
+                        aria-label={`Партида на ред ${idx + 1}`}
+                        onChange={e => updateLine(l.key, { lot_number: e.target.value })} />
+                    </Field>
+                    <Field icon={CalendarClock} label="Годен до" title="Срокът на годност (по избор): месец 05.2027 или дата 31.05.2027">
+                      <Input
+                        className={cn('h-9 w-28 bg-white', expiryBad && 'border-red-500')}
+                        inputMode="numeric"
+                        placeholder="ММ.ГГГГ"
+                        aria-label={`Годен до, ред ${idx + 1}`}
+                        aria-invalid={expiryBad || undefined}
+                        value={l.expiry}
+                        disabled={fatal}
+                        onChange={e => updateLine(l.key, { expiry: e.target.value.replace(/[^0-9./-]/g, '') })}
+                        onBlur={() => { if (expiry.ok && expiry.iso && formatExpiry(expiry.iso) !== l.expiry) updateLine(l.key, { expiry: formatExpiry(expiry.iso) }) }}
+                      />
+                    </Field>
                     <div className="flex flex-col text-xs text-slate-600">
                       Сума
                       <span className="h-9 flex items-center text-sm tabular-nums">{formatMoney(qty * (cost ?? 0))}</span>
@@ -542,6 +566,12 @@ export function DeliveryEditor({
                     </Button>
                   </div>
                 </div>
+                {expiryWarn !== 'ok' && (
+                  <p className={cn('ml-10 text-xs flex items-center gap-1', EXPIRY_TONE[expiryWarn].text)}>
+                    <AlertTriangle className="h-3 w-3" />
+                    {expiryWarn === 'expired' ? 'Срокът на годност вече е минал. Проверете датата.' : 'Срокът на годност изтича до 3 месеца.'}
+                  </p>
+                )}
                 {costAbovePrice && (
                   <p className="ml-10 text-xs text-amber-700 flex items-center gap-1">
                     <AlertTriangle className="h-3 w-3" />Доставната цена е над продажната ({formatMoney(l.product.price)}).

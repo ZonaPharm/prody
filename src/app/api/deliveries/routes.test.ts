@@ -38,7 +38,7 @@ vi.mock('@/lib/supabase/server', () => ({
     auth: { getUser: async () => ({ data: { user: mocks.user } }) },
     from: (table: string) => {
       if (table === 'users') return query({ data: mocks.profile })
-      if (table === 'delivery_items') return query({ data: mocks.itemInDelivery ? { id: ITEM } : null })
+      if (table === 'delivery_items') return query({ data: mocks.itemInDelivery ? { id: ITEM, delivery: { status: mocks.deliveryStatus } } : null })
       if (table === 'suppliers') return query({ data: { name: 'Temu' } })
       if (table === 'deliveries') return query({ data: { status: mocks.deliveryStatus } })
       throw new Error(`unexpected table ${table}`)
@@ -71,6 +71,7 @@ import { POST as savePOST } from './[id]/save/route'
 import { POST as receivePOST } from './[id]/receive/route'
 import { GET as cancelGET, POST as cancelPOST } from './[id]/cancel/route'
 import { PATCH as planPATCH } from './[id]/items/[itemId]/plan/route'
+import { PATCH as lotPATCH } from './[id]/items/[itemId]/lot/route'
 import { POST as productPOST } from './products/route'
 
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Request
@@ -162,6 +163,31 @@ describe('delivery API routes', () => {
           }],
         },
       })
+    })
+
+    it('passes партида and срок only when the screen sent them', async () => {
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].lot_number = ' A12 '
+      body.draft.items[0].expiry_date = '2027-05-31'
+      expect((await draftPOST(req(body))).status).toBe(200)
+      const sent = mocks.adminRpc.mock.calls.at(-1)![1].p_draft.items[0]
+      expect([sent.lot_number, sent.expiry_date]).toEqual(['A12', '2027-05-31'])
+
+      mocks.adminRpc.mockClear()
+      body.draft.items[0].lot_number = ''
+      body.draft.items[0].expiry_date = null
+      await draftPOST(req(body))
+      const cleared = mocks.adminRpc.mock.calls.at(-1)![1].p_draft.items[0]
+      expect([cleared.lot_number, cleared.expiry_date]).toEqual([null, null])
+    })
+
+    it('refuses a срок that is no date', async () => {
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].expiry_date = '2027-02-31'
+      const res = await draftPOST(req(body))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/Срокът на годност/)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
     })
 
     it('"Етикет" changed on the entry screen is written to the product before the draft', async () => {
@@ -340,6 +366,31 @@ describe('delivery API routes', () => {
       mocks.itemInDelivery = false
       const other = await planPATCH(req({ rows: [{ store_id: STORE, planned_qty: 3 }] }), params({ id: DELIVERY, itemId: ITEM }))
       expect(other.status).toBe(404)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
+    })
+
+    it('партида и срок of a saved line: set_delivery_item_lot, logged', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { id: ITEM, lot_number: 'B7', expiry_date: '2027-05-31' }, error: null })
+      const res = await lotPATCH(req({ lot_number: ' B7 ', expiry_date: '2027-05-31' }), params({ id: DELIVERY, itemId: ITEM }))
+      expect(res.status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('set_delivery_item_lot', { p_item_id: ITEM, p_user: ADMIN.id, p_lot_number: 'B7', p_expiry_date: '2027-05-31' })
+      expect(mocks.logAction).toHaveBeenCalledTimes(1)
+      expect(await res.json()).toEqual({ success: true, lot_number: 'B7', expiry_date: '2027-05-31' })
+    })
+
+    it('партида и срок: empty clears, a bad date, another delivery or a draft are refused', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { id: ITEM, lot_number: null, expiry_date: null }, error: null })
+      expect((await lotPATCH(req({ lot_number: '', expiry_date: null }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('set_delivery_item_lot', { p_item_id: ITEM, p_user: ADMIN.id, p_lot_number: null, p_expiry_date: null })
+
+      mocks.adminRpc.mockClear()
+      expect((await lotPATCH(req({ expiry_date: '05.2027' }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(400)
+      expect((await lotPATCH(req({ lot_number: 'x'.repeat(61) }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(400)
+      mocks.itemInDelivery = false
+      expect((await lotPATCH(req({ lot_number: 'A' }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(404)
+      mocks.itemInDelivery = true
+      mocks.deliveryStatus = 'draft'
+      expect((await lotPATCH(req({ lot_number: 'A' }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(409)
       expect(mocks.adminRpc).not.toHaveBeenCalled()
     })
 

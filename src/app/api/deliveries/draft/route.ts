@@ -49,6 +49,9 @@ export async function POST(request: Request) {
         product_id: i.product_id,
         supplier_id: i.supplier_id ?? null,
         doc_number: i.doc_number ?? null,
+        // Sent only when the screen sent them: a line without these keys keeps what it has.
+        ...(i.lot_number !== undefined ? { lot_number: i.lot_number || null } : {}),
+        ...(i.expiry_date !== undefined ? { expiry_date: i.expiry_date } : {}),
         pack_size: i.pack_size,
         quantity: i.quantity,
         unit_cost: i.unit_cost,
