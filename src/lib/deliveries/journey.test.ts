@@ -75,4 +75,22 @@ describe('tripJourney', () => {
     expect(j.steps.map(s => s.state)).toEqual(['done', 'done', 'current'])
     expect(j.steps[2].detail).toBe('1 от 2 пратки')
   })
+
+  it('courier: waybills before handing over, then "Получена", then "Приета"', () => {
+    const open = tripJourney({ status: 'open', carrier: 'econt', shipments: [
+      { id: 's1', status: 'packed', waybill_number: '1050012345' }, { id: 's2', status: 'packed', waybill_number: null }] })
+    expect(open.steps.map(s => s.label)).toEqual(['Опаковане', 'Предадена на Еконт', 'Получена в магазините', 'Приета в магазините'])
+    expect(open.steps.map(s => s.state)).toEqual(['done', 'current', 'todo', 'todo'])
+    expect(open.steps[1].detail).toBe('товарителници 1 от 2')
+    expect(open.next).toEqual({ label: 'Въведете товарителница (липсват 1)', href: '#waybill-s2' })
+
+    const away = tripJourney({ status: 'departed', carrier: 'econt', shipments: [
+      { id: 's1', status: 'sent', arrived_at: null }, { id: 's2', status: 'sent', arrived_at: '2026-12-03T10:00:00Z' }] })
+    expect(away.steps.map(s => s.state)).toEqual(['done', 'done', 'current', 'current'])
+    expect(away.steps[2].detail).toBe('1 от 2 пратки')
+
+    const there = tripJourney({ status: 'departed', carrier: 'econt', shipments: [
+      { id: 's1', status: 'received', arrived_at: '2026-12-03T10:00:00Z' }, { id: 's2', status: 'sent', arrived_at: '2026-12-03T10:00:00Z' }] })
+    expect(there.steps.map(s => s.state)).toEqual(['done', 'done', 'done', 'current'])
+  })
 })

@@ -13,6 +13,7 @@
 
 import { formatDeliveryNumber, formatShipmentNumber, formatTripNumber } from './format'
 import { boxesWord, isLate, listText, unitsText, whenText } from './notify-text'
+import { CARRIER_NAME, isCarrier } from './carriers'
 
 export type TaskTone = 'do' | 'late' | 'problem' | 'coming'
 export type TaskIcon = 'truck' | 'package' | 'tag' | 'inbox' | 'alert' | 'route' | 'user' | 'store'
@@ -127,6 +128,10 @@ export type StoreShipment = {
   planned_date: string | null
   planned_time: string | null
   driver: string | null
+  /** A courier instead of our driver (src/lib/deliveries/carriers.ts), its waybill, and when it reached the store. */
+  carrier?: string | null
+  waybill?: string | null
+  arrived_at?: string | null
   lines: StoreShipmentLine[]
 }
 
@@ -155,7 +160,23 @@ export function storeTasks(ships: StoreShipment[], planned: StorePlanned[], toda
   for (const s of [...ships].sort((a, b) => a.number - b.number)) {
     const units = s.lines.reduce((n, l) => n + l.qty, 0)
     const products = mergeByProduct(s.lines)
-    if (s.status === 'sent') {
+    const courier = isCarrier(s.carrier) ? CARRIER_NAME[s.carrier] : null
+    if (s.status === 'sent' && courier) {
+      out.push({
+        key: `accept-${s.id}`,
+        tone: 'do',
+        icon: 'inbox',
+        label: s.arrived_at ? 'Пратка за приемане' : 'Пратка с куриер',
+        title: `${s.arrived_at ? 'Приеми' : 'Идва с ' + courier + ':'} ${formatShipmentNumber(s.number)}: ${unitsText(units)}`,
+        detail: [`${courier}${s.waybill ? `, товарителница ${s.waybill}` : ''}`, s.boxes ? boxesWord(s.boxes) : ''].filter(Boolean).join(', ') + '. ' +
+          (s.arrived_at
+            ? 'Пристигнала е и вече се продава при вас. Отметнете ред по ред.'
+            : 'Стоката е при куриера. Когато я получите, отметнете ред по ред: тогава влиза във Вашата наличност.'),
+        items: productLines(products),
+        href: `/my-shipments/${s.id}`,
+        cta: 'Приеми пратката',
+      })
+    } else if (s.status === 'sent') {
       out.push({
         key: `accept-${s.id}`,
         tone: 'do',
@@ -177,7 +198,7 @@ export function storeTasks(ships: StoreShipment[], planned: StorePlanned[], toda
         label: 'Идва към вас',
         title: `${formatShipmentNumber(s.number)}: ${unitsText(units)} от ${plural(products.length, 'продукт', 'продукта')}`,
         when: s.planned_date ? `тръгва ${whenText(s.planned_date, s.planned_time, today)}` : 'денят още не е определен',
-        detail: `${s.trip_number ? `С курс ${formatTripNumber(s.trip_number)}. ` : ''}${s.status === 'packed' ? 'Опакована е в Офис и чака транспорт.' : 'Опакова се в Офис.'} Не правете заявка за тези продукти.`,
+        detail: `${s.trip_number ? `С курс ${formatTripNumber(s.trip_number)}${courier ? ` и ${courier}` : ''}. ` : ''}${s.status === 'packed' ? 'Опакована е в Офис и чака транспорт.' : 'Опакова се в Офис.'} Не правете заявка за тези продукти.`,
         items: productLines(products),
       })
     }
@@ -241,8 +262,10 @@ export type AdminTrip = {
   planned_driver: string | null
   planned_date: string | null
   planned_time: string | null
+  /** null: our own driver; otherwise a courier (src/lib/deliveries/carriers.ts). */
+  carrier?: string | null
   /** store: the store's name (for "чака шофьора до …"). */
-  shipments: { status: string; store?: string }[]
+  shipments: { status: string; store?: string; waybill_number?: string | null }[]
 }
 
 export type AdminState = {
@@ -310,7 +333,15 @@ function adminAllTasks(s: AdminState, today: string): Task[] {
     const packing = live.filter(x => x.status === 'packing').length
     const late = isLate(t.planned_date, today)
     const when = t.planned_date ? whenText(t.planned_date, t.planned_time, today) : undefined
-    if (!t.planned_driver || !t.planned_date) {
+    const courier = isCarrier(t.carrier) ? CARRIER_NAME[t.carrier] : null
+    if (courier && !t.planned_date) {
+      out.push({
+        key: `plan-${t.id}`, tone: 'do', icon: 'user', label: 'Курс без ден',
+        title: `Избери ден за курс ${formatTripNumber(t.number)} с ${courier}`,
+        detail: 'Магазините виждат кога идва стоката.',
+        href: `/deliveries/trips/${t.id}`, cta: 'Отвори курса',
+      })
+    } else if (!courier && (!t.planned_driver || !t.planned_date)) {
       out.push({
         key: `plan-${t.id}`, tone: 'do', icon: 'user', label: 'Курс без шофьор или ден',
         title: `Избери ${!t.planned_driver && !t.planned_date ? 'шофьор и ден' : !t.planned_driver ? 'шофьор' : 'ден'} за курс ${formatTripNumber(t.number)}`,
@@ -323,10 +354,23 @@ function adminAllTasks(s: AdminState, today: string): Task[] {
           key: `pack-${t.id}`, tone: late ? 'late' : 'do', icon: 'package', label: 'Стъпка 5: Опаковане',
           title: `Опаковай ${plural(packing, 'пратка', 'пратки')} за курс ${formatTripNumber(t.number)}`,
           when: when ? (late ? `${when}: закъснява` : when) : undefined,
-          detail: t.planned_driver ? `Шофьор ${t.planned_driver}.` : undefined,
+          detail: courier ? `Носи ${courier}.` : t.planned_driver ? `Шофьор ${t.planned_driver}.` : undefined,
           href: `/deliveries/trips/${t.id}`, cta: 'Опаковай',
         }
-      : {
+      : courier
+        ? (() => {
+            const missing = live.filter(x => !x.waybill_number).length
+            return {
+              key: `send-${t.id}`, tone: late ? 'late' : 'do', icon: 'truck', label: 'Стъпка 6: Чака куриера',
+              title: `Предай курс ${formatTripNumber(t.number)}${tripStores(live) ? ` до ${tripStores(live)}` : ''} на ${courier}`,
+              when: when ? (late ? `${when}: закъснява` : when) : undefined,
+              detail: missing > 0
+                ? `Всичко е опаковано. Въведете товарителницата на ${plural(missing, 'пратка', 'пратки')}, после предайте кашоните на куриера.`
+                : 'Всичко е опаковано и с товарителници. Предайте кашоните на куриера и натиснете „Предай“.',
+              href: `/deliveries/trips/${t.id}`, cta: 'Отвори курса',
+            } satisfies Task
+          })()
+        : {
           key: `send-${t.id}`, tone: late ? 'late' : 'do', icon: 'truck', label: 'Стъпка 6: Чака шофьора',
           title: `Курс ${formatTripNumber(t.number)}${tripStores(live) ? ` до ${tripStores(live)}` : ''} чака шофьора`,
           when: when ? (late ? `${when}: закъснява` : when) : undefined,
@@ -360,7 +404,7 @@ function tripStores(ships: { status: string; store?: string }[]): string {
 export function driverPoolTasks(trips: AdminTrip[], userId: string, today: string): Task[] {
   const out: Task[] = []
   for (const t of trips) {
-    if (t.status !== 'open' || t.planned_driver_id === userId) continue
+    if (t.status !== 'open' || t.planned_driver_id === userId || isCarrier(t.carrier)) continue
     const live = t.shipments.filter(x => x.status !== 'cancelled')
     if (live.length === 0 || live.some(x => x.status !== 'packed')) continue
     const late = isLate(t.planned_date, today)

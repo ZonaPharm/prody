@@ -196,9 +196,26 @@ export type OfficeAddInput = z.infer<typeof officeAddSchema>
 /** "Махни от курса": one store's shipment leaves a trip that has not left. */
 export const shipmentRemoveSchema = cancelSchema
 
+/**
+ * Our own driver signs with their account and password. A courier trip has no
+ * driver of ours: the person in Офис who hands the boxes over sends it, so both
+ * fields are optional here and the route asks for them only without a courier.
+ */
 export const tripSendSchema = z.object({
-  driver_id: id,
-  password: z.string().min(1, 'Шофьорът въвежда паролата си').max(200),
+  driver_id: id.optional(),
+  password: z.string().max(200).optional(),
+}).refine(b => !b.driver_id || !!b.password, { message: 'Шофьорът въвежда паролата си', path: ['password'] })
+
+/** "Кой носи": our own driver (null) or a courier company. */
+export const tripCarrierSchema = z.object({
+  carrier: z.enum(['speedy', 'econt', 'pigeon']).nullable(),
+})
+
+/** The waybill of a courier shipment, typed by hand until the courier's API fills it in. */
+export const shipmentWaybillSchema = z.object({
+  number: z.string().trim().max(40, 'Номерът е до 40 знака')
+    .regex(/^[A-Za-z0-9-]*$/, 'Номерът на товарителницата може да има само цифри, латински букви и тире'),
+  price: z.number().min(0, 'Цената не може да е отрицателна').max(100_000).nullable().optional(),
 })
 
 export const packSchema = z.object({

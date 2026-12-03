@@ -6,10 +6,11 @@ import { deliveriesActive } from '@/lib/deliveries/feature'
 import { isUuid } from '@/lib/deliveries/api'
 import { getShipment } from '@/lib/deliveries/work'
 import { formatShipmentNumber } from '@/lib/deliveries/format'
-import { SHIPMENT_STATUS_LABEL, SHIPMENT_STATUS_TONE, boxesText } from '@/lib/deliveries/trip-format'
+import { SHIPMENT_STATUS_TONE, boxesText, shipmentLabel } from '@/lib/deliveries/trip-format'
+import { CARRIER_NAME, isCarrier, trackingUrl } from '@/lib/deliveries/carriers'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { Button } from '@/components/ui/button'
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, Truck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { shipmentPeople } from '@/lib/deliveries/store-people'
 import { ShipmentChecklist } from '@/components/deliveries/shipment-checklist'
@@ -39,6 +40,8 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
   const units = shipment.lines.reduce((n, l) => n + l.qty, 0)
   const got = shipment.lines.reduce((n, l) => n + (l.received_qty ?? l.qty), 0)
   const missing = units - got
+  const courier = isCarrier(shipment.carrier) ? shipment.carrier : null
+  const track = trackingUrl(courier, shipment.waybill_number)
 
   return (
     <div className="space-y-4 max-w-6xl">
@@ -47,7 +50,7 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold">Пратка {formatShipmentNumber(shipment.number)}</h1>
-            <span className={cn('rounded-full border px-2 py-0.5 text-xs font-medium', SHIPMENT_STATUS_TONE[shipment.status])}>{SHIPMENT_STATUS_LABEL[shipment.status]}</span>
+            <span className={cn('rounded-full border px-2 py-0.5 text-xs font-medium', SHIPMENT_STATUS_TONE[shipment.status])}>{shipmentLabel(shipment)}</span>
           </div>
           <p className="text-sm text-muted-foreground">
             за {shipment.store_name} · {shipment.lines.length} {shipment.lines.length === 1 ? 'ред' : 'реда'}, {units} бр.
@@ -55,6 +58,23 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
           </p>
         </div>
       </div>
+
+      {courier && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-white px-4 py-3 text-sm">
+          <Truck className="h-4 w-4 shrink-0 text-slate-500" />
+          <span>Идва с <b>{CARRIER_NAME[courier]}</b>{shipment.waybill_number ? <>, товарителница <b className="tabular-nums">{shipment.waybill_number}</b></> : ''}</span>
+          {track && (
+            <a href={track} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              Проследи<ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+          {shipment.status === 'sent' && !shipment.arrived_at && (
+            <span className="basis-full text-muted-foreground">
+              Стоката е при куриера. Влиза във Вашата наличност, когато я получите и отметнете тук.
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-4">
@@ -126,7 +146,14 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
           <h2 className="mb-3 text-sm font-semibold">Пътят на пратката</h2>
           <ol className="space-y-3">
             <Step done={reached(shipment.status, 'packed')} title="Опакована в Офис" when={shipment.packed_at} who={packer} />
-            <Step done={reached(shipment.status, 'sent')} title="Тръгнала с шофьора" when={shipment.sent_at} who={sender} note="От този момент стоката е във Вашата наличност." />
+            {courier ? (
+              <>
+                <Step done={reached(shipment.status, 'sent')} title={`Изпратена с ${CARRIER_NAME[courier]}`} when={shipment.sent_at} who={sender} note="Стоката е при куриера." />
+                <Step done={!!shipment.arrived_at} title="Получена в магазина" when={shipment.arrived_at} who={null} note="От този момент стоката е във Вашата наличност." />
+              </>
+            ) : (
+              <Step done={reached(shipment.status, 'sent')} title="Тръгнала с шофьора" when={shipment.sent_at} who={sender} note="От този момент стоката е във Вашата наличност." />
+            )}
             <Step
               done={reached(shipment.status, 'received')}
               current={shipment.status === 'sent'}

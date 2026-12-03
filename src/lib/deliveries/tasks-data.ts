@@ -51,7 +51,7 @@ export async function getDriverTrips(db: Db, userId: string): Promise<DriverTrip
   const { data, error } = await db
     .from('trips')
     .select(
-      'id, number, status, planned_date, planned_time, departed_at, notes, planned_driver_id, driver_id, ' +
+      'id, number, status, planned_date, planned_time, departed_at, notes, planned_driver_id, driver_id, carrier, ' +
         'shipments:shipments!shipments_trip_id_fkey(id, status, box_count, store:stores!shipments_store_id_fkey(name), ' +
         'lines:shipment_lines!shipment_lines_shipment_id_fkey(qty))',
     )
@@ -62,7 +62,8 @@ export async function getDriverTrips(db: Db, userId: string): Promise<DriverTrip
   if (error) throw error
   return (data ?? [])
     // An open trip belongs to its planned driver; once it left, to who signed.
-    .filter((t: any) => (t.status === 'open' ? t.planned_driver_id === userId : t.driver_id === userId))
+    // A courier trip is nobody's to drive: who handed it over is not its driver.
+    .filter((t: any) => !t.carrier && (t.status === 'open' ? t.planned_driver_id === userId : t.driver_id === userId))
     .map((t: any) => ({
       id: t.id,
       number: t.number,
@@ -88,8 +89,8 @@ export async function getStoreIncoming(db: Db, storeId: string): Promise<StoreSh
     db
       .from('shipments')
       .select(
-        'id, number, status, box_count, ' +
-          'trip:trips!shipments_trip_id_fkey!inner(number, status, planned_date, planned_time, ' +
+        'id, number, status, box_count, carrier, waybill_number, arrived_at, ' +
+          'trip:trips!shipments_trip_id_fkey!inner(number, status, planned_date, planned_time, carrier, ' +
           'planned_driver:users!trips_planned_driver_id_fkey(display_name), driver:users!trips_driver_id_fkey(display_name)), ' +
           'lines:shipment_lines!shipment_lines_shipment_id_fkey(qty, plan_id, product_id, product:products!shipment_lines_product_id_fkey(name))',
       )
@@ -108,7 +109,10 @@ export async function getStoreIncoming(db: Db, storeId: string): Promise<StoreSh
       trip_number: s.trip?.number ?? null,
       planned_date: s.trip?.planned_date ?? null,
       planned_time: hhmm(s.trip?.planned_time),
-      driver: s.trip?.driver?.display_name ?? s.trip?.planned_driver?.display_name ?? null,
+      driver: s.trip?.carrier ? null : s.trip?.driver?.display_name ?? s.trip?.planned_driver?.display_name ?? null,
+      carrier: s.carrier ?? s.trip?.carrier ?? null,
+      waybill: s.waybill_number ?? null,
+      arrived_at: s.arrived_at ?? null,
       lines: (s.lines ?? []).map((l: any) => ({
         product_id: l.product_id,
         product_name: l.product?.name ?? '—',
@@ -189,8 +193,8 @@ async function getAdminState(supabase: Db) {
 export async function getAdminTrips(supabase: Db): Promise<AdminTrip[]> {
   const { data, error } = await supabase
     .from('trips')
-    .select('id, number, status, planned_date, planned_time, planned_driver_id, planned_driver:users!trips_planned_driver_id_fkey(display_name), ' +
-      'shipments:shipments!shipments_trip_id_fkey(status, store:stores!shipments_store_id_fkey(name))')
+    .select('id, number, status, planned_date, planned_time, planned_driver_id, carrier, planned_driver:users!trips_planned_driver_id_fkey(display_name), ' +
+      'shipments:shipments!shipments_trip_id_fkey(status, waybill_number, store:stores!shipments_store_id_fkey(name))')
     .eq('status', 'open')
     .order('number')
     .limit(200)
@@ -203,7 +207,8 @@ export async function getAdminTrips(supabase: Db): Promise<AdminTrip[]> {
     planned_driver: t.planned_driver?.display_name ?? null,
     planned_date: t.planned_date ?? null,
     planned_time: hhmm(t.planned_time),
-    shipments: (t.shipments ?? []).map((s: any) => ({ status: s.status, store: s.store?.name ?? undefined })),
+    carrier: t.carrier ?? null,
+    shipments: (t.shipments ?? []).map((s: any) => ({ status: s.status, waybill_number: s.waybill_number ?? null, store: s.store?.name ?? undefined })),
   }))
 }
 

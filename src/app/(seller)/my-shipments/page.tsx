@@ -7,6 +7,7 @@ import { getStoreShipments } from '@/lib/deliveries/work'
 import { daysWaiting } from '@/lib/deliveries/queue'
 import { formatShipmentNumber } from '@/lib/deliveries/format'
 import { SHIPMENT_STATUS_LABEL, SHIPMENT_STATUS_TONE, boxesText } from '@/lib/deliveries/trip-format'
+import { CARRIER_NAME, isCarrier } from '@/lib/deliveries/carriers'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import { isUuid } from '@/lib/deliveries/api'
@@ -135,7 +136,11 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
                       </div>
                       <p className="mt-0.5 truncate text-sm">{productsText(products.get(r.id))}</p>
                       <p className="text-xs text-muted-foreground">
-                        {[r.sent_at ? `Тръгнала ${sofiaDateTime(r.sent_at)}` : 'На път', who(r.id)?.sender ? `шофьор ${who(r.id)?.sender}` : ''].filter(Boolean).join(', ')}
+                        {(isCarrier(r.carrier)
+                          ? [r.sent_at ? `Изпратена ${sofiaDateTime(r.sent_at)}` : 'Изпратена', `с ${CARRIER_NAME[r.carrier]}`,
+                            r.waybill_number ? `товарителница ${r.waybill_number}` : '', r.arrived_at ? 'получена' : 'при куриера']
+                          : [r.sent_at ? `Тръгнала ${sofiaDateTime(r.sent_at)}` : 'На път', who(r.id)?.sender ? `шофьор ${who(r.id)?.sender}` : '']
+                        ).filter(Boolean).join(', ')}
                       </p>
                     </RowLink>
                   </li>
@@ -165,7 +170,7 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
                     </div>
                     <p className="mt-0.5 truncate">{productsText(lines)}</p>
                     <p className="text-xs text-muted-foreground">
-                      {[who(r.id)?.receiver ? `Прие ${who(r.id)?.receiver}` : '', who(r.id)?.sender ? `шофьор ${who(r.id)?.sender}` : ''].filter(Boolean).join(' · ')}
+                      {[who(r.id)?.receiver ? `Прие ${who(r.id)?.receiver}` : '', isCarrier(r.carrier) ? `с ${CARRIER_NAME[r.carrier]}` : who(r.id)?.sender ? `шофьор ${who(r.id)?.sender}` : ''].filter(Boolean).join(' · ')}
                     </p>
                   </RowLink>
                 </li>
