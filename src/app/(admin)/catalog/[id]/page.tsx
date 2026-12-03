@@ -3,10 +3,11 @@ export const dynamic = 'force-dynamic'
 import { requireAdmin } from '@/lib/auth'
 import { getProduct } from '@/lib/db/products'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound, redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import Link from 'next/link'
-import { Printer, Pencil, Trash2, Package, ArrowLeft } from 'lucide-react'
+import { Printer, Pencil, Package, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getImageSrc } from '@/lib/images'
 import { Badge } from '@/components/ui/badge'
@@ -15,13 +16,21 @@ import { STATUS_LABELS, STATUS_VARIANTS } from '@/lib/constants'
 import { logAction } from '@/lib/audit'
 import { ProductInventoryTab } from '@/components/inventory/product-inventory-tab'
 import { PushToWpButton } from '@/components/products/push-to-wp-button'
+import { ProductMoreMenu } from '@/components/products/product-more-menu'
+import { Meta, Note, PageHeader } from '@/components/ui/text'
+import { DELETE_REFS, deleteBlockedReason, type DeleteRefTable } from '@/lib/products/delete-check'
+import { listBg, siteMissing } from '@/lib/products/site-ready'
+import { LabelPreviewPanel } from '@/components/products/label-settings'
+import { productLabelFace } from '@/lib/labels/product-face'
+import { labelOptionsOf } from '@/lib/labels/options'
+import { labelKindOf } from '@/lib/label-kind'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { getProductDeliveries, type ProductDeliveryLine } from '@/lib/deliveries/queries'
 import { DeliveriesList, LatestDelivery } from '@/components/deliveries/product-deliveries'
 
 interface PageProps {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ restock?: string; qty?: string; cost?: string; tab?: string }>
+  searchParams: Promise<{ restock?: string; qty?: string; cost?: string; tab?: string; error?: string }>
 }
 
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
@@ -70,11 +79,37 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   const primaryImage = images.find((img: any) => img.is_primary) || images[0]
   const extraImages = images.filter((img: any) => img !== primaryImage)
 
+  const wpTitle: string | null = (product as any).wp_title ?? null
+  const wpProductId: number | null = (product as any).wp_product_id ?? null
+  const wpSyncedAt: string | null = (product as any).wp_synced_at ?? null
+  const forSite = siteMissing({ wp_title: wpTitle })
+  // The label as it prints (the same preview as in the „Етикет“ tab).
+  const labelOptions = labelOptionsOf((product as any).label_options)
+  const labelFace = productLabelFace(product as any, labelOptions)
+  const labelKind = labelKindOf(product as any)
+
   async function deleteProduct(formData: FormData) {
     'use server'
     await requireAdmin()
     const productId = formData.get('id') as string
     const supabase = await createServerSupabaseClient()
+    const back = (msg: string) => redirect(`/catalog/${productId}?error=${encodeURIComponent(msg)}`)
+
+    // Check first, delete after: a product with sales, requests, deliveries…
+    // stays, and nothing of it is touched (see src/lib/products/delete-check.ts).
+    // Counted with the service key, so no access rule can hide a row and let
+    // the delete start on a product that cannot go.
+    const admin = createAdminClient()
+    const counts: Partial<Record<DeleteRefTable, number>> = {}
+    for (const ref of DELETE_REFS) {
+      const { count, error } = await (admin.from(ref.table) as any)
+        .select('*', { count: 'exact', head: true })
+        .eq('product_id', productId)
+      if (error) back('Не можах да проверя дали продуктът се ползва. Нищо не е изтрито. Опитайте пак.')
+      counts[ref.table] = count ?? 0
+    }
+    const blocked = deleteBlockedReason(counts)
+    if (blocked) back(blocked)
 
     // Clean up inventory records first (FK constraints)
     await (supabase.from('stock_movements') as any).delete().eq('product_id', productId)
@@ -83,10 +118,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     await (supabase.from('labels') as any).delete().eq('product_id', productId)
 
     const { error: deleteError } = await supabase.from('products').delete().eq('id', productId)
-    if (deleteError) {
-      // If still failing (e.g. sales records exist), show a clear message
-      redirect(`/catalog/${productId}?error=${encodeURIComponent(deleteError.message || 'delete_failed')}`)
-    }
+    if (deleteError) back(`Продуктът не се изтри: ${deleteError.message || 'грешка'}`)
     await logAction({ action: 'delete_product', entityType: 'product', entityId: productId, details: product?.name || productId }, supabase)
     revalidatePath('/catalog')
     redirect('/catalog')
@@ -94,78 +126,87 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" size="sm" asChild>
           <Link href="/catalog">
             <ArrowLeft className="mr-1 h-4 w-4" />
             Назад
           </Link>
         </Button>
+        <ProductMoreMenu productId={product.id} productName={product.name} deleteAction={deleteProduct} />
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{product.name}</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            {product.category?.name || 'Без категория'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-start gap-2 sm:justify-end">
-          <PushToWpButton
-            productId={product.id}
-            wpTitle={(product as any).wp_title ?? null}
-            wpProductId={(product as any).wp_product_id ?? null}
-            wpSyncedAt={(product as any).wp_synced_at ?? null}
-          />
-          <Button variant="outline" size="sm" asChild>
-            {/* The same A4 sheets as "Етикетиране", for this product; printing marks nothing. */}
-            <Link href={`/print/labels?product=${product.id}`} target="_blank">
-              <Printer className="mr-1 h-4 w-4" />
-              Етикет
-            </Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link href={`/catalog/${product.id}/edit`}>
-              <Pencil className="mr-1 h-4 w-4" />
-              Редактирай
-            </Link>
-          </Button>
-          <form action={deleteProduct}>
-            <input type="hidden" name="id" value={product.id} />
-            <Button variant="destructive" size="sm" type="submit">
-              <Trash2 className="mr-1 h-4 w-4" />
-              Изтрий
+      {sp.error && <Note tone="danger">{sp.error}</Note>}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <PageHeader title={product.name} intro={product.category?.name || 'Без категория'} />
+        {/* Phone: „Редактирай“ across the screen, „Етикет“ and „Към сайта“ half each
+            below it. Wider screens: one row on the right. */}
+        <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+            <Button className="col-span-2 sm:order-last" asChild>
+              <Link href={`/catalog/${product.id}/edit`}>
+                <Pencil className="mr-2 h-4 w-4" />
+                Редактирай
+              </Link>
             </Button>
-          </form>
+            <Button variant="outline" asChild>
+              {/* The same A4 sheets as "Етикетиране", for this product; printing marks nothing. */}
+              <Link href={`/print/labels?product=${product.id}`} target="_blank">
+                <Printer className="mr-2 h-4 w-4" />
+                Етикет
+              </Link>
+            </Button>
+            <PushToWpButton productId={product.id} wpTitle={wpTitle} wpProductId={wpProductId} />
+          </div>
+          <Meta className="sm:text-right">
+            {forSite.length > 0
+              ? `За сайта липсва ${listBg(forSite)}.`
+              : wpSyncedAt
+                ? `В сайта от ${new Date(wpSyncedAt).toLocaleDateString('bg-BG')}`
+                : 'Още не е в сайта.'}
+          </Meta>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)] gap-6">
-        {/* Images */}
+        {/* Images. Phone: a small photo with price, stock and status next to it,
+            so they show without scrolling; the details card has the rest. */}
         <div className="space-y-4">
-          <div className={`${primaryImage ? 'aspect-square' : 'h-32 lg:h-48'} bg-slate-100 rounded-lg flex items-center justify-center overflow-hidden`}>
-            {primaryImage ? (
-              <img
-                src={getImageSrc(primaryImage.url)}
-                alt={product.name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="flex flex-col items-center text-slate-400">
-                <Package className="h-16 w-16 mb-2" />
-                <span className="text-sm">Няма снимка</span>
-              </div>
-            )}
+          <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:block">
+            <div className={`aspect-square ${primaryImage ? 'border bg-white' : 'bg-slate-100'} rounded-lg flex items-center justify-center overflow-hidden`}>
+              {primaryImage ? (
+                <img
+                  src={getImageSrc(primaryImage.url)}
+                  alt={product.name}
+                  className="w-full h-full object-contain lg:object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center text-slate-400">
+                  <Package className="h-8 w-8 lg:h-16 lg:w-16 mb-1 lg:mb-2" />
+                  <span className="text-xs lg:text-sm">Няма снимка</span>
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 space-y-1.5 lg:hidden">
+              <p className="text-2xl font-bold text-slate-900">
+                {product.price != null ? `${Number(product.price).toFixed(2)} €` : 'Без цена'}
+              </p>
+              <p className="text-sm text-slate-700">
+                Наличност: <strong className="text-slate-900">{product.quantity_on_hand}</strong> бр.
+              </p>
+              <Badge variant="secondary" className={`${statusColors.bg} ${statusColors.text} ${statusColors.border} border`}>{statusLabel}</Badge>
+            </div>
           </div>
           {extraImages.length > 0 && (
-            <div className="grid grid-cols-4 gap-2">
+            <div className="hidden sm:grid grid-cols-6 lg:grid-cols-4 gap-2">
               {extraImages.map((img: any) => (
                 <div
                   key={img.id}
                   className="aspect-square bg-slate-100 rounded-md overflow-hidden"
                 >
                   <img
-                    src={img.url}
+                    src={getImageSrc(img.url)}
                     alt=""
                     className="w-full h-full object-cover"
                   />
@@ -182,56 +223,70 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
               <CardTitle className="text-lg">Детайли</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                <div>
-                  <p className="text-sm text-muted-foreground">Цена</p>
-                  <p className="font-medium">
-                    {product.price != null ? `${Number(product.price).toFixed(2)} €` : '—'}
-                  </p>
+              {/* Computer: category, status and the label on the right, the numbers on the
+                  left. Phone and tablet: one column, the label after the numbers. */}
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="grid grid-cols-2 content-start gap-4 lg:grid-cols-3 xl:grid-cols-2">
+                  <div className="hidden lg:block">
+                    <p className="text-sm text-muted-foreground">Цена</p>
+                    <p className="font-medium">
+                      {product.price != null ? `${Number(product.price).toFixed(2)} €` : '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Доставна цена</p>
+                    <p className="font-medium">
+                      {product.cost_price != null ? `${Number(product.cost_price).toFixed(2)} €` : '—'}
+                    </p>
+                  </div>
+                  <div className="hidden lg:block">
+                    <p className="text-sm text-muted-foreground">Наличност</p>
+                    <p className="font-medium">{product.quantity_on_hand}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Мин. к-во</p>
+                    <p className="font-medium">{(product as any).min_quantity ?? 5}</p>
+                  </div>
+                  {Object.keys(storeStockMap).length > 0 && (
+                    <div className="col-span-full">
+                      <p className="text-sm text-muted-foreground mb-2">Наличности по обекти</p>
+                      <div className="flex flex-wrap gap-2">
+                        {Object.entries(storeStockMap)
+                          .sort(([, a], [, b]) => b - a)
+                          .map(([name, qty]) => (
+                            <span key={name} className={`text-xs px-2 py-1 rounded-full ${
+                              qty === 0 ? 'bg-red-100 text-red-700' :
+                              qty <= ((product as any).min_quantity ?? 5) ? 'bg-amber-100 text-amber-700' :
+                              'bg-green-100 text-green-700'
+                            }`}>
+                              {name}: <strong>{qty}</strong>
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-sm text-muted-foreground">Източник</p>
+                    <p className="font-medium">{product.source || '—'}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Доставна цена</p>
-                  <p className="font-medium">
-                    {product.cost_price != null ? `${Number(product.cost_price).toFixed(2)} €` : '—'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Категория</p>
-                  <p className="font-medium">{product.category?.name || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Статус</p>
-                  <Badge variant="secondary" className={`mt-0.5 ${statusColors.bg} ${statusColors.text} ${statusColors.border} border`}>{statusLabel}</Badge>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Наличност</p>
-                  <p className="font-medium">{product.quantity_on_hand}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Мин. к-во</p>
-                  <p className="font-medium">{(product as any).min_quantity ?? 5}</p>
-                </div>
-                {Object.keys(storeStockMap).length > 0 && (
-                  <div className="col-span-full">
-                    <p className="text-sm text-muted-foreground mb-2">Наличности по обекти</p>
-                    <div className="flex flex-wrap gap-2">
-                      {Object.entries(storeStockMap)
-                        .sort(([, a], [, b]) => b - a)
-                        .map(([name, qty]) => (
-                          <span key={name} className={`text-xs px-2 py-1 rounded-full ${
-                            qty === 0 ? 'bg-red-100 text-red-700' :
-                            qty <= ((product as any).min_quantity ?? 5) ? 'bg-amber-100 text-amber-700' :
-                            'bg-green-100 text-green-700'
-                          }`}>
-                            {name}: <strong>{qty}</strong>
-                          </span>
-                        ))}
+                <div className="space-y-4">
+                  <div className="hidden lg:grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-sm text-muted-foreground">Категория</p>
+                      <p className="font-medium">{product.category?.name || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-muted-foreground">Статус</p>
+                      <Badge variant="secondary" className={`mt-0.5 ${statusColors.bg} ${statusColors.text} ${statusColors.border} border`}>{statusLabel}</Badge>
                     </div>
                   </div>
-                )}
-                <div>
-                  <p className="text-sm text-muted-foreground">Източник</p>
-                  <p className="font-medium">{product.source || '—'}</p>
+                  <div className="space-y-1">
+                    <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} />
+                    <Link href={`/catalog/${product.id}/edit?tab=label`} className="inline-block text-xs text-sky-700 hover:underline">
+                      Промени етикета
+                    </Link>
+                  </div>
                 </div>
               </div>
               {product.description && (

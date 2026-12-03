@@ -21,8 +21,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
 import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
-import { factoryBarcodeProblem, labelCode, normalizeCode } from '@/lib/barcodes'
-import { labelBodyText, labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
+import { factoryBarcodeProblem, normalizeCode } from '@/lib/barcodes'
+import { labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
 import { plainText } from '@/lib/labels/sheet'
 import { LabelPreviewPanel, LabelSettings, labelCheck } from '@/components/products/label-settings'
 import { labelKindOf, type LabelKind } from '@/lib/label-kind'
@@ -31,6 +31,8 @@ import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
 import { initialOrderDate, newProductTexts, type NewProductTarget } from '@/lib/products/new-product'
 import { cn } from '@/lib/utils'
+import { productLabelFace } from '@/lib/labels/product-face'
+import { listBg, siteMissing } from '@/lib/products/site-ready'
 import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
 import type { ProductTexts, Proposal } from '@/lib/ai/describe'
 
@@ -83,9 +85,15 @@ interface ProductFormProps {
     onSaved: (productId: string, quantity: number | null) => void | Promise<void>
     onCancel: () => void
   }
+  /** The tab to open with; „За уебсайта“ when the product page's „Към сайта“ sent here. */
+  initialTab?: ProductFormTab
+  /** Where to go after saving; the catalogue when left out. */
+  afterSaveHref?: string
 }
 
-export default function ProductForm({ initialData, categories, inDelivery }: ProductFormProps) {
+export type ProductFormTab = 'info' | 'about' | 'label' | 'website'
+
+export default function ProductForm({ initialData, categories, inDelivery, initialTab, afterSaveHref }: ProductFormProps) {
   const router = useRouter()
   const lineTexts = inDelivery ? newProductTexts(inDelivery.target ?? 'delivery') : null
 
@@ -133,16 +141,11 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
 
   // The label as it will print, from what is typed now (the preview in both tabs).
   const descPlain = (plainText(description) || plainText(wpShortDescription)).replace(/\s+/g, ' ').trim()
-  const labelFace = {
-    name: name.trim() || 'Име на продукта',
-    description: labelBodyText({
-      description: descPlain,
-      usage: plainText(wpUsage), ingredients: plainText(wpIngredients), warnings: plainText(wpWarnings),
-    }, labelOptions),
-    price: price ? parseFloat(price) : null,
-    code: labelCode({ barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku }),
-    options: labelOptions,
-  }
+  const labelFace = productLabelFace({
+    name, description, wp_short_description: wpShortDescription,
+    wp_usage: wpUsage, wp_ingredients: wpIngredients, wp_warnings: wpWarnings,
+    price, barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku,
+  }, labelOptions)
   const labelInfo = labelCheck(labelFace, labelKind, labelOptions)
   const labelProblems = labelInfo.problems
 
@@ -415,7 +418,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         setRestockCost(costPrice ? parseFloat(costPrice) : 0)
         setRestockStores(storeList || [])
       } else {
-        router.push('/catalog')
+        router.push(afterSaveHref ?? '/catalog')
         router.refresh()
       }
     } catch (err) {
@@ -441,7 +444,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
         </div>
       )}
 
-      <Tabs defaultValue="info" className="w-full">
+      <Tabs defaultValue={isEdit ? initialTab ?? 'info' : 'info'} className="w-full">
         {/* A new product needs only "Информация"; label and website texts are added when editing it. */}
         {isEdit && (
           <TabsList>
@@ -718,6 +721,12 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             Тези полета отиват в сайта при качване. Празните се пропускат. Начинът на употреба, съставът и предупрежденията са в „Описание“.
           </p>
 
+          {siteMissing({ wp_title: wpTitle }).length > 0 && (
+            <Note tone="warn">
+              За да се качи в сайта, липсва {listBg(siteMissing({ wp_title: wpTitle }))}. Попълнете го и натиснете „Запази промените“.
+            </Note>
+          )}
+
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="wp_title" className="text-sm font-medium">
@@ -736,6 +745,7 @@ export default function ProductForm({ initialData, categories, inDelivery }: Pro
             </div>
             <Input
               id="wp_title"
+              autoFocus={initialTab === 'website' && !wpTitle.trim()}
               value={wpTitle}
               onChange={e => setWpTitle(e.target.value)}
               placeholder="Както да се казва продуктът в сайта"
