@@ -28,7 +28,8 @@ import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { getProductDeliveries, type ProductDeliveryLine } from '@/lib/deliveries/queries'
 import { DeliveriesList, LatestDelivery } from '@/components/deliveries/product-deliveries'
 import { LotsInStock } from '@/components/products/lots-in-stock'
-import { lotOf, lotsInStock } from '@/lib/products/lots'
+import { batchLot, hasDeliveryLine, lotsInStock, withoutDeliveryLot } from '@/lib/products/lots'
+import { LotEdit } from '@/components/deliveries/lot-edit'
 import { sofiaToday } from '@/lib/date-utils'
 
 interface PageProps {
@@ -58,11 +59,20 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     storeStockMap[name] = (storeStockMap[name] || 0) + b.quantity_remaining
   })
   // Партида и срок: the lots still in stock, soonest expiry first (none typed in: nothing shows).
+  // Stock without a delivery line (from before the deliveries) takes the product's own values.
+  const oldStockLot = withoutDeliveryLot(product as any)
+  const batchStore = (b: any) => b.store?.name || (Array.isArray(b.store) ? b.store[0]?.name : '—')
   const lots = lotsInStock((productBatches || []).map((b: any) => ({
     quantity_remaining: b.quantity_remaining,
-    store_name: b.store?.name || (Array.isArray(b.store) ? b.store[0]?.name : '—'),
-    ...lotOf(b.item),
+    store_name: batchStore(b),
+    ...batchLot(b.item, oldStockLot),
   })))
+  // Units without a delivery line, per store: their партида и срок is set on the product.
+  const oldStock = new Map<string, number>()
+  for (const b of (productBatches || []) as any[]) {
+    if (b.quantity_remaining > 0 && !hasDeliveryLine(b.item)) oldStock.set(batchStore(b), (oldStock.get(batchStore(b)) ?? 0) + b.quantity_remaining)
+  }
+  const oldStockQty = [...oldStock.values()].reduce((s, q) => s + q, 0)
 
   const { data: stores } = await (supabase.from('stores') as any)
     .select('id, name, is_warehouse')
@@ -274,10 +284,24 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
                       </div>
                     </div>
                   )}
-                  {lots.length > 0 && (
-                    <div className="col-span-full">
-                      <p className="text-sm text-muted-foreground mb-2">Партиди и срок на годност</p>
+                  {(lots.length > 0 || oldStockQty > 0) && (
+                    <div className="col-span-full space-y-2">
+                      <p className="text-sm text-muted-foreground">Партиди и срок на годност</p>
                       <LotsInStock lots={lots} today={sofiaToday()} />
+                      {oldStockQty > 0 && (
+                        <div className="rounded-md border border-dashed px-3 py-2 text-sm">
+                          <p>
+                            <span className="font-medium">Наличност без доставка: {oldStockQty} бр.</span>{' '}
+                            <span className="text-xs text-muted-foreground">({[...oldStock].map(([n, q]) => `${n} ${q}`).join(', ')})</span>
+                          </p>
+                          <LotEdit
+                            url={`/api/products/${product.id}/lot`}
+                            lot={oldStockLot.lot_number}
+                            expiry={oldStockLot.expiry_date}
+                            scope={`Важи за ${oldStockQty} бр. отпреди доставките, във всички обекти. Стоката от доставка има своя партида при доставката.`}
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
                   <div>

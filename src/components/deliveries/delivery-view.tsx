@@ -133,7 +133,7 @@ export function DeliveryView({ delivery, stores, userName }: { delivery: Deliver
                       {lineSignals > 0 && <span className="ml-1 text-red-700">· {lineSignals} проблем</span>}
                     </div>
                     {delivery.status !== 'draft' && delivery.status !== 'cancelled' && (
-                      <div className="mt-1"><LotEdit deliveryId={delivery.id} itemId={i.id} lot={i.lot_number} expiry={i.expiry_date} /></div>
+                      <div className="mt-1"><LotEdit url={`/api/deliveries/${delivery.id}/items/${i.id}/lot`} lot={i.lot_number} expiry={i.expiry_date} /></div>
                     )}
                   </div>
                   {open && <PlanDialog deliveryId={delivery.id} item={i} stores={shopStores} warehouseName={warehouseName} warehouseId={warehouseId} />}
