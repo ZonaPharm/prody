@@ -16,6 +16,8 @@ import {
   type Deadlines, type LateTask, type TaskKind, type TaskReport,
 } from '@/lib/ceo/tasks-report'
 import { formatDeliveryNumber, formatShipmentNumber } from '@/lib/deliveries/format'
+import { monthOf, type StorePlan } from '@/lib/ceo/plan'
+import { addDays } from '@/lib/ceo/period'
 
 type Store = { id: string; name: string; slot: number; warehouse: boolean }
 type Person = { id: string; name: string; roles: string[]; store_id: string | null; active: boolean }
@@ -29,6 +31,8 @@ type Data = {
   deadlines: Deadlines
   tasks: TaskReport | null
   tasksError: string | null
+  plan: { stores: Record<string, StorePlan>; total: StorePlan } | null
+  planError: string | null
 }
 
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
@@ -173,6 +177,8 @@ export function PeriodBoard({ today }: { today: string }) {
               <Tile label="Продадени" value={`${data.byStore.total.units.toLocaleString('bg-BG')} бр.`} />
             </div>
           </section>
+
+          <PlanSection data={data} today={today} dot={dot} onSaved={() => setRange(r => ({ ...r }))} />
 
           {/* Stores */}
           <section className="space-y-3">
@@ -412,6 +418,153 @@ function DeadlinesForm({ deadlines, onSaved }: { deadlines: Deadlines; onSaved: 
       </div>
       {error && <Note tone="danger">{error}</Note>}
       <Button onClick={save} disabled={saving}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Запиши сроковете</Button>
+    </CardContent></Card>
+  )
+}
+
+const MONTHS = ['януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември']
+const monthName = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
+const shiftMonth = (m: string, n: number) => {
+  const d = new Date(`${m}T00:00:00Z`)
+  d.setUTCMonth(d.getUTCMonth() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+function PlanBar({ done }: { done: number | null }) {
+  if (done == null) return null
+  const tone = done >= 100 ? 'bg-emerald-500' : done >= 85 ? 'bg-amber-500' : 'bg-red-500'
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${pct(done)} от плана`}>
+      <div className={cn('h-2 rounded-full', tone)} style={{ width: `${Math.min(100, done)}%` }} />
+    </div>
+  )
+}
+
+function PlanRow({ name, color, p, bold }: { name: string; color?: string; p: StorePlan; bold?: boolean }) {
+  return (
+    <div className="space-y-1.5 px-3 py-3 sm:px-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className={cn('flex min-w-0 items-center gap-2 text-slate-900', bold ? 'font-semibold' : 'font-medium')}>
+          {color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />}
+          <span className="truncate">{name}</span>
+        </span>
+        <span className="text-sm tabular-nums">
+          {p.plan == null ? <Meta as="span">без план за целия период · {eur(p.actual)}</Meta> : <>
+            <b>{eur(p.actual)}</b> <span className="text-slate-500">от {eur(p.plan)}</span>
+            <span className={cn('ml-2 font-semibold', (p.done ?? 0) >= 100 ? 'text-emerald-700' : (p.done ?? 0) >= 85 ? 'text-amber-700' : 'text-red-700')}>{pct(p.done ?? 0)}</span>
+          </>}
+        </span>
+      </div>
+      <PlanBar done={p.done} />
+      {p.forecast != null && p.monthPlan != null && (
+        <Meta>При това темпо месецът ще стигне {eur(p.forecast)}, {pct(p.forecastPct ?? 0)} от плана за месеца ({eur(p.monthPlan)}).</Meta>
+      )}
+    </div>
+  )
+}
+
+/** The plan per store against what was sold, and where the month is heading. */
+function PlanSection({ data, today, dot, onSaved }: { data: Data; today: string; dot: (id: string) => string; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const plan = data.plan
+  const none = !plan || (plan.total.plan == null && plan.total.monthPlan == null)
+  const ids = plan ? data.stores.filter(s => plan.stores[s.id] && (plan.stores[s.id].plan != null || plan.stores[s.id].monthPlan != null)) : []
+  return (
+    <section className="space-y-3">
+      <SectionTitle action={!data.planError && <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Планът'}</Button>}>
+        План и изпълнение
+      </SectionTitle>
+      {data.planError && <Note tone="warn">{data.planError}</Note>}
+      {editing && <TargetsForm stores={data.stores} today={today} onSaved={() => { setEditing(false); onSaved() }} />}
+      {!data.planError && none && !editing && <Note>Още няма план. Натиснете „Планът“ и задайте колко оборот очаквате от всеки обект за месеца.</Note>}
+      {plan && !none && (
+        <Card><CardContent className="divide-y p-0">
+          <PlanRow name="Всички обекти с план" p={plan.total} bold />
+          {ids.map(s => <PlanRow key={s.id} name={s.name} color={dot(s.id)} p={plan.stores[s.id]} />)}
+        </CardContent></Card>
+      )}
+    </section>
+  )
+}
+
+function TargetsForm({ stores, today, onSaved }: { stores: Store[]; today: string; onSaved: () => void }) {
+  const [month, setMonth] = useState(monthOf(today))
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [lastMonth, setLastMonth] = useState<Record<string, number>>({})
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    setLoading(true)
+    setError('')
+    fetch(`/api/ceo/targets?month=${month}`)
+      .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Грешка'); return d })
+      .then(d => {
+        if (!live) return
+        setValues(Object.fromEntries(stores.map(s => [s.id, d.targets[s.id] != null ? String(d.targets[s.id]) : ''])))
+        setLastMonth(d.lastMonth || {})
+      })
+      .catch(e => live && setError(e instanceof Error ? e.message : 'Грешка'))
+      .finally(() => live && setLoading(false))
+    return () => { live = false }
+  }, [month, stores])
+
+  const copyLast = () => setValues(v => Object.fromEntries(stores.map(s => [s.id, lastMonth[s.id] ? String(Math.round(lastMonth[s.id] / 100) * 100) : v[s.id] || ''])))
+
+  const save = async () => {
+    setSaving(true)
+    setError('')
+    try {
+      const r = await fetch('/api/ceo/targets', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month, targets: Object.fromEntries(stores.map(s => [s.id, (values[s.id] || '').trim() || null])) }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || 'Не се записа')
+      onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не се записа')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card><CardContent className="space-y-3 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium text-slate-900">План за оборота по обекти</div>
+        <div className="inline-flex items-center gap-1">
+          <Button variant="outline" size="sm" onClick={() => setMonth(m => shiftMonth(m, -1))} aria-label="Предишен месец">‹</Button>
+          <span className="min-w-[9rem] text-center text-sm font-medium capitalize">{monthName(month)}</span>
+          <Button variant="outline" size="sm" onClick={() => setMonth(m => shiftMonth(m, 1))} aria-label="Следващ месец">›</Button>
+        </div>
+      </div>
+      <Meta>В евро за целия месец. Празно поле = без план. За период, който хваща част от месеца, планът се смята по дни.</Meta>
+      {loading ? <div className="flex h-16 items-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Зареждане…</div> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {stores.map(s => (
+            <label key={s.id} className="flex items-center justify-between gap-3 rounded-lg border p-2">
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-slate-900">{s.name}</span>
+                <Meta as="span" className="block">{lastMonth[s.id] ? `${monthName(monthOf(addDays(month, -1)))}: ${eur(lastMonth[s.id])}` : 'миналия месец: няма продажби'}</Meta>
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                <input inputMode="decimal" value={values[s.id] ?? ''} onChange={e => setValues(v => ({ ...v, [s.id]: e.target.value }))}
+                  aria-label={`${s.name}, план в евро`} placeholder="—" className="h-10 w-28 rounded-md border px-2 text-right tabular-nums" />
+                <span className="text-sm text-slate-600">€</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {error && <Note tone="danger">{error}</Note>}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={save} disabled={saving || loading}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Запиши плана</Button>
+        <Button variant="outline" onClick={copyLast} disabled={loading}>Като миналия месец</Button>
+      </div>
     </CardContent></Card>
   )
 }

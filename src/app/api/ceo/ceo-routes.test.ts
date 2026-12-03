@@ -42,6 +42,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 import { GET as period } from './period/route'
 import { GET as getDeadlines, PUT as putDeadlines } from './deadlines/route'
+import { GET as getTargets, PUT as putTargets } from './targets/route'
 
 const ADMIN = { role: 'admin', roles: ['admin'] }
 const CEO = { role: 'admin', roles: ['ceo', 'admin'] }
@@ -58,6 +59,8 @@ describe('CEO period and deadlines', () => {
     expect((await period(new Request('http://x/api/ceo/period?from=2026-11-01&to=2026-11-30'))).status).toBe(403)
     expect((await getDeadlines()).status).toBe(403)
     expect((await putDeadlines(put({ deadlines: { pack: 24 } }))).status).toBe(403)
+    expect((await getTargets(new Request('http://x/api/ceo/targets'))).status).toBe(403)
+    expect((await putTargets(put({ month: '2026-12-01', targets: {} }))).status).toBe(403)
     expect(mocks.rpc).not.toHaveBeenCalled()
     expect(mocks.upsert).not.toHaveBeenCalled()
   })
@@ -100,5 +103,19 @@ describe('CEO period and deadlines', () => {
       expect.objectContaining({ kind: 'label', hours: 1.5 }),
     ])
     expect(mocks.del).toHaveBeenCalledWith(['send'])
+  })
+
+  it('a CEO sets and clears the plan per store; bad values are refused', async () => {
+    mocks.profile = CEO
+    const S1 = '10000000-0000-0000-0000-000000000002'
+    const S2 = '10000000-0000-0000-0000-000000000003'
+    expect((await putTargets(put({ month: '2026-12-02', targets: { [S1]: 100 } }))).status).toBe(400)
+    expect((await putTargets(put({ month: '2026-12-01', targets: { [S1]: -5 } }))).status).toBe(400)
+    expect((await putTargets(put({ month: '2026-12-01', targets: { nope: 5 } }))).status).toBe(400)
+    expect(mocks.upsert).not.toHaveBeenCalled()
+    const res = await putTargets(put({ month: '2026-12-01', targets: { [S1]: '12 000', [S2]: null } }))
+    expect(res.status).toBe(200)
+    expect(mocks.upsert).toHaveBeenCalledWith([expect.objectContaining({ store_id: S1, month: '2026-12-01', revenue: 12000, updated_by: 'me' })])
+    expect(mocks.del).toHaveBeenCalledWith([S2])
   })
 })
