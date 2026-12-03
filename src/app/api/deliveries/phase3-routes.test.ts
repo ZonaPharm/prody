@@ -71,6 +71,7 @@ import { POST as reopenPOST } from './shipments/[id]/reopen/route'
 import { POST as officePOST } from './trips/office/route'
 import { POST as resolvePOST } from './signals/[id]/resolve/route'
 import { POST as confirmPOST } from '../shipments/[id]/confirm/route'
+import { POST as correctPOST } from './shipments/[id]/correct-receipt/route'
 
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Request
 const params = <T,>(p: T) => ({ params: Promise.resolve(p) })
@@ -370,6 +371,46 @@ describe('phase 3 delivery routes', () => {
       const res = await confirmPOST(req(body), params({ id: SHIP }))
       expect(res.status).toBe(400)
       expect((await res.json()).error).toMatch(/Само обект/)
+    })
+  })
+
+  describe('„Поправи приемането“', () => {
+    it('sends the changed lines and the reason to correct_store_receipt as the signed-in admin, logged', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { changed: 1, returned: 8, removed: 0, not_removed: 0, status: 'received_with_issues' }, error: null })
+      const res = await correctPOST(req({ lines: [{ line_id: LINE, received_qty: 9 }], note: ' продавачът написа липсващите ' }), params({ id: SHIP }))
+      expect(res.status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('correct_store_receipt', {
+        p_shipment_id: SHIP,
+        p_user: ADMIN.id,
+        p_lines: [{ line_id: LINE, received_qty: 9 }],
+        p_note: 'продавачът написа липсващите',
+      })
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'shipment_receipt_corrected',
+        entityId: SHIP,
+        details: expect.stringContaining('върнати 8 бр.'),
+      }), expect.anything())
+    })
+
+    it('admins only; needs a reason; no database call otherwise', async () => {
+      mocks.profile = { ...SELLER }
+      expect((await correctPOST(req({ lines: [{ line_id: LINE, received_qty: 9 }], note: 'грешка' }), params({ id: SHIP }))).status).toBe(403)
+      mocks.profile = { ...SELLER, store_id: null, roles: ['office'] }
+      expect((await correctPOST(req({ lines: [{ line_id: LINE, received_qty: 9 }], note: 'грешка' }), params({ id: SHIP }))).status).toBe(403)
+      mocks.profile = { ...ADMIN }
+      const noNote = await correctPOST(req({ lines: [{ line_id: LINE, received_qty: 9 }], note: ' ' }), params({ id: SHIP }))
+      expect(noNote.status).toBe(400)
+      expect((await noNote.json()).error).toMatch(/защо/)
+      expect((await correctPOST(req({ lines: [], note: 'грешка' }), params({ id: SHIP }))).status).toBe(400)
+      expect((await correctPOST(req({ lines: [{ line_id: LINE, received_qty: 9 }], note: 'грешка' }), params({ id: 'x' }))).status).toBe(404)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
+    })
+
+    it('a database refusal comes back as the Bulgarian message', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'Пратка П-000045 още не е приета от обекта: няма какво да се поправя' } })
+      const res = await correctPOST(req({ lines: [{ line_id: LINE, received_qty: 9 }], note: 'грешка' }), params({ id: SHIP }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/още не е приета/)
     })
   })
 })
