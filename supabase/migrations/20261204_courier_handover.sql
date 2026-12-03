@@ -39,7 +39,9 @@ ALTER TABLE public.delivery_events ADD CONSTRAINT delivery_events_type_check
                   'packed', 'sent', 'store_received', 'signal_raised', 'signal_resolved',
                   'cancelled', 'completed', 'labelled', 'trip_changed', 'unpacked', 'office_added',
                   'carrier_set', 'waybill_set', 'arrived',
-                  'handover_set', 'pickup_requested', 'collect_set', 'collected'));
+                  'handover_set', 'pickup_requested', 'collect_set', 'collected',
+                  -- 20261202_store_receipt_correction (PR #46) rewrites the same list: keep its type.
+                  'receipt_corrected'));
 
 -- ---------------------------------------------------------------------------
 -- set_trip_handover: how an open courier trip reaches the courier.
