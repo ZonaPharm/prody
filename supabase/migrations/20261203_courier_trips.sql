@@ -91,7 +91,9 @@ ALTER TABLE public.delivery_events ADD CONSTRAINT delivery_events_type_check
   CHECK (type IN ('created', 'saved', 'received', 'plan_changed', 'ready', 'trip_created',
                   'packed', 'sent', 'store_received', 'signal_raised', 'signal_resolved',
                   'cancelled', 'completed', 'labelled', 'trip_changed', 'unpacked', 'office_added',
-                  'carrier_set', 'waybill_set', 'arrived'));
+                  'carrier_set', 'waybill_set', 'arrived',
+                  -- 20261202_store_receipt_correction (PR #46) rewrites the same list: keep its type.
+                  'receipt_corrected'));
 
 -- ---------------------------------------------------------------------------
 -- set_trip_carrier: who carries an open trip. null = our own driver.
