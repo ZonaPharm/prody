@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth'
 import { getProducts } from '@/lib/db/products'
 import { CATALOG_BATCH_SELECT, catalogStock } from '@/lib/products/catalog-stock'
+import { withoutDeliveryLot } from '@/lib/products/lots'
 
 export async function GET(req: NextRequest) {
   await requireAdmin()
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
     : { data: [] }
 
   // Each store's count, and the lots still in stock with their expiry date.
-  const { stock: stockMap, lots: lotsMap } = catalogStock(storeBatches || [])
+  const { stock: stockMap, lots: lotsMap } = catalogStock(storeBatches || [], Object.fromEntries((products || []).map((p: any) => [p.id, withoutDeliveryLot(p)])))
 
   const productsWithStock = products.map((p: any) => ({
     ...p,

@@ -11,15 +11,17 @@ import { sofiaToday } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 
 /**
- * Партида и срок of one saved delivery line: the text when there is one, and a
- * small button that opens the fix. The units may already be in the stores; the
- * catalogue follows the new values for all of them.
+ * Партида и срок: the text when there is one, and a small button that opens the fix.
+ * For a saved delivery line (the units may already be in the stores; the catalogue
+ * follows the new values for all of them) or for a product's stock without a line.
  */
-export function LotEdit({ deliveryId, itemId, lot, expiry }: {
-  deliveryId: string
-  itemId: string
+export function LotEdit({ url, lot, expiry, scope = 'Важи за всички бройки от този ред, и в магазините.' }: {
+  /** Where the PATCH {lot_number, expiry_date} goes. */
+  url: string
   lot: string | null
   expiry: string | null
+  /** One sentence on which units the values are for. */
+  scope?: string
 }) {
   const [open, setOpen] = useState(false)
   const has = !!(lot || expiry)
@@ -37,14 +39,14 @@ export function LotEdit({ deliveryId, itemId, lot, expiry }: {
         className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
         {has ? <><Pencil className="h-3 w-3" aria-hidden />Поправи</> : '+ Партида и срок'}
       </button>
-      {open && <LotDialog deliveryId={deliveryId} itemId={itemId} lot={lot} expiry={expiry} onClose={() => setOpen(false)} />}
+      {open && <LotDialog url={url} scope={scope} lot={lot} expiry={expiry} onClose={() => setOpen(false)} />}
     </div>
   )
 }
 
-function LotDialog({ deliveryId, itemId, lot, expiry, onClose }: {
-  deliveryId: string
-  itemId: string
+function LotDialog({ url, scope, lot, expiry, onClose }: {
+  url: string
+  scope: string
   lot: string | null
   expiry: string | null
   onClose: () => void
@@ -61,7 +63,7 @@ function LotDialog({ deliveryId, itemId, lot, expiry, onClose }: {
     setBusy(true)
     setError('')
     try {
-      const res = await fetch(`/api/deliveries/${deliveryId}/items/${itemId}/lot`, {
+      const res = await fetch(url, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lot_number: lotText.trim() || null, expiry_date: parsed.iso }),
@@ -81,7 +83,7 @@ function LotDialog({ deliveryId, itemId, lot, expiry, onClose }: {
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Партида и срок на годност</DialogTitle>
-          <DialogDescription>По избор. Важи за всички бройки от този ред, и в магазините. Празно поле изтрива.</DialogDescription>
+          <DialogDescription>По избор. {scope} Празно поле изтрива.</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
           <label className="block space-y-1 text-sm">

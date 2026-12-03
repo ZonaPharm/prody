@@ -134,6 +134,27 @@ export function lotLabel(l: { lot_number: string | null; expiry_date: string | n
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+export type Lot = { lot_number: string | null; expiry_date: string | null }
+
+/** True when a batch has a delivery line (embedded as an object or a one-item list). */
+export function hasDeliveryLine(item: unknown): boolean {
+  return Array.isArray(item) ? item.length > 0 && item[0] != null : item != null
+}
+
+/**
+ * The lot of one batch: its delivery line's, or for stock without a delivery line
+ * (from before the deliveries) the product's „наличност без доставка“ values.
+ */
+export function batchLot(item: unknown, withoutDelivery?: Partial<Lot> | null): Lot {
+  if (hasDeliveryLine(item)) return lotOf(item)
+  return { lot_number: withoutDelivery?.lot_number ?? null, expiry_date: withoutDelivery?.expiry_date ?? null }
+}
+
+/** The product's values for stock without a delivery line (columns legacy_lot_number / legacy_expiry_date). */
+export function withoutDeliveryLot(product: { legacy_lot_number?: string | null; legacy_expiry_date?: string | null } | null | undefined): Lot {
+  return { lot_number: product?.legacy_lot_number ?? null, expiry_date: product?.legacy_expiry_date ?? null }
+}
+
 /** PostgREST embeds a to-one relation as an object, sometimes as a one-item list. */
 export function lotOf(item: unknown): { lot_number: string | null; expiry_date: string | null } {
   const i = (Array.isArray(item) ? item[0] : item) as { lot_number?: string | null; expiry_date?: string | null } | null | undefined

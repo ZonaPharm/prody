@@ -25,7 +25,7 @@ function Meta({ l, stacked }: { l: ProductDeliveryLine; stacked?: boolean }) {
         <DeliveryStatusBadge status={l.delivery_status} />
       </div>
       {stacked ? <p>{rest}</p> : rest}
-      <LotEdit deliveryId={l.delivery_id} itemId={l.item_id} lot={l.lot_number} expiry={l.expiry_date} />
+      <LotEdit url={`/api/deliveries/${l.delivery_id}/items/${l.item_id}/lot`} lot={l.lot_number} expiry={l.expiry_date} />
     </div>
   )
 }

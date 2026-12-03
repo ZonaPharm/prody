@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expiryTone, formatExpiry, lotLabel, lotOf, lotsInStock, parseExpiry } from './lots'
+import { batchLot, expiryTone, formatExpiry, lotLabel, lotOf, lotsInStock, parseExpiry, withoutDeliveryLot } from './lots'
 
 describe('parseExpiry', () => {
   it('reads a month as its last day', () => {
@@ -77,5 +77,17 @@ describe('lotLabel / lotOf', () => {
     expect(lotOf({ lot_number: 'X', expiry_date: '2027-01-31' })).toEqual({ lot_number: 'X', expiry_date: '2027-01-31' })
     expect(lotOf([{ lot_number: 'X', expiry_date: null }])).toEqual({ lot_number: 'X', expiry_date: null })
     expect(lotOf(null)).toEqual({ lot_number: null, expiry_date: null })
+  })
+})
+
+describe('batchLot', () => {
+  it('a delivery line wins, even an empty one; no line takes the product values', () => {
+    const old = { lot_number: 'OLD', expiry_date: '2027-01-31' }
+    expect(batchLot({ lot_number: 'D', expiry_date: null }, old)).toEqual({ lot_number: 'D', expiry_date: null })
+    expect(batchLot({ lot_number: null, expiry_date: null }, old)).toEqual({ lot_number: null, expiry_date: null })
+    expect(batchLot(null, old)).toEqual(old)
+    expect(batchLot([], old)).toEqual(old)
+    expect(batchLot(null, null)).toEqual({ lot_number: null, expiry_date: null })
+    expect(withoutDeliveryLot({ legacy_lot_number: 'X', legacy_expiry_date: null })).toEqual({ lot_number: 'X', expiry_date: null })
   })
 })
