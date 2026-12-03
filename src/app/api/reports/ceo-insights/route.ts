@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaDaysAgo, sofiaToday } from '@/lib/date-utils'
 import { isCeo } from '@/lib/roles'
+import { dayCount, rangeError } from '@/lib/ceo/period'
 import { sellerStrengths, staleByStore, topProductsByStore, type ProductSaleRow, type StaleRow } from '@/lib/reports/ceo-insights'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ const isMissingFunction = (e: unknown) => {
 }
 
 /**
- * GET /api/reports/ceo-insights?days=30|90 — CEO only.
+ * GET /api/reports/ceo-insights?from=&to= (or ?days=30|90) — CEO only.
  * What sells where, what each seller sells more of than the colleagues, and
  * what stagnates in each store (stock there 60+ days, not sold there in 60 days).
  */
@@ -27,9 +28,17 @@ export async function GET(request: Request) {
   if (!isCeo(profile)) return NextResponse.json({ error: 'Само за CEO' }, { status: 403 })
 
   const { searchParams } = new URL(request.url)
-  const days = searchParams.get('days') === '90' ? 90 : 30
-  const from = sofiaDaysAgo(days - 1)
-  const to = sofiaToday()
+  // The period of „Развитие“ (from–to), or the last 30/90 days.
+  let days = searchParams.get('days') === '90' ? 90 : 30
+  let from = sofiaDaysAgo(days - 1)
+  let to = sofiaToday()
+  const asked = { from: searchParams.get('from') || '', to: searchParams.get('to') || '' }
+  if (asked.from || asked.to) {
+    const bad = rangeError(asked, to)
+    if (bad) return NextResponse.json({ error: bad }, { status: 400 })
+    ;({ from, to } = asked)
+    days = dayCount(asked)
+  }
   const admin = createAdminClient() as any
 
   let sales: ProductSaleRow[]
