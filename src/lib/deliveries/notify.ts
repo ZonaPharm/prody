@@ -93,7 +93,7 @@ type TripRead = TripInfo & {
   id: string
   status: string
   planned_driver_id: string | null
-  shipments: { id: string; number: number; store_id: string; store: string; status: string; units: number; products: number; boxes: number | null }[]
+  shipments: { id: string; number: number; store_id: string; store: string; status: string; units: number; products: number; boxes: number | null; carrier: string | null; waybill: string | null }[]
 }
 
 /** The trip as the messages need it: its stores in name order, units per shipment. */
@@ -102,7 +102,7 @@ export async function readTrip(admin: Admin, tripId: string): Promise<TripRead |
     .from('trips')
     .select(
       'id, number, status, planned_driver_id, planned_date, planned_time, ' +
-        'shipments:shipments!shipments_trip_id_fkey(id, number, store_id, status, box_count, ' +
+        'shipments:shipments!shipments_trip_id_fkey(id, number, store_id, status, box_count, carrier, waybill_number, ' +
         'store:stores!shipments_store_id_fkey(name), lines:shipment_lines!shipment_lines_shipment_id_fkey(qty, product_id))',
     )
     .eq('id', tripId)
@@ -117,6 +117,8 @@ export async function readTrip(admin: Admin, tripId: string): Promise<TripRead |
       store: s.store?.name ?? '?',
       status: s.status,
       boxes: s.box_count ?? null,
+      carrier: s.carrier ?? null,
+      waybill: s.waybill_number ?? null,
       units: (s.lines ?? []).reduce((n: number, l: any) => n + l.qty, 0),
       products: new Set((s.lines ?? []).map((l: any) => l.product_id)).size,
     }))

@@ -196,9 +196,50 @@ export type OfficeAddInput = z.infer<typeof officeAddSchema>
 /** "Махни от курса": one store's shipment leaves a trip that has not left. */
 export const shipmentRemoveSchema = cancelSchema
 
+/**
+ * Our own driver signs with their account and password. A courier trip has no
+ * driver of ours: the person in Офис who hands the boxes over sends it, so both
+ * fields are optional here and the route asks for them only without a courier.
+ */
 export const tripSendSchema = z.object({
-  driver_id: id,
-  password: z.string().min(1, 'Шофьорът въвежда паролата си').max(200),
+  driver_id: id.optional(),
+  password: z.string().max(200).optional(),
+}).refine(b => !b.driver_id || !!b.password, { message: 'Шофьорът въвежда паролата си', path: ['password'] })
+
+/** "Кой носи": our own driver (null) or a courier company. */
+export const tripCarrierSchema = z.object({
+  carrier: z.enum(['speedy', 'econt', 'pigeon']).nullable(),
+})
+
+const hhmmSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Час като 09:30')
+
+/** "Предаване" of a courier trip: drop off at an office or the courier comes; who, when. */
+export const tripHandoverSchema = z.object({
+  mode: z.enum(['dropoff', 'pickup']).nullable(),
+  person_id: id.nullable(),
+  date: planDate.nullable(),
+  from: hhmmSchema.nullable(),
+  to: hhmmSchema.nullable(),
+  office_code: z.string().trim().max(40).nullable().optional(),
+  office_name: z.string().trim().max(200).nullable().optional(),
+}).refine(b => !b.from || !b.to || b.from < b.to, { message: 'Часът „от“ трябва да е преди часа „до“', path: ['to'] })
+
+/** "Създай товарителница": the weight of all the boxes, optional. */
+export const waybillCreateSchema = z.object({
+  weight_kg: z.number().positive('Теглото е над 0').max(1000, 'Теглото е до 1000 кг').nullable().optional(),
+})
+
+/** "Вземи от куриера": what to take at delivery and where it goes; an empty note clears it. */
+export const shipmentCollectSchema = z.object({
+  note: z.string().trim().max(300, 'Описанието е до 300 знака'),
+  to_store_id: id.nullable(),
+}).refine(b => !b.note || !!b.to_store_id, { message: 'Изберете къде отива взетото', path: ['to_store_id'] })
+
+/** The waybill of a courier shipment, typed by hand until the courier's API fills it in. */
+export const shipmentWaybillSchema = z.object({
+  number: z.string().trim().max(40, 'Номерът е до 40 знака')
+    .regex(/^[A-Za-z0-9-]*$/, 'Номерът на товарителницата може да има само цифри, латински букви и тире'),
+  price: z.number().min(0, 'Цената не може да е отрицателна').max(100_000).nullable().optional(),
 })
 
 export const packSchema = z.object({

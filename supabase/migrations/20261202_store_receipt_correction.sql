@@ -43,6 +43,10 @@ ALTER TABLE public.delivery_events ADD CONSTRAINT delivery_events_type_check
   CHECK (type IN ('created', 'saved', 'received', 'plan_changed', 'ready', 'trip_created',
                   'packed', 'sent', 'store_received', 'signal_raised', 'signal_resolved',
                   'cancelled', 'completed', 'labelled', 'trip_changed', 'unpacked', 'office_added',
+                  -- the courier migrations' kinds (20261203_courier_trips, 20261204_courier_handover):
+                  -- every migration that rewrites this check must keep all kinds of the others.
+                  'carrier_set', 'waybill_set', 'arrived',
+                  'handover_set', 'pickup_requested', 'collect_set', 'collected',
                   'receipt_corrected'));
 
 -- ---------------------------------------------------------------------------
