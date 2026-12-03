@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { sofiaToday } from '@/lib/date-utils'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
+import { canSeeFigures } from '@/lib/reports/figures-access'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
@@ -10,8 +11,10 @@ export async function GET(request: Request) {
   // already; now the route says so itself.
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const { data: profile } = await (supabase.from('users') as any).select('role').eq('id', user.id).single()
+  const { data: profile } = await (supabase.from('users') as any).select('role, roles').eq('id', user.id).single()
   if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  // Computed figures: CEO, or admins while the CEO allows it (2026-12-02).
+  if (!(await canSeeFigures(profile))) return NextResponse.json({ error: 'Само за CEO' }, { status: 403 })
   const from = searchParams.get('from')
   const to = searchParams.get('to')
   let sinceDate: string

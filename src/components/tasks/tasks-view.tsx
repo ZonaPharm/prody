@@ -82,7 +82,7 @@ export function TasksView({ tasks, notifications, intro }: { tasks: Task[]; noti
   )
 }
 
-function TaskCard({ task }: { task: Task }) {
+export function TaskCard({ task }: { task: Task }) {
   const Icon = ICON[task.icon]
   const tone = TONE[task.tone]
   return (
