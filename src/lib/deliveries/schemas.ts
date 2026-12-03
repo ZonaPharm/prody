@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { supplierEmailsSchema } from '@/lib/supplier-orders/schemas'
 import { LABEL_KINDS } from '@/lib/label-kind'
+import { LOT_MAX, parseExpiry } from '@/lib/products/lots'
 
 /**
  * What the delivery API routes accept. Checked on the server before anything
@@ -8,6 +9,17 @@ import { LABEL_KINDS } from '@/lib/label-kind'
  */
 
 const id = z.guid('Невалиден идентификатор')
+/** Партида: up to LOT_MAX characters; empty means none. */
+export const lotNumber = z.string().trim().max(LOT_MAX, `Партидата е най-много ${LOT_MAX} знака`).nullable().optional()
+/** Срок на годност as YYYY-MM-DD, a real date between 2000 and 2099; null means none. */
+export const expiryDate = z
+  .string()
+  .refine(v => { const p = parseExpiry(v); return p.ok && p.iso === v }, 'Срокът на годност не е дата')
+  .nullable()
+  .optional()
+
+export const lotSchema = z.object({ lot_number: lotNumber, expiry_date: expiryDate })
+
 const units = (max = 1_000_000) => z.number().int('Цяло число бройки').min(0).max(max)
 
 export const draftItemSchema = z.object({
@@ -16,6 +28,10 @@ export const draftItemSchema = z.object({
   product_id: id,
   supplier_id: id.nullable().optional(),
   doc_number: z.string().trim().max(100).nullable().optional(),
+  /** Партида, по желание. */
+  lot_number: lotNumber,
+  /** Срок на годност, по желание: YYYY-MM-DD. */
+  expiry_date: expiryDate,
   pack_size: z.number().int().min(1, 'Кутията е поне 1 бр.').max(100_000).default(1),
   quantity: z.number().int('Количеството е цяло число').min(1, 'Количеството е поне 1').max(1_000_000),
   unit_cost: z.number().min(0, 'Доставната цена не може да е отрицателна').max(1_000_000),

@@ -31,6 +31,7 @@ import { currentStockOf } from '@/lib/deliveries/store-stock'
 import { ResolveButton } from './resolve-dialog'
 import { NextStep, StepTrail } from './step-trail'
 import { WhereIsIt } from './where-is-it'
+import { LotEdit } from './lot-edit'
 import { whereabouts } from '@/lib/deliveries/track'
 import { Empty, Note, PageHeader } from '@/components/ui/text'
 
@@ -131,6 +132,9 @@ export function DeliveryView({ delivery, stores, userName }: { delivery: Deliver
                       ].filter(Boolean).join(' · ')}
                       {lineSignals > 0 && <span className="ml-1 text-red-700">· {lineSignals} проблем</span>}
                     </div>
+                    {delivery.status !== 'draft' && delivery.status !== 'cancelled' && (
+                      <div className="mt-1"><LotEdit deliveryId={delivery.id} itemId={i.id} lot={i.lot_number} expiry={i.expiry_date} /></div>
+                    )}
                   </div>
                   {open && <PlanDialog deliveryId={delivery.id} item={i} stores={shopStores} warehouseName={warehouseName} warehouseId={warehouseId} />}
                 </div>

@@ -27,6 +27,9 @@ import { labelKindOf } from '@/lib/label-kind'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { getProductDeliveries, type ProductDeliveryLine } from '@/lib/deliveries/queries'
 import { DeliveriesList, LatestDelivery } from '@/components/deliveries/product-deliveries'
+import { LotsInStock } from '@/components/products/lots-in-stock'
+import { lotOf, lotsInStock } from '@/lib/products/lots'
+import { sofiaToday } from '@/lib/date-utils'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -46,7 +49,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   // Fetch stock per store for this product
   const { data: productBatches } = await (supabase.from('stock_batches') as any)
-    .select('quantity_remaining, store:stores(name)')
+    .select('quantity_remaining, store:stores(name), item:delivery_items(lot_number, expiry_date)')
     .eq('product_id', id)
 
   const storeStockMap: Record<string, number> = {}
@@ -54,6 +57,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     const name = b.store?.name || (Array.isArray(b.store) ? b.store[0]?.name : '—')
     storeStockMap[name] = (storeStockMap[name] || 0) + b.quantity_remaining
   })
+  // Партида и срок: the lots still in stock, soonest expiry first (none typed in: nothing shows).
+  const lots = lotsInStock((productBatches || []).map((b: any) => ({
+    quantity_remaining: b.quantity_remaining,
+    store_name: b.store?.name || (Array.isArray(b.store) ? b.store[0]?.name : '—'),
+    ...lotOf(b.item),
+  })))
 
   const { data: stores } = await (supabase.from('stores') as any)
     .select('id, name, is_warehouse')
@@ -263,6 +272,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
                             </span>
                           ))}
                       </div>
+                    </div>
+                  )}
+                  {lots.length > 0 && (
+                    <div className="col-span-full">
+                      <p className="text-sm text-muted-foreground mb-2">Партиди и срок на годност</p>
+                      <LotsInStock lots={lots} today={sofiaToday()} />
                     </div>
                   )}
                   <div>
