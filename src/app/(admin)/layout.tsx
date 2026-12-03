@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { getEffectiveRole, requireAuth } from '@/lib/auth'
-import { canSell, canWorkDeliveries, homePath, rolesOf, rolesText } from '@/lib/roles'
+import { canSell, canWorkDeliveries, homePath, isCeo, rolesOf, rolesText } from '@/lib/roles'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { AdminLayoutClient } from './layout-client'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
@@ -27,6 +27,8 @@ const DELIVERIES_ITEM = { href: '/deliveries', label: 'Доставки' }
 // "Задачи" right after "Табло", with the same switch.
 const TASKS_ITEM = { href: '/tasks', label: 'Задачи' }
 const AI_ITEM = { href: '/assistant', label: 'AI асистент' }
+// „Развитие“ right after „Табло“, only for the CEO.
+const CEO_ITEM = { href: '/ceo', label: 'Развитие' }
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAuth()
@@ -63,12 +65,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     )
   }
 
-  const base = deliveries
-    ? navItems.flatMap(item =>
-        item.href === '/requests' ? [{ ...DELIVERIES_ITEM, badge: problems }, item]
-        : item.href === '/dashboard' ? [item, { ...TASKS_ITEM, badge: tasks }]
-        : [item])
-    : navItems
+  const ceo = isCeo(user)
+  const base = navItems.flatMap(item =>
+    item.href === '/requests' && deliveries ? [{ ...DELIVERIES_ITEM, badge: problems }, item]
+    : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [{ ...TASKS_ITEM, badge: tasks }] : [])]
+    : [item])
   // "AI асистент" last, only for admins ticked in Настройки → AI.
   const items = (await isGranted(user.id).catch(() => false)) ? [...base, AI_ITEM] : base
 

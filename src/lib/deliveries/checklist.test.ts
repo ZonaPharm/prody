@@ -4,7 +4,11 @@ import {
   buildLabelBody,
   buildPackBody,
   checklistSummary,
+  countLabels,
+  otherPart,
   problemError,
+  storeCountText,
+  storeDifferences,
   rowQty,
   type LabelRow,
   type RowState,
@@ -125,5 +129,41 @@ describe('checklistSummary', () => {
   it('reads like the signature line', () => {
     expect(checklistSummary(12, 340, 1)).toBe('12 реда, 340 бр., 1 проблем')
     expect(checklistSummary(1, 5, 0)).toBe('1 ред, 5 бр.')
+  })
+})
+
+describe('the store count (Бургас, 2026-12-02: 1 of 10 missing, the seller typed 1)', () => {
+  it('asks for two linked numbers only in the store, for a short or damaged row', () => {
+    expect(countLabels('store', 'short')).toEqual({ have: 'Получени', rest: 'Липсват' })
+    expect(countLabels('store', 'damaged')).toEqual({ have: 'Здрави', rest: 'Повредени' })
+    expect(countLabels('store', 'missing')).toBeNull()
+    expect(countLabels('pack', 'damaged')).toBeNull()
+  })
+
+  it('fills the other box: 10 sent, 1 missing → 9 received, and back', () => {
+    expect(otherPart(10, '1')).toBe('9')
+    expect(otherPart(10, '9')).toBe('1')
+    expect(otherPart(10, '0')).toBe('10')
+    expect(otherPart(10, '')).toBe('')
+    expect(otherPart(10, '11')).toBe('')
+  })
+
+  it('spells both numbers on the row', () => {
+    expect(storeCountText({ kind: 'short', qty: 9 }, 10)).toBe('Получени 9 от 10 · липсва 1')
+    expect(storeCountText({ kind: 'short', qty: 1 }, 10)).toBe('Получени 1 от 10 · липсват 9')
+    expect(storeCountText({ kind: 'damaged', qty: 8 }, 10)).toBe('Здрави 8 от 10 · повредени 2')
+    expect(storeCountText({ kind: 'missing', qty: 0 }, 10)).toBe('Липсва изцяло · получени 0 от 10')
+  })
+
+  it('lists the short rows for the signature dialog; ticked rows are left out', () => {
+    const d = storeDifferences(
+      [{ id: 'a', name: 'Крем', qty: 10 }, { id: 'b', name: 'Чай', qty: 4 }],
+      { a: { checked: false, problem: { kind: 'short', qty: 9 } }, b: tick },
+    )
+    expect(d).toEqual([{ id: 'a', name: 'Крем', expected: 10, received: 9, text: 'Получени 9 от 10 · липсва 1' }])
+  })
+
+  it('received must be below what was sent; the message says to tick instead', () => {
+    expect(problemError('store', { kind: 'short', qty: 10 }, 10)).toMatch(/по-малко от 10.*„Получено“/)
   })
 })

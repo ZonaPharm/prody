@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { runBackup } from '@/lib/backup'
 import { reportBackupFailure } from '@/lib/backup-alert'
 import { runIntegrityCheck, integritySummaryHtml, sendIntegrityAlert } from '@/lib/integrity-check'
+import { syncCourierStatuses } from '@/lib/couriers/service'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -53,6 +55,12 @@ export async function GET(request: NextRequest) {
 
   await sendIntegrityAlert(integrity)
 
+  // Where our courier shipments are: delivered ones become "Получена". Rides on this
+  // job like the data check; never throws, and a courier without keys is skipped.
+  const couriers = await syncCourierStatuses(createAdminClient()).catch(e => ({
+    checked: 0, arrived: 0, errors: [e instanceof Error ? e.message : String(e)],
+  }))
+
   const statusCode = result.status === 'ok' ? 200 : 500
-  return NextResponse.json({ ...result, integrity }, { status: statusCode })
+  return NextResponse.json({ ...result, integrity, couriers }, { status: statusCode })
 }

@@ -1,4 +1,5 @@
 import type { ShipmentStatus, TripStatus } from './work'
+import { isCarrier, sentLabel } from './carriers'
 
 /** How trips (К-…) and shipments (П-…) read on screen. */
 
@@ -34,17 +35,41 @@ export const SHIPMENT_STATUS_TONE: Record<ShipmentStatus, string> = {
   cancelled: 'bg-slate-100 text-slate-600 border-slate-200',
 }
 
-/** The trip can leave when it has shipments and every one is packed. */
-export function tripReadyToSend(shipments: { status: ShipmentStatus }[]): boolean {
+/**
+ * The trip can leave when it has shipments and every one is packed. With a courier
+ * every shipment also needs its waybill (send_trip checks the same).
+ */
+export function tripReadyToSend(shipments: { status: ShipmentStatus; waybill_number?: string | null }[], carrier?: string | null): boolean {
   const live = shipments.filter(s => s.status !== 'cancelled')
-  return live.length > 0 && live.every(s => s.status === 'packed')
+  return live.length > 0 && live.every(s => s.status === 'packed' && (!isCarrier(carrier) || !!s.waybill_number))
+}
+
+/** Shipments of a courier trip that still have no waybill. */
+export function missingWaybills<S extends { status: ShipmentStatus; waybill_number?: string | null }>(shipments: S[], carrier?: string | null): S[] {
+  if (!isCarrier(carrier)) return []
+  return shipments.filter(s => s.status !== 'cancelled' && !s.waybill_number)
+}
+
+/**
+ * A shipment's status as people read it, with the courier in mind: "Чака куриера"
+ * when packed, then "Изпратена · Еконт" while the courier has it and "Получена ·
+ * за проверка" once it reached the store; our own driver reads as before.
+ */
+export function shipmentLabel(s: { status: ShipmentStatus; carrier?: string | null; arrived_at?: string | null }): string {
+  if (s.status === 'packed' && isCarrier(s.carrier)) return 'Чака куриера'
+  if (s.status === 'sent') return sentLabel(s)
+  return SHIPMENT_STATUS_LABEL[s.status]
 }
 
 /**
  * The trip's status as people read it: an open trip whose shipments are all packed
  * is not "Събира се" any more, it waits only for the driver to sign and leave.
  */
-export function tripStatusLabel(status: TripStatus, shipments: { status: ShipmentStatus }[]): string {
+export function tripStatusLabel(status: TripStatus, shipments: { status: ShipmentStatus; waybill_number?: string | null }[], carrier?: string | null): string {
+  if (isCarrier(carrier)) {
+    if (status === 'open' && tripReadyToSend(shipments)) return tripReadyToSend(shipments, carrier) ? 'Чака куриера' : 'Чака товарителници'
+    if (status === 'departed') return 'Изпратен с куриер'
+  }
   if (status === 'open' && tripReadyToSend(shipments)) return 'Чака шофьора'
   return TRIP_STATUS_LABEL[status]
 }

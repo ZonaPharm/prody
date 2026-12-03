@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logAction } from '@/lib/audit'
-import { rolesText } from '@/lib/roles'
+import { ceoChangeError, rolesText } from '@/lib/roles'
 import { rolesFromBody, rolesRow, usersWriteError } from '@/lib/user-roles-db'
 import { listAuthUsers, withLastSignIn } from '@/lib/users/status'
 
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { data: profile } = await (supabase.from('users') as any).select('role').eq('id', user.id).single()
+  const { data: profile } = await (supabase.from('users') as any).select('role, roles').eq('id', user.id).single()
   if (!profile || profile.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const body = await request.json()
@@ -42,6 +42,8 @@ export async function POST(request: NextRequest) {
   const admin = createAdminClient()
   const roles = rolesFromBody(body)
   if (!roles.ok) return NextResponse.json({ error: roles.error }, { status: 400 })
+  const ceoError = ceoChangeError(profile, null, roles.roles)
+  if (ceoError) return NextResponse.json({ error: ceoError }, { status: 403 })
 
   // Create auth user with email_confirm: true so they can log in immediately
   const { data: authUser, error: authError } = await admin.auth.admin.createUser({

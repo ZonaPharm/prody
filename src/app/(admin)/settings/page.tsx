@@ -1,4 +1,5 @@
 import { requireAdmin } from '@/lib/auth'
+import { isCeo } from '@/lib/roles'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { TabsContent } from '@/components/ui/tabs'
 import { SettingsTabs, type SettingsTab } from './settings-tabs'
@@ -71,7 +72,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <EmailSettings />
         </TabsContent>
         <TabsContent value="users">
-          <UsersManager />
+          <UsersManager viewerIsCeo={isCeo(user)} />
         </TabsContent>
         <TabsContent value="logs">
           <AuditLogs />

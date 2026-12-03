@@ -9,6 +9,7 @@ const BOTEV = '44444444-4444-4444-8444-444444444444'
 
 const mocks = vi.hoisted(() => ({
   profile: null as null | Record<string, unknown>,
+  target: null as null | Record<string, unknown>,
   updates: [] as Record<string, unknown>[],
   updateError: null as null | Record<string, unknown>,
   authUpdates: [] as Record<string, unknown>[],
@@ -39,6 +40,7 @@ vi.mock('@/lib/supabase/admin', () => ({
     from: (table: string) => {
       if (table === 'users') {
         return {
+          select: () => chain({ data: mocks.target }),
           update: (row: Record<string, unknown>) => {
             mocks.updates.push(row)
             return { eq: async () => ({ error: mocks.updateError }) }
@@ -60,6 +62,7 @@ describe('PUT /api/users/[id]', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.profile = { role: 'admin' }
+    mocks.target = { role: 'seller', roles: ['seller'] }
     mocks.updates = []
     mocks.updateError = null
     mocks.authUpdates = []
@@ -113,6 +116,27 @@ describe('PUT /api/users/[id]', () => {
     expect(res.status).toBe(403)
     expect(mocks.updates).toHaveLength(0)
   })
+
+  it('an admin cannot make anybody CEO', async () => {
+    const res = await PUT(req({ display_name: 'Мира', roles: ['ceo', 'admin'] }), params(OTHER))
+    expect(res.status).toBe(403)
+    expect((await res.json()).error).toMatch(/Само CEO/)
+    expect(mocks.updates).toHaveLength(0)
+  })
+
+  it('an admin cannot change a CEO account', async () => {
+    mocks.target = { role: 'admin', roles: ['ceo', 'admin'] }
+    const res = await PUT(req({ display_name: 'Владимир', roles: ['admin'] }), params(OTHER))
+    expect(res.status).toBe(403)
+    expect(mocks.updates).toHaveLength(0)
+  })
+
+  it('a CEO gives the CEO role, Администратор comes with it', async () => {
+    mocks.profile = { role: 'admin', roles: ['ceo', 'admin'] }
+    const res = await PUT(req({ display_name: 'Мира', roles: ['ceo'] }), params(OTHER))
+    expect(res.status).toBe(200)
+    expect(mocks.updates[0]).toMatchObject({ roles: ['ceo', 'admin'], role: 'admin', store_id: null })
+  })
 })
 
 describe('PUT /api/users/[id]: e-mail and password', () => {
@@ -157,6 +181,14 @@ describe('PATCH /api/users/[id]: activate again', () => {
     expect(mocks.authUpdates[0]).toEqual({ ban_duration: 'none' })
     expect(mocks.updates[0]).toEqual({ is_active: true })
     expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_activate', entityId: OTHER }), expect.anything())
+  })
+
+  it('a CEO account is activated only by a CEO', async () => {
+    mocks.target = { role: 'admin', roles: ['ceo', 'admin'] }
+    const res = await PATCH(req({ is_active: true }), params(OTHER))
+    expect(res.status).toBe(403)
+    expect(mocks.updates).toHaveLength(0)
+    mocks.target = null
   })
 
   it('only activation, only admins', async () => {

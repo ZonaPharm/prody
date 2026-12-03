@@ -4,6 +4,7 @@
  * without a database (notify-text.test.ts).
  */
 
+import { CARRIER_NAME, isCarrier } from './carriers'
 import { formatDeliveryNumber, formatShipmentNumber, formatTripNumber } from './format'
 
 const WEEKDAYS = ['неделя', 'понеделник', 'вторник', 'сряда', 'четвъртък', 'петък', 'събота']
@@ -133,7 +134,21 @@ export function shipmentComingText(ship: ShipmentInfo, trip: TripInfo, today: st
 }
 
 /** To the sellers of a store: the driver signed and left Офис. */
-export function shipmentSentText(ship: ShipmentInfo & { boxes: number | null }, driver: string | null): NotificationText {
+export function shipmentSentText(
+  ship: ShipmentInfo & { boxes: number | null; carrier?: string | null; waybill?: string | null },
+  driver: string | null,
+): NotificationText {
+  if (isCarrier(ship.carrier)) {
+    // A courier: the stock is "при куриера" and becomes theirs when it arrives.
+    const parts = [`${CARRIER_NAME[ship.carrier]}${ship.waybill ? `, товарителница ${ship.waybill}` : ''}`,
+      ship.boxes ? boxesWord(ship.boxes) : ''].filter(Boolean)
+    return {
+      kind: 'shipment_sent',
+      title: `${formatShipmentNumber(ship.number)} е изпратена към вас с ${CARRIER_NAME[ship.carrier]}: ${unitsText(ship.units)}`,
+      body: `${parts.join(', ')}. Стоката е при куриера и влиза във Вашата наличност, щом пристигне. ` +
+        'Когато я получите, отметнете я в „Пратки“.',
+    }
+  }
   const parts = [driver ? `Шофьор ${driver}` : '', ship.boxes ? boxesWord(ship.boxes) : ''].filter(Boolean)
   return {
     kind: 'shipment_sent',
