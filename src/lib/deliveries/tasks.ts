@@ -32,6 +32,36 @@ export type Task = {
   items?: string[]
   href?: string
   cta?: string
+  /** „Поемам“: this task can be taken on one's own name (migration 20261209_task_claims). */
+  claim?: TaskClaim
+}
+
+/** label = delivery, pack = trip, store = shipment, problem = signal. */
+export type ClaimKind = 'label' | 'pack' | 'store' | 'problem'
+
+export type TaskClaim = {
+  kind: ClaimKind
+  ref: string
+  /** Who has it now (filled in by tasks-data.ts from task_claims). */
+  by?: string | null
+  byName?: string | null
+}
+
+export type ClaimRow = { kind: ClaimKind; ref_id: string; user_id: string; name: string | null }
+
+/** The refs of the cards that can be taken, to read who has them. */
+export function claimRefs(tasks: Task[]): string[] {
+  return [...new Set(tasks.flatMap(t => (t.claim ? [t.claim.ref] : [])))]
+}
+
+/** Puts who has taken each card on it. */
+export function withClaims(tasks: Task[], rows: ClaimRow[]): Task[] {
+  const by = new Map(rows.map(r => [`${r.kind}:${r.ref_id}`, r]))
+  return tasks.map(t => {
+    if (!t.claim) return t
+    const r = by.get(`${t.claim.kind}:${t.claim.ref}`)
+    return { ...t, claim: { ...t.claim, by: r?.user_id ?? null, byName: r ? r.name ?? '—' : null } }
+  })
 }
 
 /** Cards that ask for something (not "coming"): the count in the menu. */
@@ -175,6 +205,7 @@ export function storeTasks(ships: StoreShipment[], planned: StorePlanned[], toda
         items: productLines(products),
         href: `/my-shipments/${s.id}`,
         cta: 'Приеми пратката',
+        claim: { kind: 'store', ref: s.id },
       })
     } else if (s.status === 'sent') {
       out.push({
@@ -189,6 +220,7 @@ export function storeTasks(ships: StoreShipment[], planned: StorePlanned[], toda
         items: productLines(products),
         href: `/my-shipments/${s.id}`,
         cta: 'Приеми пратката',
+        claim: { kind: 'store', ref: s.id },
       })
     } else {
       out.push({
@@ -270,8 +302,8 @@ export type AdminTrip = {
 
 export type AdminState = {
   toReceive: { id: string; number: number | null; units: number }[]
-  labelRows: number
-  labelUnits: number
+  /** Deliveries with units in Офис still to label, one card each (so each can be taken). */
+  labelDeliveries: { id: string; number: number | null; rows: number; units: number }[]
   /** Stores with stock ready and on no trip yet. */
   readyStores: { name: string; units: number }[]
   trips: AdminTrip[]
@@ -310,12 +342,13 @@ function adminAllTasks(s: AdminState, today: string): Task[] {
       cta: 'Получи',
     })
   }
-  if (s.labelRows > 0) {
+  for (const d of s.labelDeliveries) {
     out.push({
-      key: 'label', tone: 'do', icon: 'tag', label: 'Стъпка 3: Етикетиране',
-      title: `Етикетирай ${unitsText(s.labelUnits)}`,
-      detail: `${plural(s.labelRows, 'ред', 'реда')} в Офис чакат етикет. Печатът е по избор; важни са „С етикет“ и подписът.`,
-      href: '/deliveries/labels', cta: 'Етикетиране',
+      key: `label-${d.id}`, tone: 'do', icon: 'tag', label: 'Стъпка 3: Етикетиране',
+      title: `Етикетирай ${formatDeliveryNumber(d.number)}: ${unitsText(d.units)}`,
+      detail: `${plural(d.rows, 'ред чака', 'реда чакат')} етикет в Офис. Печатът е по избор; важни са „С етикет“ и подписът.`,
+      href: `/deliveries/labels?delivery=${d.id}`, cta: 'Етикетиране',
+      claim: { kind: 'label', ref: d.id },
     })
   }
   if (s.readyStores.length > 0) {
@@ -356,6 +389,7 @@ function adminAllTasks(s: AdminState, today: string): Task[] {
           when: when ? (late ? `${when}: закъснява` : when) : undefined,
           detail: courier ? `Носи ${courier}.` : t.planned_driver ? `Шофьор ${t.planned_driver}.` : undefined,
           href: `/deliveries/trips/${t.id}`, cta: 'Опаковай',
+          claim: { kind: 'pack', ref: t.id },
         }
       : courier
         ? (() => {

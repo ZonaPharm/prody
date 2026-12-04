@@ -22,5 +22,5 @@ export default async function MyTasksPage() {
     storeId: user.store_id ?? null,
     isDriver: hasRole(user, 'driver'),
   })
-  return <TasksView tasks={tasks} notifications={notifications} />
+  return <TasksView tasks={tasks} notifications={notifications} me={user.id} />
 }

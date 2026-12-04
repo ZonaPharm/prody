@@ -17,5 +17,5 @@ export default async function AdminTasksPage() {
     officeOnly: user.role !== 'admin',
     isDriver: hasRole(user, 'driver'),
   })
-  return <TasksView tasks={tasks} notifications={notifications} intro="Какво чака по доставките сега, по ред на стъпките, и известията за теб." />
+  return <TasksView tasks={tasks} notifications={notifications} me={user.id} intro="Какво чака по доставките сега, по ред на стъпките, и известията за теб." />
 }

@@ -2,6 +2,9 @@ import Link from 'next/link'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { requireDeliveriesAdmin } from '@/lib/deliveries/page-gate'
 import { getProblems } from '@/lib/deliveries/work'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { getClaims } from '@/lib/deliveries/tasks-data'
+import { ClaimControl } from '@/components/tasks/claim-control'
 import {
   SIGNAL_REASON_LABEL,
   SIGNAL_RESOLUTION_LABEL,
@@ -31,6 +34,9 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
   const supabase = await createServerSupabaseClient()
   const rows = await getProblems(supabase, filter)
   const open = filter === 'open' ? rows.length : rows.filter(r => r.status === 'open').length
+  // „Поемам“: who has taken which open problem (none before migration 20261209_task_claims).
+  const claims = await getClaims(createAdminClient(), rows.filter(r => r.status === 'open').map(r => r.id)).catch(() => [])
+  const claimOf = new Map(claims.filter(c => c.kind === 'problem').map(c => [c.ref_id, c]))
 
   return (
     <div className="space-y-4 max-w-7xl">
@@ -82,6 +88,10 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
                   {(r.qty_expected != null || r.qty_actual != null) && <span>очаквани {r.qty_expected ?? '—'} бр., реално {r.qty_actual ?? '—'} бр.</span>}
                 </div>
                 {r.note && <div className="text-slate-600">„{r.note}“</div>}
+                {r.status === 'open' && (
+                  <ClaimControl me={user.id} className="pt-1"
+                    claim={{ kind: 'problem', ref: r.id, by: claimOf.get(r.id)?.user_id ?? null, byName: claimOf.get(r.id)?.name ?? null }} />
+                )}
                 <div className="text-xs text-slate-500">
                   Подаден от {r.creator ?? '—'}, {sofiaDateTime(r.created_at)}
                   {r.signed.length > 0 && <> · по пътя: {r.signed.map(s => `${s.step} ${s.name}`).join(', ')}</>}

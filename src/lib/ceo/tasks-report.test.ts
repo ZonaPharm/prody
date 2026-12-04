@@ -43,6 +43,19 @@ describe('task report', () => {
     expect(r.people.ivo).toMatchObject({ assigned: 3, assignedOpen: 2, assignedLate: 1, done: 1, onTime: 1 })
   })
 
+  it('a task taken with „Поемам“ and finished late counts against whoever took it', () => {
+    const r = buildTaskReport([
+      // Наси took the labelling, Ана finished it, 40 h after it could start: late for Наси.
+      row({ kind: 'label', owner_id: 'nasi', started_at: h(50), done_at: h(10), done_by: 'ana', done_day: '2026-12-03', started_day: '2026-12-01' }),
+      // In time.
+      row({ kind: 'label', owner_id: 'nasi', started_at: h(12), done_at: h(2), done_by: 'nasi', done_day: '2026-12-03', started_day: '2026-12-03' }),
+      // Late, but finished before the period: not counted.
+      row({ kind: 'label', owner_id: 'nasi', started_at: h(400), done_at: h(300), done_by: 'nasi', done_day: '2026-11-20', started_day: '2026-11-18' }),
+    ], { label: 24 }, RANGE, NOW)
+    expect(r.people.nasi).toMatchObject({ assigned: 2, assignedOpen: 0, assignedLate: 1, done: 1, onTime: 1 })
+    expect(r.people.ana).toMatchObject({ done: 1, late: 1, assigned: 0 })
+  })
+
   it('formats and reads hours', () => {
     expect(formatHours(3.4)).toBe('3 ч.')
     expect(formatHours(28)).toBe('1 д. 4 ч.')

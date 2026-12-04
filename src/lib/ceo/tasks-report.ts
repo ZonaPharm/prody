@@ -70,9 +70,14 @@ export type PersonStats = {
   /** Finished, of a kind with no deadline set. */
   noDeadline: number
   byKind: Partial<Record<TaskKind, number>>
-  /** Given to this person by name (driver, handover to the courier): started in the period or still open. */
+  /**
+   * On this person's name: taken with „Поемам“ (labelling, packing, accepting,
+   * problems) or given by name (driver, handover to the courier). Started in the
+   * period or still open.
+   */
   assigned: number
   assignedOpen: number
+  /** Of those: open and past the deadline now, or finished in the period after it. */
   assignedLate: number
 }
 
@@ -150,6 +155,7 @@ export function buildTaskReport(rows: TimelineRow[], deadlines: Deadlines, range
       }
     }
     if (r.owner_id && inRange(r.started_day ?? r.done_day)) person(r.owner_id).assigned++
+    if (r.owner_id && wasLate && inRange(r.done_day)) person(r.owner_id).assignedLate++
   }
 
   for (const kind of TASK_KINDS) byKind[kind].median = median(durations[kind])
