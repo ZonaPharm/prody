@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { meetingsConfig, meetingsEnabled, signJitsiToken } from './jitsi'
+import { meetingsConfig, meetingsEnabled, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from './jitsi'
 import {
   canJoin,
   meetingInvitedText,
@@ -52,7 +52,7 @@ describe('meetingsConfig', () => {
 })
 
 describe('signJitsiToken', () => {
-  const cfg = { domain: 'meet.zonapharm.com', appId: 'prody', secret: SECRET }
+  const cfg = { domain: 'meet.blv.bg', appId: 'prody', secret: SECRET }
   const token = signJitsiToken(cfg, 'prody-room', { id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true }, 1_000_000, 3600)
   const [h, p, s] = token.split('.')
 
@@ -62,8 +62,20 @@ describe('signJitsiToken', () => {
   })
   it('opens only its room, for our app, for a limited time', () => {
     const claims = JSON.parse(Buffer.from(p, 'base64url').toString())
-    expect(claims).toMatchObject({ aud: 'jitsi', iss: 'prody', sub: '*', room: 'prody-room', exp: 1_003_600, nbf: 999_940 })
-    expect(claims.context.user).toEqual({ id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true })
+    expect(claims).toEqual({
+      aud: 'jitsi', iss: 'prody', sub: 'meet.blv.bg', room: 'prody-room', iat: 1_000_000, nbf: 999_990, exp: 1_003_600,
+      context: { user: { id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true } },
+    })
+  })
+  it('never lives longer than 2 hours', () => {
+    const long = signJitsiToken(cfg, 'prody-room', { id: 'u1', name: 'Мира', moderator: false }, 1_000_000, 99_999)
+    const claims = JSON.parse(Buffer.from(long.split('.')[1], 'base64url').toString())
+    expect(claims.exp - claims.iat).toBe(TOKEN_TTL_SEC)
+    expect(TOKEN_TTL_SEC).toBe(7200)
+    expect(claims.context.user.moderator).toBe(false)
+  })
+  it('opens in a tab of its own as https://<host>/<room>?jwt=<token>', () => {
+    expect(meetingUrl(cfg, 'prody-room', 'a.b.c')).toBe('https://meet.blv.bg/prody-room?jwt=a.b.c')
   })
   it('a different secret gives a different signature', () => {
     const other = signJitsiToken({ ...cfg, secret: `${SECRET}x` }, 'prody-room', { id: 'u1', name: 'Мира', moderator: true }, 1_000_000, 3600)

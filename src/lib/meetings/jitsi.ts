@@ -6,7 +6,7 @@ import { createHmac } from 'node:crypto'
  * So nobody outside Prody can use the rooms, and the room in the token is the
  * only room it opens.
  *
- *   JITSI_DOMAIN      meet.zonapharm.com (no https://)
+ *   JITSI_DOMAIN      meet.blv.bg (no https://)
  *   JITSI_APP_ID      prody  (= JWT_APP_ID / JWT_ACCEPTED_ISSUERS in Jitsi)
  *   JITSI_APP_SECRET  the same value as JWT_APP_SECRET in Jitsi
  *
@@ -41,6 +41,9 @@ export function meetingsEnabled(env: MeetingsEnv = process.env): boolean {
   return meetingsConfig(env) !== null
 }
 
+/** Longest a token may live (the server allows at most 2 hours). */
+export const TOKEN_TTL_SEC = 2 * 3600
+
 export type TokenUser = { id: string; name: string; email?: string | null; moderator: boolean }
 
 function b64url(input: string | Buffer): string {
@@ -48,25 +51,28 @@ function b64url(input: string | Buffer): string {
 }
 
 /**
- * A token for one person and one room, valid for `ttlSec` (default 4 hours, a
- * long meeting plus some). nbf is a minute back for clocks that are a bit off.
+ * A token for one person and one room (spec of meet.blv.bg, 2026-12-05):
+ * aud 'jitsi', iss = app id, sub = the Jitsi host, room = this room only, valid
+ * at most 2 hours (made again on every „Влез“; Jitsi checks it only when one
+ * enters). nbf is 10 seconds back for clocks that are a bit off. Whether the
+ * person is a moderator is decided on the server, from their role.
  */
 export function signJitsiToken(
   cfg: JitsiConfig,
   room: string,
   user: TokenUser,
   nowSec: number = Math.floor(Date.now() / 1000),
-  ttlSec = 4 * 3600,
+  ttlSec = TOKEN_TTL_SEC,
 ): string {
   const header = { alg: 'HS256', typ: 'JWT' }
   const payload = {
     aud: JITSI_AUDIENCE,
     iss: cfg.appId,
-    sub: '*',
+    sub: cfg.domain.replace(/:\d+$/, ''),
     room,
     iat: nowSec,
-    nbf: nowSec - 60,
-    exp: nowSec + ttlSec,
+    nbf: nowSec - 10,
+    exp: nowSec + Math.min(ttlSec, TOKEN_TTL_SEC),
     context: {
       user: {
         id: user.id,
@@ -75,9 +81,13 @@ export function signJitsiToken(
         moderator: user.moderator,
       },
     },
-    moderator: user.moderator,
   }
   const body = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`
   const sig = createHmac('sha256', cfg.secret).update(body).digest('base64url')
   return `${body}.${sig}`
+}
+
+/** The meeting in a tab of its own: https://<host>/<room>?jwt=<token>. */
+export function meetingUrl(cfg: JitsiConfig, room: string, jwt: string): string {
+  return `https://${cfg.domain}/${encodeURIComponent(room)}?jwt=${encodeURIComponent(jwt)}`
 }

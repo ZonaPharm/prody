@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, X } from 'lucide-react'
+import { ExternalLink, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /**
@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
  * do the rest (camera, microphone, „Сподели екрана“ for presentations, chat).
  */
 
-export type RoomTicket = { domain: string; room: string; subject: string; jwt: string; name: string }
+export type RoomTicket = { domain: string; room: string; subject: string; jwt: string; name: string; url: string }
 
 declare global {
   interface Window {
@@ -93,6 +93,12 @@ export function MeetingRoom({ ticket, onClose }: { ticket: RoomTicket; onClose: 
     <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950" role="dialog" aria-label={`Среща: ${ticket.subject}`}>
       <div className="flex items-center gap-2 px-3 py-2 text-white">
         <p className="min-w-0 flex-1 truncate text-sm font-semibold">{ticket.subject}</p>
+        {/* If the browser will not give camera or screen inside Prody: the same room in a tab of its own. */}
+        <Button size="sm" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" asChild>
+          <a href={ticket.url} target="_blank" rel="noopener noreferrer" onClick={onClose}>
+            <ExternalLink />Нов прозорец
+          </a>
+        </Button>
         <Button size="sm" variant="secondary" onClick={onClose}>
           <X />Излез
         </Button>

@@ -35,7 +35,7 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError({ id: key, text: json.error || 'Не мина. Опитай пак.' })
+        setError({ id: key, text: json.error || (res.status === 401 ? 'Влез отново в Prody и опитай пак.' : res.status === 403 ? 'Нямаш достъп до тази среща.' : 'Не мина. Опитай пак.') })
         return
       }
       setTicket(json as RoomTicket)

@@ -9,7 +9,7 @@ import { meetingsUser } from '@/lib/meetings/api-user'
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!meetingsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const me = await meetingsUser()
-  if (!me) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!me) return NextResponse.json({ error: 'Влез отново в Prody и опитай пак.' }, { status: 401 })
   if (me.role !== 'admin') return NextResponse.json({ error: 'Само администратор отменя срещи.' }, { status: 403 })
 
   const { id } = await params
