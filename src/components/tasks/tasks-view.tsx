@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import {
+  AlarmClock,
   AlertTriangle,
   ArrowRight,
   CalendarClock,
@@ -102,11 +103,20 @@ export function TaskCard({ task, me }: { task: Task; me?: string }) {
         <div className="min-w-0 flex-1 space-y-1">
           <p className={cn('text-xs font-semibold uppercase tracking-wide', tone.label)}>{task.label}</p>
           <p className="text-base font-semibold leading-snug text-slate-900 break-words">{task.title}</p>
-          {task.when && (
-            <p className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium',
-              task.tone === 'late' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800')}>
-              <CalendarClock className="h-4 w-4" />{task.when}
-            </p>
+          {(task.when || task.overdue) && (
+            <div className="flex flex-wrap gap-1.5">
+              {task.when && (
+                <p className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium',
+                  task.tone === 'late' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800')}>
+                  <CalendarClock className="h-4 w-4" />{task.when}
+                </p>
+              )}
+              {task.overdue && (
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-2.5 py-1 text-sm font-semibold text-red-800">
+                  <AlarmClock className="h-4 w-4" />{task.overdue}
+                </p>
+              )}
+            </div>
           )}
           {task.detail && <p className="text-sm text-slate-600">{task.detail}</p>}
           {task.items && task.items.length > 0 && (

@@ -11,7 +11,9 @@ import { PeriodBoard } from '@/components/ceo/period-board'
 import { sofiaToday } from '@/lib/date-utils'
 import { AdminsFiguresSwitch } from '@/components/ceo/admins-figures-switch'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
-import { Note, PageHeader, SectionTitle } from '@/components/ui/text'
+import { Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
+import { MorningBrief } from '@/components/ceo/morning-brief'
+import { loadBrief } from '@/lib/ceo/brief-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,27 +35,54 @@ export default async function CeoPage() {
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
-  const adminsSee = await adminsSeeFigures()
-  const urgent = waiting?.filter(t => t.tone === 'problem' || t.tone === 'late') ?? []
-  const rest = waiting?.filter(t => t.tone === 'do') ?? []
+  const [adminsSee, brief] = await Promise.all([
+    adminsSeeFigures(),
+    loadBrief(createAdminClient()).catch(e => {
+      console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+  ])
+  // „Чака Вас“: what only the CEO decides (leave to approve) and what is wrong.
+  const forYou = waiting?.filter(t => t.key.startsWith('leave-ask-') || t.tone === 'problem') ?? []
+  const rest = waiting?.filter(t => !forYou.includes(t)) ?? []
+  const day = new Date().toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', weekday: 'long', day: 'numeric', month: 'long' })
+
+  const forYouBlock = (
+    <section className="space-y-2" aria-labelledby="ceo-for-you">
+      <SectionTitle count={forYou.length ? `${forYou.length}` : undefined}><span id="ceo-for-you">Чака Вас</span></SectionTitle>
+      {forYou.length === 0 ? (
+        <Note tone="success">Нищо не чака Вашето решение.</Note>
+      ) : (
+        <ul className="grid gap-3 lg:grid-cols-2">{forYou.map(t => <TaskCard key={t.key} task={t} />)}</ul>
+      )}
+    </section>
+  )
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Развитие" intro="С един поглед: какво чака, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
+      <PageHeader title="Развитие" intro="С един поглед: какво чака, какво закъснява и кой какво прави, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
 
-      {waiting && (
-        <section className="space-y-3" aria-labelledby="ceo-waiting">
-          <SectionTitle count={waiting.length ? `${urgent.length} спешни, ${rest.length} за вършене` : undefined}>
-            <span id="ceo-waiting">Какво чака и не е наред</span>
-          </SectionTitle>
-          {waiting.length === 0 ? (
-            <Note tone="success">Нищо не чака: доставките, етикетите и курсовете са в ред.</Note>
-          ) : (
-            <ul className="grid gap-3 lg:grid-cols-2">
-              {[...urgent, ...rest].slice(0, 8).map(t => <TaskCard key={t.key} task={t} />)}
-            </ul>
-          )}
-        </section>
+      <section className="space-y-4 rounded-2xl border bg-slate-50/60 p-3 sm:p-5" aria-labelledby="ceo-brief">
+        <div>
+          <h2 id="ceo-brief" className="text-xl font-semibold text-slate-900">Сутрешен бриф</h2>
+          <Meta className="first-letter:uppercase">{day}</Meta>
+        </div>
+        {brief ? <MorningBrief data={brief} waiting={forYouBlock} /> : (
+          <>
+            {forYouBlock}
+            <Note tone="warn">Останалата част от брифа не се зареди. Опреснете страницата.</Note>
+          </>
+        )}
+      </section>
+
+      {waiting && rest.length > 0 && (
+        <details className="group rounded-xl border bg-white">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2 font-semibold text-slate-900">
+            <span>Всички задачи в работата сега</span>
+            <span className="text-sm font-normal text-slate-500">{rest.length}</span>
+          </summary>
+          <ul className="grid gap-3 p-3 lg:grid-cols-2">{rest.map(t => <TaskCard key={t.key} task={t} />)}</ul>
+        </details>
       )}
 
       <PeriodBoard today={sofiaToday()} />
