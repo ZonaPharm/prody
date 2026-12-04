@@ -1,0 +1,83 @@
+import { createHmac } from 'node:crypto'
+
+/**
+ * Our own Jitsi (Coolify, server Libra) lets a person into a room only with a
+ * token that this server signs (Jitsi "JWT" auth, HS256 with a shared secret).
+ * So nobody outside Prody can use the rooms, and the room in the token is the
+ * only room it opens.
+ *
+ *   JITSI_DOMAIN      meet.zonapharm.com (no https://)
+ *   JITSI_APP_ID      prody  (= JWT_APP_ID / JWT_ACCEPTED_ISSUERS in Jitsi)
+ *   JITSI_APP_SECRET  the same value as JWT_APP_SECRET in Jitsi
+ *
+ * Without JITSI_DOMAIN and JITSI_APP_SECRET „Срещи“ is hidden everywhere, so
+ * production stays as it is until both are set there.
+ */
+
+export type MeetingsEnv = {
+  JITSI_DOMAIN?: string
+  JITSI_APP_ID?: string
+  JITSI_APP_SECRET?: string
+  [key: string]: string | undefined
+}
+
+export type JitsiConfig = { domain: string; appId: string; secret: string }
+
+/** The audience Jitsi accepts (JWT_ACCEPTED_AUDIENCES=jitsi in Coolify). */
+export const JITSI_AUDIENCE = 'jitsi'
+
+export function meetingsConfig(env: MeetingsEnv = process.env): JitsiConfig | null {
+  const domain = (env.JITSI_DOMAIN ?? '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase()
+  const secret = (env.JITSI_APP_SECRET ?? '').trim()
+  if (!domain || !/^[a-z0-9.-]+(:\d+)?$/.test(domain) || secret.length < 16) return null
+  return { domain, appId: (env.JITSI_APP_ID ?? '').trim() || 'prody', secret }
+}
+
+export function meetingsEnabled(env: MeetingsEnv = process.env): boolean {
+  return meetingsConfig(env) !== null
+}
+
+export type TokenUser = { id: string; name: string; email?: string | null; moderator: boolean }
+
+function b64url(input: string | Buffer): string {
+  return Buffer.from(input).toString('base64url')
+}
+
+/**
+ * A token for one person and one room, valid for `ttlSec` (default 4 hours, a
+ * long meeting plus some). nbf is a minute back for clocks that are a bit off.
+ */
+export function signJitsiToken(
+  cfg: JitsiConfig,
+  room: string,
+  user: TokenUser,
+  nowSec: number = Math.floor(Date.now() / 1000),
+  ttlSec = 4 * 3600,
+): string {
+  const header = { alg: 'HS256', typ: 'JWT' }
+  const payload = {
+    aud: JITSI_AUDIENCE,
+    iss: cfg.appId,
+    sub: '*',
+    room,
+    iat: nowSec,
+    nbf: nowSec - 60,
+    exp: nowSec + ttlSec,
+    context: {
+      user: {
+        id: user.id,
+        name: user.name,
+        ...(user.email ? { email: user.email } : {}),
+        moderator: user.moderator,
+      },
+    },
+    moderator: user.moderator,
+  }
+  const body = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`
+  const sig = createHmac('sha256', cfg.secret).update(body).digest('base64url')
+  return `${body}.${sig}`
+}

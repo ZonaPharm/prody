@@ -1,0 +1,179 @@
+import { createHmac } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { meetingsConfig, meetingsEnabled, signJitsiToken } from './jitsi'
+import {
+  canJoin,
+  meetingInvitedText,
+  meetingsAreaOf,
+  meetingState,
+  meetingTasks,
+  newRoomName,
+  scheduleSchema,
+  sofiaHHMM,
+  sofiaToIso,
+  startsTooEarly,
+  type Meeting,
+} from './meetings'
+
+const SECRET = 'a-long-enough-test-secret-1234567890'
+
+function meeting(p: Partial<Meeting> = {}): Meeting {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    title: 'Нови продукти',
+    notes: null,
+    starts_at: '2026-12-08T08:00:00.000Z', // 10:00 in Sofia (winter, UTC+2)
+    duration_min: 60,
+    room: 'prody-abcdefghijkm',
+    audience: 'some',
+    created_by: 'admin',
+    cancelled_at: null,
+    ...p,
+  }
+}
+
+const at = (iso: string) => new Date(iso).getTime()
+
+describe('meetingsConfig', () => {
+  it('is off until the domain and the secret are set', () => {
+    expect(meetingsConfig({})).toBeNull()
+    expect(meetingsConfig({ JITSI_DOMAIN: 'meet.zonapharm.com' })).toBeNull()
+    expect(meetingsConfig({ JITSI_DOMAIN: 'meet.zonapharm.com', JITSI_APP_SECRET: 'short' })).toBeNull()
+    expect(meetingsEnabled({ JITSI_APP_SECRET: SECRET })).toBe(false)
+  })
+  it('takes the domain with or without https:// and defaults the app id to prody', () => {
+    expect(meetingsConfig({ JITSI_DOMAIN: 'https://Meet.ZonaPharm.com/', JITSI_APP_SECRET: SECRET }))
+      .toEqual({ domain: 'meet.zonapharm.com', appId: 'prody', secret: SECRET })
+  })
+  it('refuses a domain with a path or spaces', () => {
+    expect(meetingsConfig({ JITSI_DOMAIN: 'meet.x.com/room', JITSI_APP_SECRET: SECRET })).toBeNull()
+    expect(meetingsConfig({ JITSI_DOMAIN: 'meet x.com', JITSI_APP_SECRET: SECRET })).toBeNull()
+  })
+})
+
+describe('signJitsiToken', () => {
+  const cfg = { domain: 'meet.zonapharm.com', appId: 'prody', secret: SECRET }
+  const token = signJitsiToken(cfg, 'prody-room', { id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true }, 1_000_000, 3600)
+  const [h, p, s] = token.split('.')
+
+  it('is an HS256 token signed with the shared secret', () => {
+    expect(JSON.parse(Buffer.from(h, 'base64url').toString())).toEqual({ alg: 'HS256', typ: 'JWT' })
+    expect(s).toBe(createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url'))
+  })
+  it('opens only its room, for our app, for a limited time', () => {
+    const claims = JSON.parse(Buffer.from(p, 'base64url').toString())
+    expect(claims).toMatchObject({ aud: 'jitsi', iss: 'prody', sub: '*', room: 'prody-room', exp: 1_003_600, nbf: 999_940 })
+    expect(claims.context.user).toEqual({ id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true })
+  })
+  it('a different secret gives a different signature', () => {
+    const other = signJitsiToken({ ...cfg, secret: `${SECRET}x` }, 'prody-room', { id: 'u1', name: 'Мира', moderator: true }, 1_000_000, 3600)
+    expect(other.split('.')[2]).not.toBe(s)
+  })
+})
+
+describe('sofiaToIso', () => {
+  it('reads the day and hour as Sofia time, in winter and in summer', () => {
+    expect(sofiaToIso('2026-12-08', '10:00')).toBe('2026-12-08T08:00:00.000Z')
+    expect(sofiaToIso('2026-07-01', '10:00')).toBe('2026-07-01T07:00:00.000Z')
+  })
+  it('handles the days the clocks change', () => {
+    expect(sofiaToIso('2026-03-29', '12:00')).toBe('2026-03-29T09:00:00.000Z')
+    expect(sofiaToIso('2026-10-25', '12:00')).toBe('2026-10-25T10:00:00.000Z')
+  })
+  it('round trips with sofiaHHMM', () => {
+    expect(sofiaHHMM(sofiaToIso('2026-12-08', '09:30'))).toBe('09:30')
+  })
+})
+
+describe('meetingState and canJoin', () => {
+  const m = meeting()
+  const today = '2026-12-08'
+
+  it('opens 15 minutes before the start and closes 30 minutes after the end', () => {
+    expect(meetingState(m, at('2026-12-08T07:44:00Z'), today)).toBe('today')
+    expect(meetingState(m, at('2026-12-08T07:45:00Z'), today)).toBe('open')
+    expect(meetingState(m, at('2026-12-08T09:30:00Z'), today)).toBe('open')
+    expect(meetingState(m, at('2026-12-08T09:31:00Z'), today)).toBe('over')
+    expect(meetingState(m, at('2026-12-07T08:00:00Z'), '2026-12-07')).toBe('later')
+  })
+  it('a cancelled meeting is cancelled whatever the time', () => {
+    expect(meetingState(meeting({ cancelled_at: '2026-12-07T10:00:00Z' }), at('2026-12-08T08:00:00Z'), today)).toBe('cancelled')
+  })
+  it('the invited enter only while it is open', () => {
+    expect(canJoin(m, { invited: true, admin: false }, at('2026-12-08T08:10:00Z'), today)).toEqual({ ok: true })
+    const early = canJoin(m, { invited: true, admin: false }, at('2026-12-08T06:00:00Z'), today)
+    expect(early.ok).toBe(false)
+    expect(!early.ok && early.error).toContain('днес, 10:00')
+  })
+  it('someone not invited cannot enter, an admin can, even early', () => {
+    expect(canJoin(m, { invited: false, admin: false }, at('2026-12-08T08:10:00Z'), today)).toMatchObject({ ok: false, status: 403 })
+    expect(canJoin(m, { invited: false, admin: true }, at('2026-12-08T06:00:00Z'), today)).toEqual({ ok: true })
+  })
+  it('nobody enters a cancelled or finished meeting, not even an admin', () => {
+    expect(canJoin(meeting({ cancelled_at: 'x' }), { invited: true, admin: true }, at('2026-12-08T08:10:00Z'), today))
+      .toMatchObject({ ok: false, status: 409 })
+    expect(canJoin(m, { invited: true, admin: true }, at('2026-12-08T12:00:00Z'), today)).toMatchObject({ ok: false, status: 409 })
+  })
+})
+
+describe('meetingTasks', () => {
+  const today = '2026-12-08'
+  const now = at('2026-12-08T06:00:00Z') // 8:00 in Sofia
+
+  it('today is to do with a link that opens it, later days are coming, the rest is not shown', () => {
+    const tasks = meetingTasks([
+      meeting({ id: 'later', starts_at: '2026-12-10T08:00:00Z' }),
+      meeting({ id: 'today' }),
+      meeting({ id: 'far', starts_at: '2026-12-30T08:00:00Z' }),
+      meeting({ id: 'gone', cancelled_at: 'x' }),
+      meeting({ id: 'past', starts_at: '2026-12-07T08:00:00Z' }),
+    ], now, today, 'seller')
+    expect(tasks.map(t => [t.key, t.tone])).toEqual([['meeting:today', 'do'], ['meeting:later', 'coming']])
+    expect(tasks[0]).toMatchObject({ when: 'днес, 10:00', href: '/my-meetings?join=today', icon: 'video', cta: 'Виж срещата' })
+  })
+  it('a meeting that can be entered now says so, admins open it in their area', () => {
+    const [t] = meetingTasks([meeting()], at('2026-12-08T07:55:00Z'), today, 'admin')
+    expect(t).toMatchObject({ label: 'Среща сега', cta: 'Влез в срещата', href: '/meetings?join=11111111-1111-4111-8111-111111111111' })
+  })
+})
+
+describe('scheduleSchema', () => {
+  const ok = { title: ' Среща ', date: '2026-12-08', time: '10:30', duration_min: 60, audience: 'all' }
+  it('accepts a meeting for everyone without a list', () => {
+    const r = scheduleSchema.safeParse(ok)
+    expect(r.success && r.data.title).toBe('Среща')
+  })
+  it('needs people when only some are invited', () => {
+    expect(scheduleSchema.safeParse({ ...ok, audience: 'some' }).success).toBe(false)
+    expect(scheduleSchema.safeParse({ ...ok, audience: 'some', invitees: ['11111111-1111-4111-8111-111111111111'] }).success).toBe(true)
+  })
+  it('refuses a bad hour, no title or a meeting over 8 hours', () => {
+    expect(scheduleSchema.safeParse({ ...ok, time: '25:00' }).success).toBe(false)
+    expect(scheduleSchema.safeParse({ ...ok, title: '  ' }).success).toBe(false)
+    expect(scheduleSchema.safeParse({ ...ok, duration_min: 600 }).success).toBe(false)
+  })
+  it('a meeting cannot start in the past', () => {
+    expect(startsTooEarly('2026-12-08T08:00:00Z', at('2026-12-08T08:04:00Z'))).toBe(false)
+    expect(startsTooEarly('2026-12-08T08:00:00Z', at('2026-12-08T08:06:00Z'))).toBe(true)
+  })
+})
+
+describe('the rest', () => {
+  it('room names are long, lowercase and fit the database check', () => {
+    const name = newRoomName()
+    expect(name).toMatch(/^prody-[a-z0-9]{12}$/)
+    expect(name).toMatch(/^[a-z0-9-]{6,64}$/)
+  })
+  it('the invitation says when, who invites and how to enter', () => {
+    const t = meetingInvitedText(meeting({ notes: 'Донесете списък.' }), 'Мира', '2026-12-08')
+    expect(t.kind).toBe('meeting_invited')
+    expect(t.title).toBe('Среща днес, 10:00: Нови продукти')
+    expect(t.body).toContain('Кани те Мира.')
+    expect(t.body).toContain('Донесете списък.')
+  })
+  it('admins and Офис open „Срещи“ in the admin area, sellers in theirs', () => {
+    expect(meetingsAreaOf({ role: 'admin' })).toBe('admin')
+    expect(meetingsAreaOf({ role: 'seller', roles: ['office', 'driver'] })).toBe('admin')
+    expect(meetingsAreaOf({ role: 'seller', roles: ['seller'] })).toBe('seller')
+  })
+})

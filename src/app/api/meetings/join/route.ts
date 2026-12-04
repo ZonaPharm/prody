@@ -1,0 +1,52 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { parseBody } from '@/lib/deliveries/api'
+import { sofiaToday } from '@/lib/date-utils'
+import { meetingsConfig, signJitsiToken } from '@/lib/meetings/jitsi'
+import { canJoin, COMMON_ROOM, COMMON_ROOM_NAME } from '@/lib/meetings/meetings'
+import { getMeeting, isInvited, recordJoin } from '@/lib/meetings/data'
+import { meetingsUser } from '@/lib/meetings/api-user'
+
+/**
+ * „Влез“: checks that this person may enter now and gives a token for that one
+ * room on our Jitsi. No meeting id = the room that is always open (everyone).
+ * Admins enter as moderators (can mute, remove, end the meeting for all).
+ */
+const schema = z.object({ meetingId: z.string().uuid().nullable().optional() })
+
+export async function POST(request: Request) {
+  const cfg = meetingsConfig()
+  if (!cfg) return NextResponse.json({ error: 'Срещите още не са настроени.' }, { status: 404 })
+  const me = await meetingsUser()
+  if (!me) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const body = await parseBody(request, schema)
+  if (!body.ok) return body.response
+  const isAdmin = me.role === 'admin'
+  const admin = createAdminClient()
+
+  let room = COMMON_ROOM
+  let subject = COMMON_ROOM_NAME
+  let meetingId: string | null = null
+  if (body.data.meetingId) {
+    try {
+      const meeting = await getMeeting(admin, body.data.meetingId)
+      if (!meeting) return NextResponse.json({ error: 'Няма такава среща' }, { status: 404 })
+      const invited = isAdmin ? true : await isInvited(admin, meeting.id, me.id)
+      const check = canJoin(meeting, { invited, admin: isAdmin }, Date.now(), sofiaToday())
+      if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status })
+      room = meeting.room
+      subject = meeting.title
+      meetingId = meeting.id
+    } catch (e) {
+      console.error('meetings: join check failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return NextResponse.json({ error: 'Не успях да проверя срещата' }, { status: 500 })
+    }
+  }
+
+  await recordJoin(admin, meetingId, room, me.id)
+  const name = me.display_name || me.email || 'Prody'
+  const jwt = signJitsiToken(cfg, room, { id: me.id, name, email: me.email, moderator: isAdmin })
+  return NextResponse.json({ domain: cfg.domain, room, subject, jwt, name })
+}

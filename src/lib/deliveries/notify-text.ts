@@ -73,6 +73,9 @@ export type NotificationKind =
   | 'shipment_removed'
   | 'shipment_issue'
   | 'label_waiting'
+  | 'meeting_invited'
+  | 'meeting_changed'
+  | 'meeting_cancelled'
 
 export type NotificationText = { kind: NotificationKind; title: string; body: string | null }
 

@@ -1,6 +1,9 @@
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-orders/tasks'
+import { meetingsEnabled } from '@/lib/meetings/jitsi'
+import { meetingTasks, type Meeting } from '@/lib/meetings/meetings'
+import { invitedMeetings } from '@/lib/meetings/page-data'
 
 /** YYYY-MM-DD of a moment in Europe/Sofia. */
 const sofiaDayOf = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
@@ -371,7 +374,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, meetings] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -386,6 +389,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
       const storeId = who.role === 'seller' ? who.storeId : await warehouseId(admin)
       return { storeId, rows: await getCollectRows(admin, storeId) }
     })().catch(logEmpty('courier collect', { storeId: null as string | null, rows: [] as CollectRow[] })),
+    myMeetings(admin, who.userId),
   ])
   const all = sortTasks([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
@@ -395,6 +399,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...orderTasks(orders, today, sofiaDayOf),
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
     ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
+    ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
   ])
   const claims = await getClaims(admin, claimRefs(all)).catch(logEmpty<ClaimRow[]>('task claims', []))
   return { tasks: withClaims(all, claims), notifications }
@@ -406,15 +411,23 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
  */
 export async function taskBadge(supabase: Db, admin: Db, who: TasksFor): Promise<number> {
   const today = sofiaToday()
-  const [unread, driving, handover] = await Promise.all([
+  const [unread, driving, handover, meetings] = await Promise.all([
     countUnread(supabase, who.userId).catch(() => 0),
     getDriverTrips(admin, who.userId).catch(() => [] as DriverTrip[]),
     getHandoverTrips(admin, who.userId).catch(() => [] as HandoverTrip[]),
+    myMeetings(admin, who.userId),
   ])
   return unread + actionCount([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
+    ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
   ])
+}
+
+/** „Срещи“ this person is invited to; none while meetings are not set up or the tables are missing. */
+function myMeetings(admin: Db, userId: string): Promise<Meeting[]> {
+  if (!meetingsEnabled()) return Promise.resolve([])
+  return invitedMeetings(admin, userId).catch(logEmpty<Meeting[]>('meetings', []))
 }
 
 function logEmpty<T>(what: string, empty: T) {
