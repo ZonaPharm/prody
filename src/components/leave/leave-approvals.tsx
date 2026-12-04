@@ -6,9 +6,10 @@ import { Check, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Note, SectionTitle } from '@/components/ui/text'
+import { BalanceLine } from './leave-balance'
 import {
-  KIND_LABEL, busyText, dayCount, daysWord, rangeText, substituteOptions,
-  type LeaveRow, type Person, type SubstituteLink,
+  KIND_LABEL, busyText, dayCount, daysWord, leaveBalance, rangeText, substituteOptions, workDays,
+  type Allowance, type LeaveRow, type Person, type SubstituteLink,
 } from '@/lib/leave/leave'
 
 /**
@@ -16,9 +17,12 @@ import {
  * one from the person's list) — one tap on „Одобри“. The choice can be changed
  * to anyone free; who is busy is listed with the reason and cannot be chosen.
  */
-export function LeaveApprovals({ today, waiting, busy, links, people }: {
+export function LeaveApprovals({ today, waiting, busy, links, people, leaves, allowances }: {
   today: string
   waiting: LeaveRow[]
+  /** Everyone's leave with the kind, and the agreed days: the person's days left. */
+  leaves: LeaveRow[]
+  allowances: Allowance[]
   busy: LeaveRow[]
   links: SubstituteLink[]
   people: Person[]
@@ -27,14 +31,16 @@ export function LeaveApprovals({ today, waiting, busy, links, people }: {
     <section className="space-y-3" aria-labelledby="leave-waiting">
       <SectionTitle count={`${waiting.length}`}><span id="leave-waiting">Чакат одобрение</span></SectionTitle>
       <ul className="grid gap-3 lg:grid-cols-2">
-        {waiting.map(l => <ApprovalCard key={l.id} leave={l} today={today} busy={busy} links={links} people={people} />)}
+        {waiting.map(l => <ApprovalCard key={l.id} leave={l} today={today} busy={busy} links={links} people={people} leaves={leaves} allowances={allowances} />)}
       </ul>
     </section>
   )
 }
 
-function ApprovalCard({ leave: l, today, busy, links, people }: {
+function ApprovalCard({ leave: l, today, busy, links, people, leaves, allowances }: {
   leave: LeaveRow
+  leaves: LeaveRow[]
+  allowances: Allowance[]
   today: string
   busy: LeaveRow[]
   links: SubstituteLink[]
@@ -81,7 +87,9 @@ function ApprovalCard({ leave: l, today, busy, links, people }: {
           {rangeText(l.start_date, l.end_date, today)} · {daysWord(dayCount(l.start_date, l.end_date))}
           {l.kind && <span className="font-normal text-slate-500"> · {KIND_LABEL[l.kind]}</span>}
         </p>
+        {l.kind === 'paid' && <p className="text-xs text-slate-500">{workDays(l.start_date, l.end_date)} работни дни</p>}
         {l.note && <p className="mt-1 text-sm text-slate-600">„{l.note}“</p>}
+        {l.kind === 'paid' && <BalanceLine balance={leaveBalance(l.user_id, Number(l.start_date.slice(0, 4)), leaves, allowances)} className="mt-1" />}
       </div>
 
       <label className="block space-y-1">

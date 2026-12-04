@@ -316,3 +316,51 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.set_leave_substitutes(uuid, uuid[], uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.set_leave_substitutes(uuid, uuid[], uuid) TO service_role;
+
+-- Agreed paid leave days per person and year („колко е заложено при уговорката“).
+-- The CEO enters it; the app counts taken / waiting / left (working days of
+-- approved / pending „Платен отпуск“).
+CREATE TABLE IF NOT EXISTS public.leave_allowances (
+  user_id    uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  year       integer NOT NULL CONSTRAINT leave_allowances_year_check CHECK (year BETWEEN 2020 AND 2100),
+  days       integer NOT NULL CONSTRAINT leave_allowances_days_check CHECK (days BETWEEN 0 AND 366),
+  updated_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, year)
+);
+
+ALTER TABLE public.leave_allowances ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.leave_allowances FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.leave_allowances TO service_role;
+
+COMMENT ON TABLE public.leave_allowances IS
+  'Отпуски: agreed paid leave days per person and year, set by the CEO. Server only.';
+
+-- The CEO sets (p_days) or clears (NULL) one person's days for one year.
+CREATE OR REPLACE FUNCTION public.set_leave_allowance(p_user uuid, p_year integer, p_days integer, p_ceo uuid)
+RETURNS text
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF NOT public.leave_is_ceo(p_ceo) THEN
+    RAISE EXCEPTION 'Само CEO въвежда полагаемите дни' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = p_user) THEN
+    RAISE EXCEPTION 'Непознат служител' USING ERRCODE = '22023';
+  END IF;
+  IF p_days IS NULL THEN
+    DELETE FROM public.leave_allowances WHERE user_id = p_user AND year = p_year;
+    RETURN 'ok';
+  END IF;
+  IF p_days < 0 OR p_days > 366 THEN
+    RAISE EXCEPTION 'Дните трябва да са между 0 и 366' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.leave_allowances (user_id, year, days, updated_by)
+  VALUES (p_user, p_year, p_days, p_ceo)
+  ON CONFLICT (user_id, year) DO UPDATE SET days = EXCLUDED.days, updated_by = EXCLUDED.updated_by, updated_at = now();
+  RETURN 'ok';
+END $$;
+
+REVOKE ALL ON FUNCTION public.set_leave_allowance(uuid, integer, integer, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_leave_allowance(uuid, integer, integer, uuid) TO service_role;

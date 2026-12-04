@@ -11,6 +11,6 @@ export async function leavePageData(userId: string, ceo: boolean): Promise<{ dat
   } catch (e) {
     if (!isMissingDbObject(e)) throw e
     const people = await getLeavePeople(admin).catch(() => [])
-    return { data: { today: sofiaToday(), people, leaves: [], links: [], busy: [] }, missing: true }
+    return { data: { today: sofiaToday(), people, leaves: [], links: [], busy: [], allowances: [] }, missing: true }
   }
 }

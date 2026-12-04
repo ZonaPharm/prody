@@ -2,7 +2,7 @@
 -- after the migration, in the SQL Editor. Every made-up row is created inside a
 -- sub-transaction that is rolled back, so nothing stays; the dates are in 2099,
 -- far from any real leave.
--- Every row should read passed = true (22 rows).
+-- Every row should read passed = true (25 rows).
 
 -- Runs p_setup, then p_probe (one value), and rolls both back.
 create or replace function pg_temp.lv_probe(p_setup text, p_probe text)
@@ -173,4 +173,21 @@ select test, got, expected, got = expected as passed from (
     pg_temp.lv_probe(pg_temp.lv_setup() || ';' || pg_temp.lv_req((select b from a), 'paid', '2099-03-01', '2099-03-02'),
       format($p$select status || ':' || coalesce(substitute_id::text, 'none') from public.leave_requests where user_id = %L and start_date = '2099-03-01'$p$, (select b from a))),
     'pending:none'
+  union all
+  select 'L23 only the CEO sets the agreed days',
+    left(pg_temp.lv_probe(pg_temp.lv_setup(),
+      format($p$select public.set_leave_allowance(%L, 2099, 20, %L)$p$, (select a from a), (select b from a))), 9),
+    'ERR 42501'
+  union all
+  select 'L24 the CEO sets, changes and clears the agreed days',
+    pg_temp.lv_probe(pg_temp.lv_setup() || ';' ||
+      format($s$select public.set_leave_allowance(%1$L, 2099, 20, %2$L); select public.set_leave_allowance(%1$L, 2099, 22, %2$L);
+                select public.set_leave_allowance(%1$L, 2098, 20, %2$L); select public.set_leave_allowance(%1$L, 2098, null, %2$L)$s$,
+        (select a from a), (select ceo from a)),
+      format($p$select string_agg(year || ':' || days, ',') from public.leave_allowances where user_id = %L and year >= 2098$p$, (select a from a))),
+    '2099:22'
+  union all
+  select 'L25 signed-in users cannot read the agreed days',
+    (has_table_privilege('authenticated', 'public.leave_allowances', 'select')
+     or has_function_privilege('authenticated', 'public.set_leave_allowance(uuid, integer, integer, uuid)', 'execute'))::text, 'false'
 ) t;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  bgHolidays, isWorkDay, leaveBalance, orthodoxEaster, pickState, pickable, workDays,
   addDays, busyReason, busyText, dayCount, leaveCheck, monthDays, rangeText, shiftMonth, substituteOptions,
   visibleLeaves, weekday, type LeaveRow, type Person, type SubstituteLink,
 } from './leave'
@@ -116,5 +117,79 @@ describe('what colleagues see', () => {
     expect(seen[0]).toMatchObject({ user_id: 'maria', kind: null, note: null })
     expect(seen[1]).toMatchObject({ user_id: 'ivan', kind: 'unpaid', note: 'сватба' })
     expect(visibleLeaves(leaves, 'ivan', true)).toEqual(leaves)
+  })
+})
+
+
+describe('working days in Bulgaria', () => {
+  it('Orthodox Easter', () => {
+    expect(orthodoxEaster(2026)).toBe('2026-04-12')
+    expect(orthodoxEaster(2027)).toBe('2027-05-02')
+    expect(orthodoxEaster(2024)).toBe('2024-05-05')
+  })
+
+  it('holidays, Easter days and the moved days off', () => {
+    const h2026 = bgHolidays(2026)
+    for (const d of ['2026-01-01', '2026-03-03', '2026-04-10', '2026-04-13', '2026-12-24', '2026-12-25']) expect(h2026.has(d)).toBe(true)
+    // 2026: 24 May and 6 September are Sundays → Monday off.
+    expect(h2026.has('2026-05-25')).toBe(true)
+    expect(h2026.has('2026-09-07')).toBe(true)
+    // 2022: 24 Sat, 25 Sun, 26 Mon → 27 and 28 off too.
+    const h2022 = bgHolidays(2022)
+    expect(h2022.has('2022-12-27')).toBe(true)
+    expect(h2022.has('2022-12-28')).toBe(true)
+    expect(isWorkDay('2026-12-23')).toBe(true)
+    expect(isWorkDay('2026-12-26')).toBe(false)
+  })
+
+  it('counts working days, per year when asked', () => {
+    expect(workDays('2026-12-14', '2026-12-18')).toBe(5)
+    // 21–23.12 (3) + 29–31.12 (3; 28.12 is off for 26.12 on a Saturday) + 4–8.01 (5).
+    expect(workDays('2026-12-21', '2027-01-08')).toBe(11)
+    expect(workDays('2026-12-21', '2027-01-08', 2026)).toBe(6)
+    expect(workDays('2026-12-21', '2027-01-08', 2027)).toBe(5)
+    expect(isWorkDay('2026-12-28')).toBe(false)
+  })
+})
+
+describe('leave balance', () => {
+  it('only paid leave, approved and waiting apart, the rest from the agreed days', () => {
+    const leaves = [
+      leave({ user_id: 'ivan', start_date: '2026-12-14', end_date: '2026-12-18' }),
+      leave({ user_id: 'ivan', start_date: '2026-12-21', end_date: '2026-12-23', status: 'pending' }),
+      leave({ user_id: 'ivan', kind: 'sick', start_date: '2026-11-02', end_date: '2026-11-06' }),
+      leave({ user_id: 'ivan', start_date: '2026-10-05', end_date: '2026-10-06', status: 'refused' }),
+      leave({ user_id: 'maria', start_date: '2026-12-14', end_date: '2026-12-18' }),
+    ]
+    expect(leaveBalance('ivan', 2026, leaves, [{ user_id: 'ivan', year: 2026, days: 20 }]))
+      .toEqual({ year: 2026, allowance: 20, taken: 5, pending: 3, left: 12 })
+    expect(leaveBalance('ivan', 2026, leaves, []).left).toBeNull()
+  })
+})
+
+describe('date picker', () => {
+  const base = { today: '2026-12-04', userId: 'ivan', kind: 'paid' as const, ceo: false, links, people }
+  const leaves = [
+    leave({ user_id: 'maria', start_date: '2026-12-14', end_date: '2026-12-18' }),
+    leave({ user_id: 'nasi', start_date: '2026-12-16', end_date: '2026-12-16', substitute_id: 'petar', status: 'pending' }),
+    leave({ user_id: 'ivan', start_date: '2026-12-28', end_date: '2026-12-30', status: 'pending' }),
+  ]
+  it('past, own, nobody free, free', () => {
+    expect(pickState({ ...base, day: '2026-12-03', leaves })).toBe('past')
+    expect(pickState({ ...base, day: '2026-12-29', leaves })).toBe('own')
+    expect(pickState({ ...base, day: '2026-12-16', leaves })).toBe('nobody')
+    expect(pickState({ ...base, day: '2026-12-15', leaves })).toBe('ok') // petar free that day
+  })
+  it('as an end: one substitute must be free for the whole stretch', () => {
+    expect(pickState({ ...base, start: '2026-12-10', day: '2026-12-13', leaves })).toBe('ok') // maria
+    expect(pickState({ ...base, start: '2026-12-10', day: '2026-12-15', leaves })).toBe('ok') // petar
+    expect(pickState({ ...base, start: '2026-12-10', day: '2026-12-17', leaves })).toBe('nobody')
+    expect(pickState({ ...base, start: '2026-12-10', day: '2026-12-29', leaves })).toBe('own')
+  })
+  it('sick leave and the CEO are not stopped by „nobody“', () => {
+    expect(pickable('nobody', 'paid', false)).toBe(false)
+    expect(pickable('nobody', 'sick', false)).toBe(true)
+    expect(pickable('nobody', 'unpaid', true)).toBe(true)
+    expect(pickable('own', 'sick', true)).toBe(false)
   })
 })

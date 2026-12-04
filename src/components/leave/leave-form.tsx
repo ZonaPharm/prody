@@ -4,13 +4,13 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Send, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { DateField } from '@/components/ui/date-field'
+import { LeaveDatePicker } from './leave-date-picker'
 import { Textarea } from '@/components/ui/textarea'
 import { Hint, Note } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import {
-  KIND_HINT, KIND_LABEL, LEAVE_KINDS, busyText, dayCount, daysWord, isLive, leaveCheck, overlaps, rangeText,
-  type LeaveKind, type LeaveRow, type Person, type SubstituteLink,
+  KIND_HINT, KIND_LABEL, LEAVE_KINDS, busyText, dayCount, daysWord, isLive, leaveBalance, leaveCheck, overlaps, rangeText, workDays,
+  type Allowance, type LeaveKind, type LeaveRow, type Person, type SubstituteLink,
 } from '@/lib/leave/leave'
 
 /**
@@ -20,13 +20,16 @@ import {
  *  3. a note and „Поискай“.
  * The CEO may choose the person (enters it for them; approved at once).
  */
-export function LeaveForm({ me, ceo, today, people, busy, links, onClose }: {
+export function LeaveForm({ me, ceo, today, people, busy, links, mine, allowances, onClose }: {
   me: string
   ceo: boolean
   today: string
   people: Person[]
   busy: LeaveRow[]
   links: SubstituteLink[]
+  /** Leave with its kind (own; everyone's for the CEO), for the days left. */
+  mine: LeaveRow[]
+  allowances: Allowance[]
   onClose: () => void
 }) {
   const router = useRouter()
@@ -111,18 +114,14 @@ export function LeaveForm({ me, ceo, today, people, busy, links, onClose }: {
           ))}
         </div>
         <p className="text-sm text-slate-600">{KIND_HINT[kind]}</p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-md">
-          <label className="space-y-1">
-            <span className="text-sm font-medium text-slate-700">От</span>
-            <DateField value={start} min={kind === 'sick' || ceo ? undefined : today} aria-label="От"
-              onChange={v => { setStart(v); if (v && (!end || end < v)) setEnd(v) }} />
-          </label>
-          <label className="space-y-1">
-            <span className="text-sm font-medium text-slate-700">До (включително)</span>
-            <DateField value={end} min={start || undefined} aria-label="До" onChange={setEnd} />
-          </label>
-        </div>
-        {datesOk && <p className="text-sm font-medium text-slate-800">{rangeText(start, end, today)} · {daysWord(dayCount(start, end))}</p>}
+        <LeaveDatePicker key={`${who}-${kind}`} today={today} userId={who} kind={kind} ceo={ceo} leaves={busy} links={links} people={people}
+          start={start} end={end} onChange={(a, b) => { setStart(a); setEnd(b) }} />
+        {datesOk && (
+          <p className="text-sm font-medium text-slate-800" data-testid="leave-range">
+            {rangeText(start, end, today)} · {daysWord(dayCount(start, end))}, от тях {workWord(workDays(start, end))}
+          </p>
+        )}
+        {datesOk && kind === 'paid' && <BalanceAfter who={who} start={start} end={end} mine={mine} allowances={allowances} forOther={forOther} />}
         {pastStart && <Note tone="warn">Платен и неплатен отпуск не може да започва в миналото. За минали дни изберете „Болничен“.</Note>}
       </Step>
 
@@ -180,6 +179,35 @@ export function LeaveForm({ me, ceo, today, people, busy, links, onClose }: {
         {!blocked && (iAmCeoAndMine || forOther) && <p className="text-sm text-slate-600">Записва се одобрена веднага.</p>}
       </Step>
     </section>
+  )
+}
+
+function workWord(n: number): string {
+  return n === 1 ? '1 работен ден' : `${n} работни дни`
+}
+
+/** „Ще ви останат 8 от 20 дни за 2026“ — only for „Платен отпуск“. */
+function BalanceAfter({ who, start, end, mine, allowances, forOther }: {
+  who: string; start: string; end: string; mine: LeaveRow[]; allowances: Allowance[]; forOther: boolean
+}) {
+  const years = [...new Set([Number(start.slice(0, 4)), Number(end.slice(0, 4))])]
+  return (
+    <div className="space-y-1">
+      {years.map(y => {
+        const b = leaveBalance(who, y, mine, allowances)
+        const asked = workDays(start, end, y)
+        if (b.left === null) return <p key={y} className="text-sm text-slate-600">Полагаемите дни за {y} не са въведени — CEO ги въвежда.</p>
+        const after = b.left - asked
+        return (
+          <Note key={y} tone={after < 0 ? 'warn' : 'info'} small>
+            {y}: полагаеми {b.allowance}, взети {b.taken}{b.pending ? `, чакат ${b.pending}` : ''}.{' '}
+            {after < 0
+              ? `Тази отпуска е с ${-after} дни повече от оставащите.`
+              : `След тази ще ${forOther ? 'му' : 'ви'} останат ${after}.`}
+          </Note>
+        )
+      })}
+    </div>
   )
 }
 

@@ -32,7 +32,6 @@ export function LeaveCalendar({ today, leaves, people, me }: {
   const rows = [...new Set(live.map(l => l.user_id))]
     .map(id => ({ id, person: byId.get(id), leaves: live.filter(l => l.user_id === id) }))
     .sort((a, b) => (a.person?.store ?? 'яяя').localeCompare(b.person?.store ?? 'яяя', 'bg') || nameOf(a.id).localeCompare(nameOf(b.id), 'bg'))
-  const list = [...live].sort((a, b) => a.start_date.localeCompare(b.start_date) || nameOf(a.user_id).localeCompare(nameOf(b.user_id), 'bg'))
 
   return (
     <section className="space-y-3" aria-labelledby="leave-cal">
@@ -100,13 +99,67 @@ export function LeaveCalendar({ today, leaves, people, me }: {
             </div>
           </div>
 
-          {/* Phone (and the details on a computer): a list */}
-          <ul className="space-y-2 md:hidden">
-            {list.map(l => <LeaveLine key={l.id} leave={l} nameOf={nameOf} today={today} store={byId.get(l.user_id)?.store ?? null} me={me} />)}
-          </ul>
+          {/* Phone: a month calendar; tap a day to see who is off */}
+          <PhoneMonth days={days} today={today} live={live} nameOf={nameOf} byId={byId} me={me} />
         </>
       )}
     </section>
+  )
+}
+
+const WEEK = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд']
+
+function PhoneMonth({ days, today, live, nameOf, byId, me }: {
+  days: string[]
+  today: string
+  live: LeaveRow[]
+  nameOf: (id: string | null) => string
+  byId: Map<string, Person>
+  me: string
+}) {
+  const offOn = (d: string) => live.filter(l => l.start_date <= d && l.end_date >= d)
+  const firstBusy = days.find(d => offOn(d).length > 0) ?? days[0]
+  const [picked, setPicked] = useState<string | null>(null)
+  const day = picked && days.includes(picked) ? picked : days.includes(today) && offOn(today).length ? today : firstBusy
+  const lead = weekday(days[0])
+  const onDay = offOn(day)
+  return (
+    <div className="space-y-3 md:hidden">
+      <div className="grid grid-cols-7 gap-0.5 rounded-lg border bg-white p-2 text-center">
+        {WEEK.map((w, i) => <div key={w} className={cn('py-1 text-xs font-medium', i >= 5 ? 'text-slate-400' : 'text-slate-500')}>{w}</div>)}
+        {Array.from({ length: lead }, (_, i) => <div key={`e${i}`} />)}
+        {days.map(d => {
+          const off = offOn(d)
+          const approved = off.filter(l => l.status === 'approved').length
+          const pending = off.length - approved
+          return (
+            <button key={d} type="button" onClick={() => setPicked(d)} aria-pressed={d === day}
+              aria-label={`${Number(d.slice(8))}: ${off.length ? `в отпуск ${off.length}` : 'никой'}`}
+              className={cn('flex h-12 flex-col items-center justify-start rounded-md pt-1 text-sm',
+                d === day ? 'bg-primary text-primary-foreground' : off.length ? 'bg-amber-50 text-slate-900' : 'text-slate-700',
+                weekday(d) >= 5 && d !== day && 'text-slate-400',
+                d === today && d !== day && 'ring-1 ring-inset ring-primary/50')}>
+              <span className="leading-tight">{Number(d.slice(8))}</span>
+              <span className="mt-0.5 flex gap-0.5">
+                {Array.from({ length: Math.min(approved, 3) }, (_, i) => <span key={`a${i}`} className="h-1.5 w-1.5 rounded-full bg-emerald-500" />)}
+                {Array.from({ length: Math.min(pending, 3 - Math.min(approved, 3)) }, (_, i) => <span key={`p${i}`} className="h-1.5 w-1.5 rounded-full bg-amber-400" />)}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="flex flex-wrap gap-x-4 text-xs text-slate-600">
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />одобрена</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" />чака одобрение</span>
+        <span>Натиснете ден, за да видите кой отсъства.</span>
+      </p>
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-slate-900">{rangeText(day, day, today)} {weekdayShort(day)}: {onDay.length ? `отсъстват ${onDay.length}` : 'никой не отсъства'}</p>
+        <ul className="space-y-2">
+          {onDay.map(l => <LeaveLine key={l.id} leave={l} nameOf={nameOf} today={today} store={byId.get(l.user_id)?.store ?? null} me={me} />)}
+        </ul>
+      </div>
+    </div>
   )
 }
 

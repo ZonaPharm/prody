@@ -6,7 +6,8 @@ import { CalendarPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Empty, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
-import { KIND_LABEL, STATUS_LABEL, dayCount, daysWord, rangeText, type LeaveRow } from '@/lib/leave/leave'
+import { KIND_LABEL, STATUS_LABEL, dayCount, daysWord, leaveBalance, rangeText, workDays, type LeaveRow } from '@/lib/leave/leave'
+import { BalanceBoxes } from './leave-balance'
 import type { LeaveData } from '@/lib/leave/data'
 import { LeaveForm } from './leave-form'
 import { LeaveCalendar } from './leave-calendar'
@@ -23,7 +24,7 @@ import { LeaveSubstitutes } from './leave-substitutes'
  */
 export function LeaveBoard({ data, me, ceo, missing }: { data: LeaveData; me: string; ceo: boolean; missing?: boolean }) {
   const [asking, setAsking] = useState(false)
-  const { today, people, leaves, links, busy } = data
+  const { today, people, leaves, links, busy, allowances } = data
   const byId = new Map(people.map(p => [p.id, p]))
   const nameOf = (id: string | null) => (id && byId.get(id)?.name) || '—'
   const waiting = ceo ? leaves.filter(l => l.status === 'pending' && l.user_id !== me) : []
@@ -45,12 +46,13 @@ export function LeaveBoard({ data, me, ceo, missing }: { data: LeaveData; me: st
 
       {missing && <Note tone="warn">Отпуските още не са включени в базата. Ще се появят след обновяването.</Note>}
 
-      {waiting.length > 0 && <LeaveApprovals today={today} waiting={waiting} busy={busy} links={links} people={people} />}
+      {waiting.length > 0 && <LeaveApprovals today={today} waiting={waiting} busy={busy} links={links} people={people} leaves={leaves} allowances={allowances} />}
 
-      {asking && <LeaveForm me={me} ceo={ceo} today={today} people={people} busy={busy} links={links} onClose={() => setAsking(false)} />}
+      {asking && <LeaveForm me={me} ceo={ceo} today={today} people={people} busy={busy} links={links} mine={leaves} allowances={allowances} onClose={() => setAsking(false)} />}
 
       <section className="space-y-3" aria-labelledby="leave-mine">
         <SectionTitle><span id="leave-mine">Моите отпуски</span></SectionTitle>
+        <BalanceBoxes balance={leaveBalance(me, Number(today.slice(0, 4)), leaves, allowances)} />
         {mine.length === 0 ? (
           <Empty className="rounded-lg border">
             Нямате отпуски напред. {!asking && !missing && <>Натиснете „{ceo ? 'Нова отпуска' : 'Поискай отпуска'}“ горе.</>}
@@ -64,7 +66,7 @@ export function LeaveBoard({ data, me, ceo, missing }: { data: LeaveData; me: st
 
       <LeaveCalendar today={today} leaves={leaves} people={people} me={me} />
 
-      {ceo && <LeaveSubstitutes people={people} links={links} />}
+      {ceo && <LeaveSubstitutes people={people} links={links} leaves={leaves} allowances={allowances} year={Number(today.slice(0, 4))} />}
     </div>
   )
 }
@@ -110,6 +112,7 @@ function MyLeave({ leave: l, today, nameOf, ceo }: { leave: LeaveRow; today: str
             {rangeText(l.start_date, l.end_date, today)} · {daysWord(dayCount(l.start_date, l.end_date))}
             {l.kind && <span className="font-normal text-slate-500"> · {KIND_LABEL[l.kind]}</span>}
           </p>
+          {l.kind === 'paid' && <p className="text-xs text-slate-500">{workDays(l.start_date, l.end_date)} работни дни</p>}
           {l.status === 'approved' && <p className="text-sm text-slate-600">{l.substitute_id ? `Замества ви ${nameOf(l.substitute_id)}` : 'Без заместник'}</p>}
           {l.status === 'pending' && <p className="text-sm text-slate-600">{l.substitute_id ? `Предложен заместник: ${nameOf(l.substitute_id)}` : 'Без заместник'}</p>}
           {l.status === 'refused' && l.refuse_reason && <p className="text-sm text-red-700">Причина: {l.refuse_reason}</p>}

@@ -5,20 +5,30 @@ import { useRouter } from 'next/navigation'
 import { ArrowDown, ArrowUp, Pencil, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Hint, Note, SectionTitle } from '@/components/ui/text'
-import { substitutesOf, type Person, type SubstituteLink } from '@/lib/leave/leave'
+import { leaveBalance, substitutesOf, type Allowance, type LeaveRow, type Person, type SubstituteLink } from '@/lib/leave/leave'
+import { Input } from '@/components/ui/input'
+import { BalanceLine } from './leave-balance'
 
 /**
  * „Кой кого замества“ (CEO): for each person, the colleagues who may stand in,
  * in order — the first free one is chosen. With nobody listed the person needs
  * no substitute and their leave is not checked.
  */
-export function LeaveSubstitutes({ people, links }: { people: Person[]; links: SubstituteLink[] }) {
+export function LeaveSubstitutes({ people, links, leaves, allowances, year }: {
+  people: Person[]
+  links: SubstituteLink[]
+  /** Everyone's leave with the kind (the CEO's view), for the days. */
+  leaves: LeaveRow[]
+  allowances: Allowance[]
+  year: number
+}) {
   const [editing, setEditing] = useState<string | null>(null)
+  const [editingDays, setEditingDays] = useState<string | null>(null)
   const sorted = [...people].sort((a, b) => (a.store ?? 'яяя').localeCompare(b.store ?? 'яяя', 'bg') || a.name.localeCompare(b.name, 'bg'))
   return (
     <section className="space-y-3" aria-labelledby="leave-subs">
-      <SectionTitle><span id="leave-subs">Кой кого замества</span></SectionTitle>
-      <Hint>Отбележете за всеки кой може да го замести, по ред. Отпуска се пуска само ако някой от тях е свободен. Без никого — не се проверява.</Hint>
+      <SectionTitle><span id="leave-subs">Служители: дни отпуск и кой кого замества</span></SectionTitle>
+      <Hint>Въведете полагаемите дни платен отпуск за {year} по уговорката. Отбележете за всеки кой може да го замести, по ред: отпуска се пуска само ако някой от тях е свободен. Без никого — не се проверява.</Hint>
       <ul className="divide-y rounded-lg border bg-white">
         {sorted.map(p => (
           <li key={p.id} className="px-3 py-2.5">
@@ -36,7 +46,17 @@ export function LeaveSubstitutes({ people, links }: { people: Person[]; links: S
                   </p>
                 </div>
                 <Button type="button" variant="outline" className="h-10 gap-1.5" onClick={() => setEditing(p.id)} aria-label={`Промени заместниците на ${p.name}`}>
-                  <Pencil />Промени
+                  <Pencil />Заместници
+                </Button>
+              </div>
+            )}
+            {editingDays === p.id ? (
+              <AllowanceEditor person={p} year={year} initial={leaveBalance(p.id, year, leaves, allowances).allowance} onDone={() => setEditingDays(null)} />
+            ) : (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <BalanceLine balance={leaveBalance(p.id, year, leaves, allowances)} className="min-w-0 flex-1" />
+                <Button type="button" variant="ghost" className="h-10 gap-1.5" onClick={() => setEditingDays(p.id)} aria-label={`Полагаеми дни на ${p.name}`}>
+                  <Pencil />Дни
                 </Button>
               </div>
             )}
@@ -114,6 +134,51 @@ function SubstituteEditor({ person, people, initial, onDone }: { person: Person;
           <Plus />Добави
         </Button>
       </div>
+      {error && <Note tone="danger" small>{error}</Note>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" className="h-11 flex-1 sm:flex-none" disabled={saving} onClick={save}>Запази</Button>
+        <Button type="button" variant="ghost" className="h-11" onClick={onDone}>Отказ</Button>
+      </div>
+    </div>
+  )
+}
+
+function AllowanceEditor({ person, year, initial, onDone }: { person: Person; year: number; initial: number | null; onDone: () => void }) {
+  const router = useRouter()
+  const [text, setText] = useState(initial === null ? '' : String(initial))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function save() {
+    const t = text.trim()
+    const days = t === '' ? null : Number(t)
+    if (days !== null && (!Number.isInteger(days) || days < 0 || days > 366)) { setError('Цяло число от 0 до 366.'); return }
+    setSaving(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/leave/allowance', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: person.id, year, days }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { setError(json.error || 'Не мина. Опитайте пак.'); return }
+      onDone()
+      router.refresh()
+    } catch {
+      setError('Няма връзка. Опитайте пак.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 space-y-2 rounded-md bg-slate-50 p-2">
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-slate-700">Полагаеми дни за {year}:</span>
+        <Input type="number" inputMode="numeric" min={0} max={366} value={text} onChange={e => setText(e.target.value)}
+          className="h-11 w-24" aria-label={`Полагаеми дни на ${person.name} за ${year}`} />
+      </label>
       {error && <Note tone="danger" small>{error}</Note>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" className="h-11 flex-1 sm:flex-none" disabled={saving} onClick={save}>Запази</Button>

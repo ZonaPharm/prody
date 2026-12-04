@@ -1,6 +1,6 @@
 import { fetchAll } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
-import { addDays, visibleLeaves, type LeaveRow, type Person, type SubstituteLink } from './leave'
+import { addDays, visibleLeaves, type Allowance, type LeaveRow, type Person, type SubstituteLink } from './leave'
 
 /**
  * Reads behind „Отпуски“. The tables are server only (migration
@@ -51,6 +51,14 @@ export async function getSubstituteLinks(admin: Db, userId?: string): Promise<Su
   })
 }
 
+export async function getAllowances(admin: Db, userId?: string): Promise<Allowance[]> {
+  return fetchAll<Allowance>(() => {
+    let q = admin.from('leave_allowances').select('user_id, year, days')
+    if (userId) q = q.eq('user_id', userId)
+    return q.order('user_id').order('year')
+  })
+}
+
 export type LeaveData = {
   today: string
   people: Person[]
@@ -60,19 +68,25 @@ export type LeaveData = {
   links: SubstituteLink[]
   /** Every live leave, uncut, only to work out who is free (no kind or note in it). */
   busy: LeaveRow[]
+  /** Agreed paid leave days: all for the CEO, the viewer's own otherwise. */
+  allowances: Allowance[]
 }
 
 export async function loadLeave(admin: Db, viewerId: string, ceo: boolean): Promise<LeaveData> {
   const today = sofiaToday()
-  const [people, all, links] = await Promise.all([
+  // From the start of the year (for the days taken), at least two months back.
+  const yearStart = `${today.slice(0, 4)}-01-01`
+  const back = addDays(today, -LEAVE_PAST_DAYS)
+  const [people, all, links, allowances] = await Promise.all([
     getLeavePeople(admin),
-    getLeaves(admin, addDays(today, -LEAVE_PAST_DAYS)),
+    getLeaves(admin, back < yearStart ? back : yearStart),
     getSubstituteLinks(admin, ceo ? undefined : viewerId),
+    getAllowances(admin, ceo ? undefined : viewerId),
   ])
   const busy = all
     .filter(l => l.status === 'pending' || l.status === 'approved')
     .map(l => ({ ...l, kind: null, note: null, refuse_reason: null }))
-  return { today, people, leaves: visibleLeaves(all, viewerId, ceo), links, busy }
+  return { today, people, leaves: visibleLeaves(all, viewerId, ceo), links, busy, allowances }
 }
 
 /** The store a person stands in at today (approved leave with them as substitute), if any. */

@@ -29,6 +29,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { POST as ask } from './route'
 import { POST as act } from './[id]/route'
 import { PUT as setSubs } from './substitutes/route'
+import { PUT as setDays } from './allowance/route'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const OTHER = '00000000-0000-4000-8000-000000000002'
@@ -113,5 +114,15 @@ describe('Отпуски API', () => {
     mocks.result = { data: 1, error: null }
     expect((await setSubs(req(body, 'PUT'))).status).toBe(200)
     expect(mocks.rpc).toHaveBeenCalledWith('set_leave_substitutes', { p_user: ID, p_subs: [OTHER], p_ceo: 'me' })
+  })
+
+  it('only the CEO enters the agreed days', async () => {
+    const body = { user_id: ID, year: 2027, days: 20 }
+    expect((await setDays(req(body, 'PUT'))).status).toBe(403)
+    asCeo()
+    expect((await setDays(req({ ...body, days: -1 }, 'PUT'))).status).toBe(400)
+    expect((await setDays(req(body, 'PUT'))).status).toBe(200)
+    expect(mocks.rpc).toHaveBeenLastCalledWith('set_leave_allowance', { p_user: ID, p_year: 2027, p_days: 20, p_ceo: 'me' })
+    expect((await setDays(req({ ...body, days: null }, 'PUT'))).status).toBe(200)
   })
 })

@@ -256,3 +256,128 @@ export function visibleLeaves(leaves: LeaveRow[], viewerId: string, ceo: boolean
 export function offOn(day: string, leaves: LeaveRow[]): LeaveRow[] {
   return leaves.filter(l => isLive(l) && l.start_date <= day && l.end_date >= day)
 }
+
+// ---------------------------------------------------------------------------
+// Working days and the leave balance (Владимир, 2026-12-04: „да им брои дни
+// оставащи, взети; CEO да вижда кой колко му остава и колко е заложено“)
+// ---------------------------------------------------------------------------
+
+/** Orthodox Easter Sunday (Gregorian date), valid 1900–2099. */
+export function orthodoxEaster(year: number): string {
+  const a = year % 4
+  const b = year % 7
+  const c = year % 19
+  const d = (19 * c + 15) % 30
+  const e = (2 * a + 4 * b - d + 34) % 7
+  const month = Math.floor((d + e + 114) / 31)
+  const day = ((d + e + 114) % 31) + 1
+  const julian = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return addDays(julian, 13)
+}
+
+const FIXED_HOLIDAYS = ['01-01', '03-03', '05-01', '05-06', '05-24', '09-06', '09-22', '12-24', '12-25', '12-26']
+const holidayCache = new Map<number, Set<string>>()
+
+/**
+ * Official days off in Bulgaria (Кодекс на труда, чл. 154): the fixed holidays,
+ * Good Friday to Easter Monday, and for a fixed holiday on a Saturday or Sunday
+ * the next working day(s) after it.
+ */
+export function bgHolidays(year: number): Set<string> {
+  const hit = holidayCache.get(year)
+  if (hit) return hit
+  const easter = orthodoxEaster(year)
+  const days = new Set<string>([addDays(easter, -2), addDays(easter, -1), easter, addDays(easter, 1)])
+  const fixed = FIXED_HOLIDAYS.map(md => `${year}-${md}`)
+  for (const d of fixed) days.add(d)
+  for (const d of fixed) {
+    if (weekday(d) < 5) continue
+    let next = addDays(d, 1)
+    while (weekday(next) >= 5 || days.has(next)) next = addDays(next, 1)
+    days.add(next)
+  }
+  holidayCache.set(year, days)
+  return days
+}
+
+export function isWorkDay(ymd: string): boolean {
+  return weekday(ymd) < 5 && !bgHolidays(Number(ymd.slice(0, 4))).has(ymd)
+}
+
+/** Working days in [start, end], only those in `year` when given. */
+export function workDays(start: string, end: string, year?: number): number {
+  let n = 0
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    if (year !== undefined && Number(d.slice(0, 4)) !== year) continue
+    if (isWorkDay(d)) n++
+  }
+  return n
+}
+
+export type Allowance = { user_id: string; year: number; days: number }
+
+export type Balance = {
+  year: number
+  /** Agreed paid leave days for the year (the CEO enters it); null = not set. */
+  allowance: number | null
+  /** Approved paid leave, working days, in that year. */
+  taken: number
+  /** Waiting for approval. */
+  pending: number
+  /** allowance − taken − pending; null without an allowance. */
+  left: number | null
+}
+
+/** Only „Платен отпуск“ counts; sick and unpaid leave do not take from the days. */
+export function leaveBalance(userId: string, year: number, leaves: LeaveRow[], allowances: Allowance[]): Balance {
+  let taken = 0
+  let pending = 0
+  for (const l of leaves) {
+    if (l.user_id !== userId || l.kind !== 'paid') continue
+    if (l.start_date.slice(0, 4) > String(year) || l.end_date.slice(0, 4) < String(year)) continue
+    const n = workDays(l.start_date, l.end_date, year)
+    if (l.status === 'approved') taken += n
+    else if (l.status === 'pending') pending += n
+  }
+  const allowance = allowances.find(a => a.user_id === userId && a.year === year)?.days ?? null
+  return { year, allowance, taken, pending, left: allowance === null ? null : allowance - taken - pending }
+}
+
+// ---------------------------------------------------------------------------
+// The date picker: which days can be chosen
+// ---------------------------------------------------------------------------
+
+export type PickState = 'ok' | 'past' | 'own' | 'nobody'
+
+/**
+ * Can this day start a leave (or, with `start`, end one)? 'nobody' = no one from
+ * the list is free for the whole [start, day]; a sick leave and the CEO are
+ * never stopped by it (they see it marked). Past days only for a sick leave or
+ * the CEO; the person's own leave is never free.
+ */
+export function pickState(args: {
+  day: string
+  start?: string | null
+  today: string
+  userId: string
+  kind: LeaveKind
+  ceo: boolean
+  leaves: LeaveRow[]
+  links: SubstituteLink[]
+  people: Person[]
+}): PickState {
+  const { day, start, today, userId, kind, ceo, leaves, links, people } = args
+  const from = start && start <= day ? start : day
+  if (from < today && kind !== 'sick' && !ceo) return 'past'
+  const c = leaveCheck({ userId, start: from, end: day, kind: 'paid', leaves, links, people })
+  if (c.ownOverlap) return 'own'
+  if (c.needed && !c.pick) return 'nobody'
+  return 'ok'
+}
+
+/** May the day be clicked: 'nobody' blocks only a paid/unpaid leave asked by the person. */
+export function pickable(state: PickState, kind: LeaveKind, ceo: boolean): boolean {
+  if (state === 'past' || state === 'own') return false
+  if (state === 'nobody') return kind === 'sick' || ceo
+  return true
+}
