@@ -7,10 +7,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Hint, Meta, Note } from '@/components/ui/text'
 import { LabelPreview, type FaceLabel } from '@/components/labels/label-face'
 import { formatMoney } from '@/lib/deliveries/format'
-import { faceSize, fitProblems, fullLabelFit, priceLabelFit, type TextFit } from '@/lib/labels/fit'
+import { faceSize, fitProblems, fullLabelFit, priceLabelFit, type FitProblem, type TextFit } from '@/lib/labels/fit'
 import {
-  EXTRA_MAX, LABEL_SECTIONS, ROTATIONS, ROTATION_LABEL, TEXT_SIZES, TEXT_SIZE_LABEL,
-  hasSections, presetOf, sheetShortName, type LabelOptions, type LabelSection,
+  ALIGNS, ALIGN_LABEL, DEFAULT_LABEL_OPTIONS, EXTRA_MAX, GAP_RANGE, LABEL_SECTIONS, NAME_SHIFT, PT_SIZES, ROTATIONS,
+  ROTATION_LABEL, SHIFT_STEP, TEXT_SIZES, TEXT_SIZE_LABEL, hasSections, mmText, presetOf, ptText, sheetShortName,
+  type LabelOptions, type LabelSection,
 } from '@/lib/labels/options'
 import { DEFAULT_PRESET, SHEET_PRESETS } from '@/lib/labels/sheet'
 import type { LabelKind } from '@/lib/label-kind'
@@ -30,10 +31,19 @@ export function labelCheck(face: FaceLabel, kind: LabelKind, o: LabelOptions) {
   const priceText = formatMoney(face.price)
   if (priceOnly) {
     const f = priceLabelFit(face.name, priceText, o, w, h)
+    const problems: FitProblem[] = []
+    if (f.showName && !f.name.fits) {
+      problems.push({ field: 'name', text: o.namePt == null
+        ? 'Името не се събира цялото дори с най-малкия шрифт: краят ще се отреже.'
+        : 'Името не се събира цялото с този шрифт: краят ще се отреже. Намали шрифта на името.' })
+    }
+    if (!f.heightFits) problems.push({ field: 'height', text: 'Цената е по-висока от стикера с този шрифт: ще се отреже.' })
+    if (!f.priceFits) problems.push({ field: 'price', text: 'Цената е по-широка от стикера с този шрифт: ще се отреже. Намали шрифта на цената.' })
     return {
       sheet, priceOnly,
       counts: f.showName ? [{ field: 'name' as const, label: 'Име', fit: f.name }] : [],
-      problems: f.showName && !f.name.fits ? [{ field: 'name' as const, text: 'Името не се събира цялото дори с най-малкия шрифт: краят ще се отреже.' }] : [],
+      problems,
+      sizes: { name: f.namePt, desc: null as number | null, price: f.pricePt },
     }
   }
   const f = fullLabelFit({ name: face.name, description: face.description, code: face.code, priceText }, o, w, h)
@@ -41,7 +51,7 @@ export function labelCheck(face: FaceLabel, kind: LabelKind, o: LabelOptions) {
   if (o.name) counts.push({ field: 'name', label: 'Име', fit: f.name })
   if (o.description || hasSections(o)) counts.push({ field: 'description', label: hasSections(o) ? 'Текст (описание и др.)' : 'Описание', fit: f.description })
   if (o.extra) counts.push({ field: 'extra', label: 'Допълнителен ред', fit: f.extra })
-  return { sheet, priceOnly, counts, problems: fitProblems(f, o) }
+  return { sheet, priceOnly, counts, problems: fitProblems(f, o), sizes: { name: f.namePt, desc: f.descPt as number | null, price: f.pricePt } }
 }
 
 function CountLine({ label, fit }: { field?: string; label: string; fit: TextFit }) {
@@ -77,6 +87,125 @@ export function LabelPreviewPanel({ face, kind, options, compact }: { face: Face
       {kind === 'none' && <Hint small>Продуктът е „Готов“ и не минава през Етикетиране. Етикет се печата само ако го пуснеш от каталога.</Hint>}
       {c.counts.length > 0 && <div className="space-y-0.5">{c.counts.map(x => <CountLine key={x.label} {...x} />)}</div>}
       {c.problems.map(p => <Note key={p.field} tone="danger" small>{p.text}</Note>)}
+    </div>
+  )
+}
+
+/** A font size: „Авто“ (with the size it comes to now) or a size in pt. */
+function PtSelect({ id, value, auto, onChange }: { id: string; value: number | null; auto: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <select
+      id={id}
+      className="h-9 w-36 rounded-md border border-input bg-white px-2 text-sm"
+      value={value == null ? '' : String(value)}
+      onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))}
+    >
+      <option value="">Авто{auto != null ? ` (${ptText(auto)})` : ''}</option>
+      {PT_SIZES.map(v => <option key={v} value={String(v)}>{ptText(v)}</option>)}
+    </select>
+  )
+}
+
+/** A move in mm with − / + (or ↑ / ↓) and the value between them. */
+function Stepper({ label, value, range, onChange, less = '−', more = '+' }: {
+  label: string
+  value: number
+  range: { min: number; max: number }
+  onChange: (v: number) => void
+  less?: string
+  more?: string
+}) {
+  const step = (d: number) => onChange(Math.min(range.max, Math.max(range.min, Math.round((value + d) * 10) / 10)))
+  return (
+    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+      <span className="text-sm sm:min-w-[11rem]">{label}</span>
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="outline" className="min-w-10" aria-label={`${label}: ${less}`}
+          disabled={value <= range.min} onClick={() => step(-SHIFT_STEP)}>{less}</Button>
+        <span className="w-16 text-center text-sm tabular-nums">{mmText(value)}</span>
+        <Button type="button" size="sm" variant="outline" className="min-w-10" aria-label={`${label}: ${more}`}
+          disabled={value >= range.max} onClick={() => step(SHIFT_STEP)}>{more}</Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Fonts and placement: a size in pt and bold for the name, the description and the
+ * price, the alignment, and moving the name and the gaps by half millimetres. The
+ * preview and the character counts follow every change.
+ */
+function TextStyle({ face, kind, options, onChange }: { face: FaceLabel; kind: LabelKind; options: LabelOptions; onChange: (o: LabelOptions) => void }) {
+  const set = <K extends keyof LabelOptions>(k: K, v: LabelOptions[K]) => onChange({ ...options, [k]: v })
+  const priceOnly = kind === 'price'
+  const sizes = labelCheck(face, kind, options).sizes
+  const auto = (k: 'namePt' | 'descPt' | 'pricePt', v: number | null) => (options[k] == null ? v : null)
+  const rows: { key: 'namePt' | 'descPt' | 'pricePt'; bold?: 'nameBold' | 'descBold' | 'priceBold'; label: string; size: number | null; show: boolean }[] = [
+    { key: 'namePt', bold: priceOnly ? undefined : 'nameBold', label: priceOnly ? 'Име' : 'Заглавие (име)', size: sizes.name, show: priceOnly ? options.priceName : options.name },
+    { key: 'descPt', bold: 'descBold', label: 'Описание', size: sizes.desc, show: !priceOnly && (options.description || hasSections(options) || !!options.extra) },
+    { key: 'pricePt', bold: 'priceBold', label: 'Цена', size: sizes.price, show: priceOnly || options.price },
+  ]
+  const keys = ['namePt', 'descPt', 'pricePt', 'nameBold', 'descBold', 'priceBold', 'align', 'nameShift', 'nameGap', 'priceGap', 'textSize'] as const
+  const changed = keys.some(k => options[k] !== DEFAULT_LABEL_OPTIONS[k])
+  const reset = () => {
+    const o = { ...options }
+    for (const k of keys) (o as Record<string, unknown>)[k] = DEFAULT_LABEL_OPTIONS[k]
+    onChange(o)
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <Label>Шрифт</Label>
+        <div className="space-y-2">
+          {rows.filter(r => r.show).map(r => (
+            <div key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label htmlFor={`label_${r.key}`} className="w-full text-sm sm:w-auto sm:min-w-[8.5rem]">{r.label}</label>
+              <PtSelect id={`label_${r.key}`} value={options[r.key]} auto={auto(r.key, r.size)} onChange={v => set(r.key, v)} />
+              {r.bold && (
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <Checkbox checked={options[r.bold]} onCheckedChange={v => set(r.bold!, v === true)} />
+                  <span className="font-bold">Удебелен</span>
+                </label>
+              )}
+            </div>
+          ))}
+        </div>
+        <Meta>„Авто“ се нагажда по размера на етикета. Броят знаци и проверката дали се събира се сменят веднага.</Meta>
+      </div>
+
+      <div className="space-y-2">
+        <Label>Общ размер на „Авто“ текстовете</Label>
+        <Choice value={options.textSize} options={TEXT_SIZES} label={v => TEXT_SIZE_LABEL[v]} onChange={v => set('textSize', v)} />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Подравняване</Label>
+        <Choice value={options.align} options={ALIGNS} label={v => ALIGN_LABEL[v]} onChange={v => set('align', v)} />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Разположение</Label>
+        <div className="space-y-2">
+          {!priceOnly && options.name && (
+            <Stepper label="Заглавието" value={options.nameShift} range={NAME_SHIFT} less="↑ Нагоре" more="↓ Надолу"
+              onChange={v => set('nameShift', v)} />
+          )}
+          {!priceOnly && options.name && (options.description || hasSections(options)) && (
+            <Stepper label="Заглавие – описание" value={options.nameGap} range={GAP_RANGE} less="По-близо" more="По-далеч"
+              onChange={v => set('nameGap', v)} />
+          )}
+          {(priceOnly ? options.priceName : options.price) && (
+            <Stepper label={priceOnly ? 'Име – цена' : 'Разстояние до цената'} value={options.priceGap} range={GAP_RANGE} less="По-близо" more="По-далеч"
+              onChange={v => set('priceGap', v)} />
+          )}
+        </div>
+        <Meta>По половин милиметър. 0 е както е по подразбиране.</Meta>
+      </div>
+
+      {changed && (
+        <Button type="button" size="sm" variant="ghost" onClick={reset}>Върни шрифта и разположението по подразбиране</Button>
+      )}
     </div>
   )
 }
@@ -196,21 +325,23 @@ export function LabelSettings({ face, kind, options, onChange, oldText, sectionT
           <Meta>Завъртян, текстът върви по дължината на етикета: за тесни и високи опаковки.</Meta>
         </div>
 
-        <div className="space-y-2">
-          <Label>Размер на текста</Label>
-          <Choice value={options.textSize} options={TEXT_SIZES} label={v => TEXT_SIZE_LABEL[v]} onChange={v => set('textSize', v)} />
-        </div>
-
         {!priceOnly && options.name && (
           <div className="space-y-2">
             <Label>Името на</Label>
             <Choice value={options.nameLines} options={[1, 2, 3] as const} label={v => `${v} ${v === 1 ? 'ред' : 'реда'}`} onChange={v => set('nameLines', v)} />
           </div>
         )}
+
+        <TextStyle face={face} kind={kind} options={options} onChange={onChange} />
+
+        {/* On a phone the label above is out of sight by now: once more under the fonts. */}
+        <div className="lg:hidden">
+          <LabelPreviewPanel face={face} kind={kind} options={options} />
+        </div>
       </div>
 
-      {/* On a phone the label comes first, so it is in sight while the settings change. */}
-      <div className="order-first lg:order-none lg:w-[22rem]">
+      {/* On a phone the label comes first; on a computer it stays in sight while the settings scroll. */}
+      <div className="order-first lg:order-none lg:sticky lg:top-4 lg:w-[22rem] lg:self-start">
         <LabelPreviewPanel face={face} kind={kind} options={options} />
       </div>
     </div>

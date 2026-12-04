@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LABEL_OPTIONS, hasSections, labelBodyText, labelOptionsOf, labelOptionsToStore, sheetIdOfLayout, sheetShortName, textScale } from './options'
+import { DEFAULT_LABEL_OPTIONS, GAP_RANGE, hasSections, labelBodyText, labelOptionsOf, labelOptionsToStore, mmText, ptText, sheetIdOfLayout, sheetShortName, textScale } from './options'
 
 describe('labelOptionsOf', () => {
   it('gives the defaults for {}, null and junk', () => {
@@ -61,5 +61,35 @@ describe('shop texts on the label', () => {
     expect(labelBodyText(t, { ...DEFAULT_LABEL_OPTIONS, ingredients: true, warnings: true }))
       .toBe('Нощен крем. Състав: Aqua, Glycerin.')
     expect(labelBodyText(t, { ...DEFAULT_LABEL_OPTIONS, description: false, usage: true })).toBe('Употреба: Вечер.')
+  })
+})
+
+describe('fonts and placement', () => {
+  it('are automatic and centred by default, and nothing of them is stored then', () => {
+    const o = labelOptionsOf({})
+    expect([o.namePt, o.descPt, o.pricePt, o.align, o.nameShift, o.nameGap, o.priceGap]).toEqual([null, null, null, 'center', 0, 0, 0])
+    expect([o.nameBold, o.descBold, o.priceBold]).toEqual([true, false, true])
+    expect(labelOptionsToStore(o)).toEqual({})
+  })
+
+  it('take only the sizes on offer and moves in half millimetres within the limits', () => {
+    const o = labelOptionsOf({ namePt: 12, descPt: 13, pricePt: '7.5', align: 'left', nameShift: 1.26, nameGap: -9, priceGap: 'x', descBold: true })
+    expect(o.namePt).toBe(12)
+    expect(o.descPt).toBeNull()
+    expect(o.pricePt).toBe(7.5)
+    expect(o.align).toBe('left')
+    expect(o.nameShift).toBe(1.5)
+    expect(o.nameGap).toBe(GAP_RANGE.min)
+    expect(o.priceGap).toBe(0)
+    expect(labelOptionsOf({ align: 'justify' }).align).toBe('center')
+    expect(labelOptionsToStore(o)).toEqual({ namePt: 12, pricePt: 7.5, align: 'left', nameShift: 1.5, nameGap: GAP_RANGE.min, descBold: true })
+  })
+
+  it('writes sizes and moves the Bulgarian way', () => {
+    expect(ptText(7.5)).toBe('7,5 pt')
+    expect(ptText(12)).toBe('12 pt')
+    expect(mmText(0)).toBe('0')
+    expect(mmText(1.5)).toBe('+1,5 мм')
+    expect(mmText(-0.5)).toBe('−0,5 мм')
   })
 })

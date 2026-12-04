@@ -4,7 +4,8 @@ import { formatMoney } from '@/lib/deliveries/format'
 import { NAME_LINE_HEIGHT } from '@/lib/labels/cells'
 import { faceSize, fullLabelFit, priceLabelFit } from '@/lib/labels/fit'
 import { LINE_HEIGHT } from '@/lib/labels/sheet'
-import type { LabelOptions, Rotation } from '@/lib/labels/options'
+import type { Align, LabelOptions, Rotation } from '@/lib/labels/options'
+import { cn } from '@/lib/utils'
 
 /** What a label shows; a PrintLabel is one. */
 export type FaceLabel = {
@@ -16,6 +17,11 @@ export type FaceLabel = {
 }
 
 const FONT = 'Arial, Helvetica, sans-serif'
+const ALIGN_CSS: Record<Align, { items: string; text: string }> = {
+  left: { items: 'items-start', text: 'text-left' },
+  center: { items: 'items-center', text: 'text-center' },
+  right: { items: 'items-end', text: 'text-right' },
+}
 const clamp = (lines: number): CSSProperties => ({ display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' })
 
 /**
@@ -49,25 +55,27 @@ export function LabelFace({ label, width, height }: { label: FaceLabel; width: n
         const priceText = formatMoney(label.price)
         const m = fullLabelFit({ name: label.name, description: label.description, code: label.code, priceText }, o, w, h)
         const pt = (n: number) => `${n}pt`
+        const a = ALIGN_CSS[o.align]
+        const weight = (bold: boolean) => (bold ? 700 : 400)
         return (
           <div
-            className="flex h-full w-full flex-col items-center overflow-hidden text-center text-black"
-            style={{ padding: `${m.pad}mm`, fontFamily: FONT, lineHeight: LINE_HEIGHT }}
+            className={cn('flex h-full w-full flex-col overflow-hidden text-black', a.items, a.text)}
+            style={{ padding: `${m.padTop}mm ${m.pad}mm ${m.pad}mm`, fontFamily: FONT, lineHeight: LINE_HEIGHT }}
           >
             {m.nameLines > 0 && (
-              <div className="w-full shrink-0 font-bold" style={{ fontSize: pt(m.namePt), ...clamp(m.nameLines) }}>{label.name}</div>
+              <div className="w-full shrink-0" style={{ fontSize: pt(m.namePt), fontWeight: weight(o.nameBold), ...clamp(m.nameLines) }}>{label.name}</div>
             )}
             <div className="min-h-0 w-full flex-1 overflow-hidden">
               {label.description && m.descLines > 0 && (
-                <div style={{ fontSize: pt(m.descPt), marginTop: `${m.gap}mm`, ...clamp(m.descLines) }}>{label.description}</div>
+                <div style={{ fontSize: pt(m.descPt), fontWeight: weight(o.descBold), marginTop: `${m.descGap}mm`, ...clamp(m.descLines) }}>{label.description}</div>
               )}
             </div>
             {m.extraLines > 0 && (
-              <div className="w-full shrink-0" style={{ fontSize: pt(m.extraPt), marginBottom: `${m.gap}mm`, ...clamp(m.extraLines) }}>{o.extra}</div>
+              <div className="w-full shrink-0" style={{ fontSize: pt(m.extraPt), fontWeight: weight(o.descBold), marginBottom: `${m.gap}mm`, ...clamp(m.extraLines) }}>{o.extra}</div>
             )}
             {m.barH > 0 && <Barcode code={label.code} height={m.barH} maxWidth={w - 2 * m.pad} textPt={m.codePt} />}
             {o.price && (
-              <div className="shrink-0 whitespace-nowrap font-bold" style={{ fontSize: pt(m.pricePt), lineHeight: 1, marginTop: `${m.gap}mm` }}>{priceText}</div>
+              <div className="shrink-0 whitespace-nowrap" style={{ fontSize: pt(m.pricePt), fontWeight: weight(o.priceBold), lineHeight: 1, marginTop: `${m.priceGap}mm` }}>{priceText}</div>
             )}
           </div>
         )
@@ -103,11 +111,12 @@ export function PriceFace({ label, width, height }: { label: FaceLabel; width: n
     <Turned width={width} height={height} rotate={label.options.rotate}>
       {(w, h) => {
         const price = formatMoney(label.price)
-        const f = priceLabelFit(label.name, price, label.options, w, h)
+        const o = label.options
+        const f = priceLabelFit(label.name, price, o, w, h)
         return (
-          <div className="flex h-full w-full flex-col items-center justify-center text-center" style={{ padding: `${f.pad}mm`, fontFamily: FONT }}>
-            {f.showName && <div className="w-full" style={{ fontSize: `${f.namePt}pt`, lineHeight: NAME_LINE_HEIGHT, overflowWrap: 'anywhere' }}>{label.name}</div>}
-            <div className="whitespace-nowrap font-bold" style={{ fontSize: `${f.pricePt}pt`, lineHeight: 1, marginTop: f.showName ? `${f.gap}mm` : undefined }}>{price}</div>
+          <div className={cn('flex h-full w-full flex-col justify-center', ALIGN_CSS[o.align].items, ALIGN_CSS[o.align].text)} style={{ padding: `${f.pad}mm`, fontFamily: FONT }}>
+            {f.showName && <div className="w-full" style={{ fontSize: `${f.namePt}pt`, fontWeight: 400, lineHeight: NAME_LINE_HEIGHT, overflowWrap: 'anywhere' }}>{label.name}</div>}
+            <div className="whitespace-nowrap" style={{ fontSize: `${f.pricePt}pt`, fontWeight: o.priceBold ? 700 : 400, lineHeight: 1, marginTop: f.showName ? `${f.gap}mm` : undefined }}>{price}</div>
           </div>
         )
       }}

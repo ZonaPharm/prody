@@ -27,7 +27,33 @@ export type LabelOptions = {
   textSize: TextSize
   /** How many lines the name may take on a full label. */
   nameLines: 1 | 2 | 3
+  /** Font size in pt of the name, the description (and the extra line) and the price; null = automatic. */
+  namePt: number | null
+  descPt: number | null
+  pricePt: number | null
+  nameBold: boolean
+  descBold: boolean
+  priceBold: boolean
+  /** Text alignment across the label. */
+  align: Align
+  /** mm the name is moved down (negative: up), from where it sits by default. */
+  nameShift: number
+  /** mm more (negative: less) between the name and the description, and above the price. */
+  nameGap: number
+  priceGap: number
 }
+
+export const ALIGNS = ['left', 'center', 'right'] as const
+export type Align = (typeof ALIGNS)[number]
+export const ALIGN_LABEL: Record<Align, string> = { left: 'Вляво', center: 'В центъра', right: 'Вдясно' }
+
+/** Font sizes on offer, pt. */
+export const PT_SIZES = [4, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28] as const
+
+/** The mm moves: steps of 0.5 mm within these limits. */
+export const SHIFT_STEP = 0.5
+export const NAME_SHIFT = { min: -3, max: 6 } as const
+export const GAP_RANGE = { min: -2, max: 6 } as const
 
 export const SHEET_IDS = SHEET_PRESETS.map(p => p.id)
 export type SheetId = string
@@ -52,6 +78,16 @@ export const DEFAULT_LABEL_OPTIONS: LabelOptions = {
   rotate: 0,
   textSize: 0,
   nameLines: 2,
+  namePt: null,
+  descPt: null,
+  pricePt: null,
+  nameBold: true,
+  descBold: false,
+  priceBold: true,
+  align: 'center',
+  nameShift: 0,
+  nameGap: 0,
+  priceGap: 0,
 }
 
 /** Text size factor: smaller / normal / bigger. */
@@ -73,6 +109,29 @@ export const TEXT_SIZE_LABEL: Record<TextSize, string> = {
 
 function bool(v: unknown, d: boolean): boolean {
   return typeof v === 'boolean' ? v : d
+}
+
+/** A font size on offer, else automatic. */
+function ptOf(v: number): number | null {
+  return (PT_SIZES as readonly number[]).includes(v) ? v : null
+}
+
+/** A move in mm: rounded to the step and kept within the limits; 0 when missing. */
+function mmOf(v: number, r: { min: number; max: number }): number {
+  if (!Number.isFinite(v)) return 0
+  const x = Math.round(v / SHIFT_STEP) * SHIFT_STEP
+  return Math.min(r.max, Math.max(r.min, x)) || 0
+}
+
+/** "7,5 pt" */
+export function ptText(v: number): string {
+  return `${String(Math.round(v * 10) / 10).replace('.', ',')} pt`
+}
+
+/** "+1,5 мм" / "−0,5 мм" / "0" */
+export function mmText(v: number): string {
+  if (!v) return '0'
+  return `${v > 0 ? '+' : '−'}${String(Math.abs(v)).replace('.', ',')} мм`
 }
 
 /** The settings from the database (anything at all) with a default for every key that is missing or wrong. */
@@ -97,6 +156,16 @@ export function labelOptionsOf(raw: unknown): LabelOptions {
     rotate: (ROTATIONS as readonly number[]).includes(rotate) ? (rotate as Rotation) : 0,
     textSize: (TEXT_SIZES as readonly number[]).includes(textSize) ? (textSize as TextSize) : 0,
     nameLines: nameLines === 1 || nameLines === 2 || nameLines === 3 ? nameLines : d.nameLines,
+    namePt: ptOf(n(o.namePt)),
+    descPt: ptOf(n(o.descPt)),
+    pricePt: ptOf(n(o.pricePt)),
+    nameBold: bool(o.nameBold, d.nameBold),
+    descBold: bool(o.descBold, d.descBold),
+    priceBold: bool(o.priceBold, d.priceBold),
+    align: (ALIGNS as readonly unknown[]).includes(o.align) ? (o.align as Align) : d.align,
+    nameShift: mmOf(n(o.nameShift), NAME_SHIFT),
+    nameGap: mmOf(n(o.nameGap), GAP_RANGE),
+    priceGap: mmOf(n(o.priceGap), GAP_RANGE),
   }
 }
 
