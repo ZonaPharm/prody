@@ -20,3 +20,10 @@ describe('productLabelFace', () => {
     expect(productLabelFace({ price: 'abc' }, o).price).toBeNull()
   })
 })
+
+describe('productLabelFace importer', () => {
+  it('shows the importer as typed only when it is set to print', () => {
+    expect(productLabelFace({ name: 'Крем', importer: 'Арома ЕООД' }, labelOptionsOf({})).importer).toBe('')
+    expect(productLabelFace({ name: 'Крем', importer: 'Арома ЕООД' }, labelOptionsOf({ importer: true })).importer).toBe('Вносител: Арома ЕООД')
+  })
+})
