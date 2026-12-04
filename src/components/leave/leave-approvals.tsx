@@ -5,8 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Check, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Note, SectionTitle } from '@/components/ui/text'
-import { BalanceLine } from './leave-balance'
+import { Empty, Note } from '@/components/ui/text'
 import {
   KIND_LABEL, busyText, dayCount, daysWord, leaveBalance, rangeText, substituteOptions, workDays,
   type Allowance, type LeaveRow, type Person, type SubstituteLink,
@@ -28,9 +27,9 @@ export function LeaveApprovals({ today, waiting, busy, links, people, leaves, al
   people: Person[]
 }) {
   return (
-    <section className="space-y-3" aria-labelledby="leave-waiting">
-      <SectionTitle count={`${waiting.length}`}><span id="leave-waiting">Чакат одобрение</span></SectionTitle>
-      <ul className="grid gap-3 lg:grid-cols-2">
+    <section className="space-y-3" aria-label="Чакат одобрение">
+      {waiting.length === 0 && <Empty className="rounded-lg border bg-white">Няма молби за одобрение.</Empty>}
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {waiting.map(l => <ApprovalCard key={l.id} leave={l} today={today} busy={busy} links={links} people={people} leaves={leaves} allowances={allowances} />)}
       </ul>
     </section>
@@ -79,48 +78,57 @@ function ApprovalCard({ leave: l, today, busy, links, people, leaves, allowances
     }
   }
 
+  const list = options.filter(o => inList.has(o.person.id))
+  const freeOthers = options.filter(o => !inList.has(o.person.id) && !o.busy)
+  const busyOthers = options.filter(o => !inList.has(o.person.id) && o.busy)
+  const label = (o: typeof options[number]) => `${o.person.name}${o.person.store ? ` · ${o.person.store}` : ''}${o.busy ? ` — ${busyText(o.busy, nameOf, today)}` : ''}`
+  const balance = l.kind === 'paid' ? leaveBalance(l.user_id, Number(l.start_date.slice(0, 4)), leaves, allowances) : null
+
   return (
-    <li className="space-y-3 rounded-lg border border-amber-200 bg-white p-4" data-testid="leave-approval">
-      <div>
-        <p className="text-base font-semibold text-slate-900">{nameOf(l.user_id)}{person?.store && <span className="font-normal text-slate-500"> · {person.store}</span>}</p>
-        <p className="text-sm font-medium text-slate-800">
-          {rangeText(l.start_date, l.end_date, today)} · {daysWord(dayCount(l.start_date, l.end_date))}
-          {l.kind && <span className="font-normal text-slate-500"> · {KIND_LABEL[l.kind]}</span>}
+    <li className="flex flex-col gap-3 rounded-lg border bg-white p-4 shadow-sm" data-testid="leave-approval">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-base font-semibold text-slate-900">{nameOf(l.user_id)}</p>
+          <p className="text-sm text-slate-500">{person?.store ?? 'Без обект'}</p>
+        </div>
+        {l.kind && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{KIND_LABEL[l.kind]}</span>}
+      </div>
+      <div className="rounded-md bg-slate-50 px-3 py-2 text-sm">
+        <p className="font-semibold text-slate-900">
+          {rangeText(l.start_date, l.end_date, today)}
+          <span className="font-normal text-slate-600"> · {l.kind === 'paid' ? `${workDays(l.start_date, l.end_date)} работни дни` : daysWord(dayCount(l.start_date, l.end_date))}</span>
         </p>
-        {l.kind === 'paid' && <p className="text-xs text-slate-500">{workDays(l.start_date, l.end_date)} работни дни</p>}
-        {l.note && <p className="mt-1 text-sm text-slate-600">„{l.note}“</p>}
-        {l.kind === 'paid' && <BalanceLine balance={leaveBalance(l.user_id, Number(l.start_date.slice(0, 4)), leaves, allowances)} className="mt-1" />}
+        {balance && balance.left !== null && (
+          <p className={balance.left < 0 ? 'text-red-700' : 'text-slate-600'}>Остават {balance.left} от {balance.allowance} дни (с тази)</p>
+        )}
+        {l.note && <p className="mt-1 text-slate-600">„{l.note}“</p>}
       </div>
 
-      <label className="block space-y-1">
-        <span className="text-sm font-medium text-slate-700">Кой замества</span>
-        <select className="h-11 w-full rounded-md border border-input bg-white px-2 text-sm" value={sub} onChange={e => setSub(e.target.value)}
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="w-20 shrink-0 font-medium text-slate-700">Замества</span>
+        <select className="h-11 min-w-0 flex-1 rounded-md border border-input bg-white px-2 text-sm" value={sub} onChange={e => setSub(e.target.value)}
           aria-label={`Заместник на ${nameOf(l.user_id)}`}>
-          <option value="">Никой не замества</option>
-          {options.map(o => (
-            <option key={o.person.id} value={o.person.id} disabled={!!o.busy}>
-              {o.person.name}{o.person.store ? ` · ${o.person.store}` : ''}{inList.has(o.person.id) ? ' ★' : ''}{o.busy ? ` — ${busyText(o.busy, nameOf, today)}` : ''}
-            </option>
-          ))}
+          <option value="">Никой</option>
+          {list.length > 0 && <optgroup label="От списъка му">{list.map(o => <option key={o.person.id} value={o.person.id} disabled={!!o.busy}>{label(o)}</option>)}</optgroup>}
+          {freeOthers.length > 0 && <optgroup label="Други свободни">{freeOthers.map(o => <option key={o.person.id} value={o.person.id}>{label(o)}</option>)}</optgroup>}
+          {busyOthers.length > 0 && <optgroup label="Заети">{busyOthers.map(o => <option key={o.person.id} value={o.person.id} disabled>{label(o)}</option>)}</optgroup>}
         </select>
-        <span className="text-xs text-slate-500">★ = от списъка му със заместници. Заетите не могат да се изберат.</span>
       </label>
-      {!sub && <Note tone="warn" small>Никой няма да замества {nameOf(l.user_id)}.</Note>}
 
       {refusing ? (
         <div className="space-y-2">
-          <Input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder="Причина (по избор), напр. инвентаризация" aria-label="Причина за отказ" />
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="destructive" className="h-11 flex-1 gap-2 sm:flex-none" disabled={sending}
+          <Input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder="Причина (по избор)" aria-label="Причина за отказ" />
+          <div className="flex gap-2">
+            <Button type="button" variant="destructive" className="h-11 flex-1 gap-2" disabled={sending}
               onClick={() => send({ action: 'refuse', reason: reason.trim() || null })}><X />Откажи</Button>
             <Button type="button" variant="ghost" className="h-11" onClick={() => setRefusing(false)}>Назад</Button>
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" className="h-11 flex-1 gap-2 sm:flex-none" disabled={sending} data-testid="leave-approve"
+        <div className="mt-auto flex gap-2">
+          <Button type="button" className="h-11 flex-1 gap-2" disabled={sending} data-testid="leave-approve"
             onClick={() => send({ action: 'approve', substitute_id: sub || null })}><Check />Одобри</Button>
-          <Button type="button" variant="outline" className="h-11 flex-1 sm:flex-none" disabled={sending} onClick={() => setRefusing(true)}>Откажи…</Button>
+          <Button type="button" variant="outline" className="h-11" disabled={sending} onClick={() => setRefusing(true)}>Откажи</Button>
         </div>
       )}
       {error && <Note tone="danger" small>{error}</Note>}
