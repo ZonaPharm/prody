@@ -10,12 +10,13 @@ import { Button } from '@/components/ui/button'
  * do the rest (camera, microphone, „Сподели екрана“ for presentations, chat).
  */
 
-export type RoomTicket = { domain: string; room: string; subject: string; jwt: string; name: string; url: string }
+export type RoomTicket = { domain: string; room: string; subject: string; jwt: string; name: string; url: string; moderator?: boolean; record?: boolean }
 
 declare global {
   interface Window {
     JitsiMeetExternalAPI?: new (domain: string, options: Record<string, unknown>) => {
       addListener: (event: string, fn: (...args: unknown[]) => void) => void
+      executeCommand: (command: string, ...args: unknown[]) => void
       dispose: () => void
     }
   }
@@ -76,7 +77,11 @@ export function MeetingRoom({ ticket, onClose, tip }: { ticket: RoomTicket; onCl
           },
         })
         a.addListener('readyToClose', () => onClose())
-        a.addListener('videoConferenceJoined', () => setState('ready'))
+        a.addListener('videoConferenceJoined', () => {
+          setState('ready')
+          // „Запиши“ on the meeting: the admin who enters starts the recording (Jibri).
+          if (ticket.record && ticket.moderator) a.executeCommand('startRecording', { mode: 'file' })
+        })
         api = a
         setState('ready')
       })
@@ -87,7 +92,7 @@ export function MeetingRoom({ ticket, onClose, tip }: { ticket: RoomTicket; onCl
     }
     // One room per ticket; onClose only closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ticket.domain, ticket.room, ticket.jwt])
+  }, [ticket.domain, ticket.room, ticket.jwt, ticket.record, ticket.moderator])
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950" role="dialog" aria-label={`Среща: ${ticket.subject}`}>

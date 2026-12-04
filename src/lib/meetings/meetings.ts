@@ -32,6 +32,8 @@ export type Meeting = {
   created_by: string
   creator_name?: string | null
   cancelled_at: string | null
+  /** Start recording when an admin enters (migration 20261211_meeting_recordings). */
+  record?: boolean
 }
 
 const MIN = 60_000
@@ -120,6 +122,7 @@ export const scheduleSchema = z
     duration_min: z.number().int().min(5).max(480),
     audience: z.enum(['all', 'some']),
     invitees: z.array(z.string().uuid()).max(500).default([]),
+    record: z.boolean().optional().default(false),
   })
   .refine(v => v.audience === 'all' || v.invitees.length > 0, { message: 'Избери кой да влезе', path: ['invitees'] })
 

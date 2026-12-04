@@ -11,12 +11,13 @@ import type { MeetingItem, MeetingsPageData } from '@/lib/meetings/page-data'
 import { COMMON_ROOM_NAME } from '@/lib/meetings/meetings'
 import { MeetingRoom, type RoomTicket } from './meeting-room'
 import { ScheduleForm } from './schedule-form'
+import { RecordingList } from './recording-list'
 
 /**
  * „Срещи“: the room that is always open, the meetings the person is invited to
  * (admins: all of them, with „Насрочи среща“), and the meeting itself on top.
  */
-export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?: string }) {
+export function MeetingsView({ data, joinId, recId }: { data: MeetingsPageData; joinId?: string; recId?: string }) {
   const router = useRouter()
   const [ticket, setTicket] = useState<RoomTicket | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -86,6 +87,7 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
   }, [joinId, data.items, join])
 
   const upcoming = data.items.filter(i => i.state === 'open' || i.state === 'today' || i.state === 'later')
+  // Past meetings (page-data.ts keeps the older ones only when they have a recording).
   const past = data.items.filter(i => i.state === 'over' || i.state === 'cancelled').reverse()
 
   return (
@@ -100,7 +102,10 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
 
       {data.notReady && <Note tone="warn">Срещите още не са включени в базата. Кажи на администратора.</Note>}
 
-      {scheduling && <ScheduleForm people={data.people} request={!data.canSchedule} onDone={() => setScheduling(false)} />}
+      {scheduling && (
+        <ScheduleForm people={data.people} request={!data.canSchedule} canRecord={data.canSchedule && data.recordingsOn}
+          onDone={() => setScheduling(false)} />
+      )}
 
       {data.canRequest && !scheduling && (
         <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm">
@@ -156,7 +161,7 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
         ) : (
           <ul className="space-y-3">
             {upcoming.map(m => (
-              <MeetingCard key={m.id} m={m} canManage={data.canSchedule} canCancel={m.canCancel} highlight={m.id === joinId}
+              <MeetingCard key={m.id} m={m} canManage={data.canSchedule} canCancel={m.canCancel} highlight={m.id === joinId} recId={recId}
                 busy={busy === m.id} disabled={busy !== null} error={error?.id === m.id ? error.text : null}
                 onJoin={() => join(m.id)} onChanged={() => router.refresh()} />
             ))}
@@ -166,13 +171,22 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
 
       {past.length > 0 && (
         <section className="space-y-3" aria-labelledby="meetings-past">
-          <SectionTitle><span id="meetings-past">Минали и отменени</span></SectionTitle>
+          <SectionTitle><span id="meetings-past">Минали срещи и записи</span></SectionTitle>
           <ul className="space-y-3">
             {past.map(m => (
-              <MeetingCard key={m.id} m={m} canManage={false} canCancel={false} highlight={m.id === joinId}
+              <MeetingCard key={m.id} m={m} canManage={false} canHide={data.canSchedule} canCancel={false} highlight={m.id === joinId} recId={recId}
                 busy={false} disabled onJoin={() => {}} onChanged={() => {}} error={null} />
             ))}
           </ul>
+        </section>
+      )}
+
+      {data.commonRecordings.length > 0 && (
+        <section className="space-y-3" aria-labelledby="meetings-common-rec">
+          <SectionTitle><span id="meetings-common-rec">Записи от {COMMON_ROOM_NAME}</span></SectionTitle>
+          <div className="rounded-xl border bg-white p-3 shadow-sm [&>ul]:mt-0 [&>ul]:sm:ml-0">
+            <RecordingList recordings={data.commonRecordings} canHide={data.canSchedule} openId={recId} />
+          </div>
         </section>
       )}
 
@@ -191,9 +205,12 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
   )
 }
 
-function MeetingCard({ m, canManage, canCancel, highlight, busy, disabled, error, onJoin, onChanged }: {
+function MeetingCard({ m, canManage, canHide, canCancel, highlight, recId, busy, disabled, error, onJoin, onChanged }: {
   m: MeetingItem
   canManage: boolean
+  /** Admins may take a recording off the list. */
+  canHide?: boolean
+  recId?: string
   canCancel: boolean
   highlight: boolean
   busy: boolean
@@ -231,7 +248,7 @@ function MeetingCard({ m, canManage, canCancel, highlight, busy, disabled, error
 
   return (
     <li id={`meeting-${m.id}`} className={cn('rounded-xl border bg-white p-4 shadow-sm',
-      open ? 'border-emerald-300' : 'border-slate-200', highlight && 'ring-2 ring-primary/40', !live && 'opacity-80')}>
+      open ? 'border-emerald-300' : 'border-slate-200', highlight && 'ring-2 ring-primary/40', !live && m.recordings.length === 0 && 'opacity-80')}>
       <div className="flex gap-3">
         <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
           open ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600')}>
@@ -250,6 +267,7 @@ function MeetingCard({ m, canManage, canCancel, highlight, busy, disabled, error
           <Meta>
             {m.creator_name ? `Насрочена от ${m.creator_name}` : null}
             {m.audience === 'all' ? ' · за всички' : null}
+            {m.record && live ? ' · ще се записва' : null}
           </Meta>
           {a && (
             <details className="text-sm">
@@ -292,6 +310,7 @@ function MeetingCard({ m, canManage, canCancel, highlight, busy, disabled, error
         </div>
       )}
       {(error || cancelError) && <p className="mt-2 text-sm text-red-700 sm:ml-14" role="alert">{error || cancelError}</p>}
+      <RecordingList recordings={m.recordings} canHide={canHide ?? canManage} openId={recId} />
     </li>
   )
 }

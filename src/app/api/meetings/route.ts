@@ -33,7 +33,11 @@ export async function POST(request: Request) {
     }
     const meeting = await createMeeting(
       admin,
-      { title: v.title, notes: v.notes ?? null, starts_at: starts, duration_min: v.duration_min, audience: v.audience, invitees: v.invitees },
+      {
+        title: v.title, notes: v.notes ?? null, starts_at: starts, duration_min: v.duration_min, audience: v.audience, invitees: v.invitees,
+        // Only an admin marks a meeting to be recorded (and only an admin can start it).
+        record: me.role === 'admin' && v.record === true,
+      },
       { id: me.id, name: me.display_name },
     )
     return NextResponse.json({ success: true, id: meeting.id })

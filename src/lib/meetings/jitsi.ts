@@ -80,6 +80,13 @@ export function signJitsiToken(
         ...(user.email ? { email: user.email } : {}),
         moderator: user.moderator,
       },
+      // Only moderators (admins) may start a recording (Jibri).
+      features: {
+        recording: user.moderator,
+        livestreaming: false,
+        transcription: false,
+        'outbound-call': false,
+      },
     },
   }
   const body = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`

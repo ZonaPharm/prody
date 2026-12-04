@@ -1,6 +1,7 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { meetingsConfig, meetingsEnabled, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from './jitsi'
+import { canWatch, hookAuthorized, isSafePath, recordingHookSchema, recordingsConfig, signedRecordingUrl, sizeText } from './recordings'
 import {
   canCancel,
   canJoin,
@@ -68,7 +69,10 @@ describe('signJitsiToken', () => {
     const claims = JSON.parse(Buffer.from(p, 'base64url').toString())
     expect(claims).toEqual({
       aud: 'jitsi', iss: 'prody', sub: 'meet.blv.bg', room: 'prody-room', iat: 1_000_000, nbf: 999_990, exp: 1_003_600,
-      context: { user: { id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true } },
+      context: {
+        user: { id: 'u1', name: 'Мира', email: 'm@x.bg', moderator: true },
+        features: { recording: true, livestreaming: false, transcription: false, 'outbound-call': false },
+      },
     })
   })
   it('never lives longer than 2 hours', () => {
@@ -77,6 +81,7 @@ describe('signJitsiToken', () => {
     expect(claims.exp - claims.iat).toBe(TOKEN_TTL_SEC)
     expect(TOKEN_TTL_SEC).toBe(7200)
     expect(claims.context.user.moderator).toBe(false)
+    expect(claims.context.features.recording).toBe(false)
   })
   it('opens in a tab of its own as https://<host>/<room>?jwt=<token>', () => {
     expect(meetingUrl(cfg, 'prody-room', 'a.b.c')).toBe('https://meet.blv.bg/prody-room?jwt=a.b.c')
@@ -213,5 +218,52 @@ describe('help from a store', () => {
     const t = meetingHelpText(meeting({ notes: 'Не мога да приема пратка' }), 'Петя')
     expect(t).toMatchObject({ kind: 'meeting_invited', title: 'Петя иска помощ сега' })
     expect(t.body).toContain('Не мога да приема пратка')
+  })
+})
+
+describe('recordings', () => {
+  const env = { JITSI_DOMAIN: 'meet.blv.bg', JITSI_APP_SECRET: SECRET, RECORDINGS_LINK_SECRET: 'rec-secret-1234567890' }
+
+  it('are off until the link secret is set, then served from the Jitsi host', () => {
+    expect(recordingsConfig({ JITSI_DOMAIN: 'meet.blv.bg', JITSI_APP_SECRET: SECRET })).toBeNull()
+    expect(recordingsConfig(env)).toEqual({ baseUrl: 'https://meet.blv.bg/rec', secret: 'rec-secret-1234567890' })
+    expect(recordingsConfig({ ...env, RECORDINGS_BASE_URL: 'https://files.blv.bg/zapisi/' })?.baseUrl).toBe('https://files.blv.bg/zapisi')
+  })
+  it('a link is what nginx secure_link checks: md5 of expires, path and secret', () => {
+    const cfg = recordingsConfig(env)!
+    const url = signedRecordingUrl(cfg, 'abc/prody-x_2026-12-08.mp4', 1_000_000, 3600)
+    const want = createHash('md5').update('1003600/rec/abc/prody-x_2026-12-08.mp4 rec-secret-1234567890').digest('base64url')
+    expect(url).toBe(`https://meet.blv.bg/rec/abc/prody-x_2026-12-08.mp4?md5=${want}&expires=1003600`)
+    expect(want).not.toContain('=')
+  })
+  it('never signs a path that climbs out of the folder', () => {
+    expect(isSafePath('../etc/passwd')).toBe(false)
+    expect(isSafePath('a/../../b.mp4')).toBe(false)
+    expect(isSafePath('/abs.mp4')).toBe(false)
+    expect(isSafePath('a b.mp4')).toBe(false)
+    expect(() => signedRecordingUrl(recordingsConfig(env)!, '../x', 1)).toThrow()
+  })
+  it('the server call needs the exact secret', () => {
+    const e = { MEETINGS_HOOK_SECRET: 'hook-secret-1234567890' }
+    expect(hookAuthorized('Bearer hook-secret-1234567890', e)).toBe(true)
+    expect(hookAuthorized('Bearer hook-secret-123456789', e)).toBe(false)
+    expect(hookAuthorized(null, e)).toBe(false)
+    expect(hookAuthorized('Bearer x', {})).toBe(false)
+  })
+  it('the server call carries a room and a safe file path', () => {
+    expect(recordingHookSchema.safeParse({ room: 'prody-abc', file: 'x/prody-abc_1.mp4', size: 10 }).success).toBe(true)
+    expect(recordingHookSchema.safeParse({ room: 'prody abc', file: 'x.mp4' }).success).toBe(false)
+    expect(recordingHookSchema.safeParse({ room: 'prody-abc', file: '../x.mp4' }).success).toBe(false)
+  })
+  it('only the invited and admins watch; the open room is for admins', () => {
+    expect(canWatch({ meeting_id: 'm' }, { admin: false, invited: true })).toBe(true)
+    expect(canWatch({ meeting_id: 'm' }, { admin: false, invited: false })).toBe(false)
+    expect(canWatch({ meeting_id: null }, { admin: false, invited: true })).toBe(false)
+    expect(canWatch({ meeting_id: null }, { admin: true, invited: false })).toBe(true)
+  })
+  it('says the size the way people read it', () => {
+    expect(sizeText(350_000_000)).toBe('350 MB')
+    expect(sizeText(1_234_000_000)).toBe('1,2 GB')
+    expect(sizeText(null)).toBe('')
   })
 })

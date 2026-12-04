@@ -32,6 +32,7 @@ export async function POST(request: Request) {
   let room = COMMON_ROOM
   let subject = COMMON_ROOM_NAME
   let meetingId: string | null = null
+  let record = false
   if (body.data.meetingId) {
     try {
       const meeting = await getMeeting(admin, body.data.meetingId)
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       room = meeting.room
       subject = meeting.title
       meetingId = meeting.id
+      record = meeting.record === true
     } catch (e) {
       console.error('meetings: join check failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return NextResponse.json({ error: 'Не успях да проверя срещата' }, { status: 500 })
@@ -59,6 +61,9 @@ export async function POST(request: Request) {
     jwt,
     name,
     url: meetingUrl(cfg, room, jwt),
+    moderator: isAdmin,
+    // An admin entering a meeting marked „Запиши“ starts the recording.
+    record: record && isAdmin,
     expiresAt: new Date((now + TOKEN_TTL_SEC) * 1000).toISOString(),
   })
 }

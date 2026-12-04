@@ -10,7 +10,9 @@ import { HELP_MIN, helpTitle, meetingCancelledText, meetingHelpText, meetingInvi
 
 type Db = any
 
-const SELECT = 'id, title, notes, starts_at, duration_min, room, audience, created_by, cancelled_at, creator:users!meetings_created_by_fkey(display_name)'
+const BASE = 'id, title, notes, starts_at, duration_min, room, audience, created_by, cancelled_at, creator:users!meetings_created_by_fkey(display_name)'
+// `record` comes with migration 20261211_meeting_recordings.
+const SELECT = `${BASE}, record`
 
 function toMeeting(r: any): Meeting {
   return {
@@ -24,6 +26,7 @@ function toMeeting(r: any): Meeting {
     created_by: r.created_by,
     creator_name: r.creator?.display_name ?? null,
     cancelled_at: r.cancelled_at ?? null,
+    record: r.record === true,
   }
 }
 
@@ -119,7 +122,7 @@ export async function recordJoin(admin: Db, meetingId: string | null, room: stri
   }
 }
 
-async function notify(admin: Db, meeting: Meeting, userIds: string[], text: { kind: string; title: string; body: string | null }) {
+async function notify(admin: Db, meeting: Meeting, userIds: string[], text: { kind: string; title: string; body: string | null }, query = `join=${meeting.id}`) {
   if (userIds.length === 0) return
   try {
     const people = await fetchByIds<any>(ids => admin.from('users').select('id, role, roles, is_active').in('id', ids), userIds)
@@ -130,7 +133,7 @@ async function notify(admin: Db, meeting: Meeting, userIds: string[], text: { ki
         kind: text.kind,
         title: text.title,
         body: text.body,
-        link: `${meetingsHref(meetingsAreaOf(u))}?join=${meeting.id}`,
+        link: `${meetingsHref(meetingsAreaOf(u))}?${query}`,
         meeting_id: meeting.id,
       }))
     for (let i = 0; i < rows.length; i += 200) {
@@ -148,7 +151,7 @@ async function notify(admin: Db, meeting: Meeting, userIds: string[], text: { ki
  */
 export async function createMeeting(
   admin: Db,
-  input: { title: string; notes: string | null; starts_at: string; duration_min: number; audience: 'all' | 'some'; invitees: string[] },
+  input: { title: string; notes: string | null; starts_at: string; duration_min: number; audience: 'all' | 'some'; invitees: string[]; record?: boolean },
   creator: { id: string; name: string | null },
   opts: { help?: boolean } = {},
 ): Promise<Meeting> {
@@ -167,6 +170,7 @@ export async function createMeeting(
       room: opts.help ? newRoomName().replace('prody-', 'prody-help-') : newRoomName(),
       audience: input.audience,
       created_by: creator.id,
+      ...(input.record ? { record: true } : {}),
     })
     .select(SELECT)
     .single()
@@ -237,4 +241,80 @@ export async function cancelMeeting(admin: Db, meeting: Meeting, by: string): Pr
   if (error) throw error
   const { data: inv } = await admin.from('meeting_invitees').select('user_id').eq('meeting_id', meeting.id)
   await notify(admin, meeting, (inv ?? []).map((r: any) => r.user_id).filter((id: string) => id !== by), meetingCancelledText(meeting, sofiaToday()))
+}
+
+// ---------------------------------------------------------------------------
+// Записи (migration 20261211_meeting_recordings)
+// ---------------------------------------------------------------------------
+
+export type Recording = {
+  id: string
+  meeting_id: string | null
+  room: string
+  file_path: string
+  size_bytes: number | null
+  created_at: string
+}
+
+const REC_SELECT = 'id, meeting_id, room, file_path, size_bytes, created_at'
+
+/** Recordings of these meetings (and, for admins, of the room that is always open). */
+export async function listRecordings(admin: Db, meetingIds: string[], withCommon: boolean): Promise<Recording[]> {
+  const [byMeeting, common] = await Promise.all([
+    meetingIds.length
+      ? fetchByIds<any>(ids => admin.from('meeting_recordings').select(REC_SELECT).in('meeting_id', ids).is('deleted_at', null), meetingIds)
+      : Promise.resolve([]),
+    withCommon
+      ? admin.from('meeting_recordings').select(REC_SELECT).is('meeting_id', null).is('deleted_at', null)
+          .order('created_at', { ascending: false }).limit(50)
+          .then((r: any) => { if (r.error) throw r.error; return r.data ?? [] })
+      : Promise.resolve([]),
+  ])
+  return [...byMeeting, ...common].sort((a: Recording, b: Recording) => a.created_at.localeCompare(b.created_at))
+}
+
+export async function getRecording(admin: Db, id: string): Promise<Recording | null> {
+  const { data, error } = await admin.from('meeting_recordings').select(REC_SELECT).eq('id', id).is('deleted_at', null).maybeSingle()
+  if (error) throw error
+  return data ?? null
+}
+
+/**
+ * The server says a recording is ready: keep it, tie it to the meeting of the
+ * room (none for the room that is always open) and tell the invited. The same
+ * file twice is kept once.
+ */
+export async function saveRecording(
+  admin: Db,
+  input: { room: string; file: string; size: number | null },
+  readyText: (title: string) => { kind: string; title: string; body: string | null },
+): Promise<{ id: string; meeting: Meeting | null; duplicate: boolean }> {
+  const { data: found, error: e1 } = await admin.from('meetings').select(SELECT).eq('room', input.room).maybeSingle()
+  if (e1) throw e1
+  const meeting = found ? toMeeting(found) : null
+
+  const { data: existing } = await admin.from('meeting_recordings').select('id').eq('file_path', input.file).maybeSingle()
+  if (existing) return { id: existing.id, meeting, duplicate: true }
+
+  const { data, error } = await admin
+    .from('meeting_recordings')
+    .insert({ meeting_id: meeting?.id ?? null, room: input.room, file_path: input.file, size_bytes: input.size })
+    .select('id')
+    .single()
+  if (error) throw error
+
+  if (meeting) {
+    const { data: inv } = await admin.from('meeting_invitees').select('user_id').eq('meeting_id', meeting.id)
+    await notify(admin, meeting, (inv ?? []).map((r: any) => r.user_id), readyText(meeting.title), `rec=${data.id}`)
+  }
+  return { id: data.id, meeting, duplicate: false }
+}
+
+export async function hideRecording(admin: Db, id: string, by: string): Promise<void> {
+  const { error } = await admin
+    .from('meeting_recordings')
+    .update({ deleted_at: new Date().toISOString(), deleted_by: by })
+    .eq('id', id)
+    .is('deleted_at', null)
+  if (error) throw error
 }

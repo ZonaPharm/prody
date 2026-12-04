@@ -76,6 +76,7 @@ export type NotificationKind =
   | 'meeting_invited'
   | 'meeting_changed'
   | 'meeting_cancelled'
+  | 'meeting_recording'
 
 export type NotificationText = { kind: NotificationKind; title: string; body: string | null }
 

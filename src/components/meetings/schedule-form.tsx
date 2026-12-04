@@ -23,8 +23,10 @@ function nextHour(): { date: string; time: string } {
  * „Насрочи среща“ (admins): theme, day, hour, how long, who. „Всички“ invites
  * everyone active; „Избрани“ shows people by store, with a tick per store.
  */
-export function ScheduleForm({ people, onDone, request = false }: {
+export function ScheduleForm({ people, onDone, request = false, canRecord = false }: {
   people: Person[]
+  /** Recordings are set up and this is an admin: the „Запиши срещата“ tick. */
+  canRecord?: boolean
   onDone: () => void
   /** „Поискай среща“ (not an admin): only admins can be chosen, no „Всички“. */
   request?: boolean
@@ -38,6 +40,7 @@ export function ScheduleForm({ people, onDone, request = false }: {
   const [audience, setAudience] = useState<'all' | 'some'>(request ? 'some' : 'all')
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [notes, setNotes] = useState('')
+  const [record, setRecord] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -69,7 +72,7 @@ export function ScheduleForm({ people, onDone, request = false }: {
       const res = await fetch('/api/meetings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, notes: notes || null, date, time, duration_min: duration, audience, invitees: [...chosen] }),
+        body: JSON.stringify({ title, notes: notes || null, date, time, duration_min: duration, audience, invitees: [...chosen], record: canRecord && record }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -166,6 +169,16 @@ export function ScheduleForm({ people, onDone, request = false }: {
         <Textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} maxLength={2000}
           placeholder="Какво ще обсъждаме, какво да подготвят" />
       </label>
+
+      {canRecord && (
+        <label className="flex items-start gap-2 rounded-lg border bg-slate-50 p-3 text-sm">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={record} onChange={e => setRecord(e.target.checked)} />
+          <span>
+            <span className="font-medium text-slate-900">Запиши срещата</span>
+            <span className="block text-slate-600">Записът тръгва, щом влезе администратор. После поканените го гледат в „Срещи“.</span>
+          </span>
+        </label>
+      )}
 
       <Hint small>Поканените получават известие и виждат срещата в „Задачи“. Бутонът „Влез“ светва 15 минути преди началото.</Hint>
 

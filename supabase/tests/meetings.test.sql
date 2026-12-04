@@ -1,7 +1,7 @@
 -- Tests for migration 20261210_meetings („Срещи“). Run against STAGING first,
 -- after the migration, in the SQL Editor. Every made-up row is created inside a
 -- sub-transaction that is rolled back, so nothing stays.
--- Every row should read passed = true (8 rows).
+-- Every row should read passed = true (8 rows, then 5 more for the recordings).
 
 -- Runs p_setup, then p_probe (one value), and rolls both back.
 create or replace function pg_temp.mt_probe(p_setup text, p_probe text)
@@ -71,4 +71,28 @@ select * from (values
   ('M8 an unknown notification kind is still refused',
    pg_temp.mt_probe(format($s$insert into public.notifications (user_id, kind, title) values (%L, 'nonsense', 'X');$s$, pg_temp.mt_admin()),
      'select 1') like 'ERR 23514%')
+) as t(test, passed);
+
+-- Записи (migration 20261211_meeting_recordings). Every row should read passed = true (5 rows).
+select * from (values
+  ('R1 recordings are for the server only',
+   not has_table_privilege('authenticated', 'public.meeting_recordings', 'select')
+   and not has_table_privilege('anon', 'public.meeting_recordings', 'select')
+   and has_table_privilege('service_role', 'public.meeting_recordings', 'insert')),
+  ('R2 a recording of a meeting is saved and goes away with the meeting',
+   pg_temp.mt_probe(pg_temp.mt_setup() || $s$
+       insert into public.meeting_recordings (meeting_id, room, file_path, size_bytes)
+         values ('00000000-0000-4000-8000-000000009971', 'prody-test9971', 'prody-test9971/prody-test9971_2026-12-08.mp4', 1000);
+       delete from public.meetings where id = '00000000-0000-4000-8000-000000009971';$s$,
+     $q$select count(*)::text from public.meeting_recordings where room = 'prody-test9971'$q$) = '0'),
+  ('R3 a path that climbs out of the folder is refused',
+   pg_temp.mt_probe($s$insert into public.meeting_recordings (room, file_path) values ('x', 'a/../../etc/passwd');$s$, 'select 1') like 'ERR 23514%'),
+  ('R4 a meeting can be marked to record, off by default',
+   (select column_default from information_schema.columns
+    where table_schema = 'public' and table_name = 'meetings' and column_name = 'record') = 'false'),
+  ('R5 the notification kinds now include meeting_recording and keep the rest',
+   (select pg_get_constraintdef(oid) from pg_constraint
+    where conrelid = 'public.notifications'::regclass and conname = 'notifications_kind_check') ~ 'meeting_recording'
+   and (select pg_get_constraintdef(oid) from pg_constraint
+    where conrelid = 'public.notifications'::regclass and conname = 'notifications_kind_check') ~ 'meeting_invited')
 ) as t(test, passed);
