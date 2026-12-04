@@ -1,6 +1,8 @@
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-orders/tasks'
+import { getLeaveTaskRows } from '@/lib/leave/data'
+import { leaveTasks } from '@/lib/leave/tasks'
 
 /** YYYY-MM-DD of a moment in Europe/Sofia. */
 const sofiaDayOf = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
@@ -359,6 +361,13 @@ export type TasksFor = {
    * not only the ones chosen for them (set from the roles, PR #11).
    */
   isDriver?: boolean
+  /** CEO: also every leave waiting for approval (Отпуски). */
+  isCeo?: boolean
+}
+
+/** Where the leave cards open: sellers have their own area. */
+export function leaveHref(who: Pick<TasksFor, 'role'>): string {
+  return who.role === 'admin' ? '/leave' : '/my-leave'
 }
 
 /**
@@ -371,7 +380,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, leave] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -386,6 +395,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
       const storeId = who.role === 'seller' ? who.storeId : await warehouseId(admin)
       return { storeId, rows: await getCollectRows(admin, storeId) }
     })().catch(logEmpty('courier collect', { storeId: null as string | null, rows: [] as CollectRow[] })),
+    getLeaveTaskRows(admin, who.userId, !!who.isCeo).catch(logEmpty('leave', { leaves: [], people: [] })),
   ])
   const all = sortTasks([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
@@ -395,6 +405,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...orderTasks(orders, today, sofiaDayOf),
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
     ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
+    ...leaveTasks({ me: who.userId, ceo: !!who.isCeo, today, leaves: leave.leaves, people: leave.people, href: leaveHref(who) }),
   ])
   const claims = await getClaims(admin, claimRefs(all)).catch(logEmpty<ClaimRow[]>('task claims', []))
   return { tasks: withClaims(all, claims), notifications }
@@ -406,15 +417,26 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
  */
 export async function taskBadge(supabase: Db, admin: Db, who: TasksFor): Promise<number> {
   const today = sofiaToday()
-  const [unread, driving, handover] = await Promise.all([
+  const [unread, driving, handover, waitingLeave] = await Promise.all([
     countUnread(supabase, who.userId).catch(() => 0),
     getDriverTrips(admin, who.userId).catch(() => [] as DriverTrip[]),
     getHandoverTrips(admin, who.userId).catch(() => [] as HandoverTrip[]),
+    who.isCeo ? countWaitingLeave(admin, who.userId).catch(() => 0) : Promise.resolve(0),
   ])
-  return unread + actionCount([
+  return unread + waitingLeave + actionCount([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
   ])
+}
+
+/** Leave waiting for the CEO's answer (not the CEO's own). */
+async function countWaitingLeave(admin: Db, ceoId: string): Promise<number> {
+  const { count, error } = await admin.from('leave_requests')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'pending')
+    .neq('user_id', ceoId)
+  if (error) throw error
+  return count ?? 0
 }
 
 function logEmpty<T>(what: string, empty: T) {

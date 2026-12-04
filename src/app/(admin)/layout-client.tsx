@@ -41,7 +41,7 @@ export function AdminLayoutClient({
   return (
     <AppShell
       navItems={items}
-      tabHrefs={officeOnly ? navItems.map(i => i.href) : hasDeliveries ? TABS_WITH_DELIVERIES : TABS}
+      tabHrefs={officeOnly ? navItems.filter(i => i.href !== '/leave').map(i => i.href) : hasDeliveries ? TABS_WITH_DELIVERIES : TABS}
       userName={userName}
       roleLabel={roleLabel}
       switchRole={switchRole ?? undefined}

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  CalendarDays,
   Inbox,
   Package,
   Route,
@@ -35,6 +36,7 @@ const ICON: Record<TaskIcon, React.ComponentType<{ className?: string }>> = {
   route: Route,
   user: UserRound,
   store: Store,
+  calendar: CalendarDays,
 }
 
 const TONE: Record<TaskTone, { card: string; icon: string; button: string; label: string }> = {

@@ -18,6 +18,7 @@ const navItems = [
   { href: '/reports', label: 'Отчети' },
   { href: '/inventory', label: 'Инвентаризация' },
   { href: '/requests', label: 'Заявки' },
+  { href: '/leave', label: 'Отпуски' },
   { href: '/settings', label: 'Настройки' },
 ]
 
@@ -46,7 +47,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     const supabase = await createServerSupabaseClient()
     ;[problems, tasks] = await Promise.all([
       countOpenProblems(supabase).catch(() => 0),
-      taskBadge(supabase, createAdminClient(), { role: 'admin', userId: user.id, storeId: null }).catch(() => 0),
+      taskBadge(supabase, createAdminClient(), { role: 'admin', userId: user.id, storeId: null, isCeo: isCeo(user) }).catch(() => 0),
     ])
   }
   if (!isAdmin) {
@@ -56,6 +57,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       { href: '/deliveries/trips', label: 'Курсове' },
       { href: '/deliveries/low-stock', label: 'Ниски наличности' },
       ...(canSell(user) ? [{ href: '/record-sale', label: 'Каса' }] : []),
+      { href: '/leave', label: 'Отпуски' },
     ]
     return (
       <AdminLayoutClient navItems={officeItems} userName={user.display_name || user.email} tasks={tasks}
