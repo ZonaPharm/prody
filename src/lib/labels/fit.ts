@@ -36,7 +36,12 @@ function textFit(text: string, perLine: number, lines: number): TextFit {
 
 export type FullLabelFit = {
   pad: number
+  /** Space above the name: the padding moved by the product's name shift. */
+  padTop: number
   gap: number
+  /** Space between the name and the description, and above the price. */
+  descGap: number
+  priceGap: number
   namePt: number
   nameLines: number
   descPt: number
@@ -52,10 +57,26 @@ export type FullLabelFit = {
   name: TextFit
   description: TextFit
   extra: TextFit
+  /** The „Вносител: …“ line (set to print and filled in), up to 2 lines. */
+  importerLines: number
+  importer: TextFit
+  /** Height everything but the description takes, mm; over the label's height: something is cut. */
+  fixedHeight: number
+  heightFits: boolean
+  /** Width of the price, mm, and whether it fits across the label. */
+  priceWidth: number
+  priceFits: boolean
 }
 
 /** `description` is the whole text under the name: the description and the chosen shop texts (labelBodyText). */
-export type LabelText = { name: string; description: string; code: string; priceText: string }
+export type LabelText = {
+  name: string
+  description: string
+  code: string
+  priceText: string
+  /** The importer line as printed (importerLine), '' when it is not on the label. */
+  importer?: string
+}
 
 /**
  * How a full label of w × h mm (the face: already turned, see faceSize) is laid out with
@@ -69,10 +90,17 @@ export function fullLabelFit(t: LabelText, o: LabelOptions, w: number, h: number
   const s = textScale(o.textSize)
   const pad = Math.max(1, 1.8 * k)
   const gap = Math.max(0.6, 0.5 * k)
-  const namePt = Math.max(6, 9 * k) * s
-  const descPt = Math.max(5, 6.5 * k) * s
+  // A size chosen in pt is used as it is; otherwise from the label's size, times the text size.
+  const namePt = o.namePt ?? Math.max(6, 9 * k) * s
+  const descPt = o.descPt ?? Math.max(5, 6.5 * k) * s
   const extraPt = descPt
-  const pricePt = Math.max(7, 11 * k) * s
+  const pricePt = o.pricePt ?? Math.max(7, 11 * k) * s
+  const nameEm = o.nameBold ? CHAR_EM_BOLD : CHAR_EM
+  const descEm = o.descBold ? CHAR_EM_BOLD : CHAR_EM
+  const priceEm = o.priceBold ? CHAR_EM_BOLD : CHAR_EM
+  const padTop = Math.max(0, pad + o.nameShift)
+  const descGap = Math.max(0, gap + o.nameGap)
+  const priceGap = Math.max(0, gap + o.priceGap)
   const hasCode = o.barcode && Boolean(t.code)
   const codePt = hasCode && h >= 25 ? Math.max(5, 6 * k) : 0
   const barH = hasCode ? Math.max(4, Math.min(10, 7 * k)) : 0
@@ -80,48 +108,76 @@ export function fullLabelFit(t: LabelText, o: LabelOptions, w: number, h: number
 
   const nameLines = o.name ? o.nameLines : 0
   const extraText = o.extra.trim()
-  const extraPer = innerW / (extraPt * PT * CHAR_EM)
+  const extraPer = innerW / (extraPt * PT * descEm)
   const extraLines = extraText ? Math.min(2, Math.max(1, wrapLines(extraText, extraPer))) : 0
+  // The importer line: the size of the description, up to 2 lines, wherever it is put.
+  const importerText = (t.importer ?? '').trim()
+  const importerLines = importerText ? Math.min(2, Math.max(1, wrapLines(importerText, extraPer))) : 0
 
-  const used =
-    2 * pad +
+  const fixedHeight =
+    padTop + pad +
     nameLines * namePt * PT * LINE_HEIGHT +
     (extraLines ? gap + extraLines * extraPt * PT * LINE_HEIGHT : 0) +
+    (importerLines ? gap + importerLines * extraPt * PT * LINE_HEIGHT : 0) +
     (hasCode ? barH + (codePt ? 0.3 + codePt * PT * 1.1 : 0) : 0) +
-    (o.price ? gap + pricePt * PT : 0)
+    (o.price ? priceGap + pricePt * PT : 0)
   const body = o.description || hasSections(o)
-  const descLines = body ? Math.max(0, Math.floor((h - used - gap) / (descPt * PT * LINE_HEIGHT))) : 0
+  const descLines = body ? Math.max(0, Math.floor((h - fixedHeight - descGap) / (descPt * PT * LINE_HEIGHT))) : 0
 
   const bars = hasCode ? code128Bars(t.code) : null
   const total = bars ? bars.total + 12 : 0
   const barWidth = total ? Math.min(innerW, total * 0.33) : 0
   const moduleMm = total ? barWidth / total : 0
+  const priceWidth = o.price ? t.priceText.length * pricePt * PT * priceEm : 0
 
   return {
-    pad, gap, namePt, nameLines, descPt, descLines, extraPt, extraLines, barH, codePt, pricePt, barWidth, module: moduleMm,
-    name: textFit(o.name ? t.name : '', innerW / (namePt * PT * CHAR_EM_BOLD), nameLines),
-    description: textFit(body ? t.description : '', innerW / (descPt * PT * CHAR_EM), descLines),
+    pad, padTop, gap, descGap, priceGap, namePt, nameLines, descPt, descLines, extraPt, extraLines, barH, codePt, pricePt,
+    barWidth, module: moduleMm,
+    name: textFit(o.name ? t.name : '', innerW / (namePt * PT * nameEm), nameLines),
+    description: textFit(body ? t.description : '', innerW / (descPt * PT * descEm), descLines),
     extra: textFit(extraText, extraPer, 2),
+    importerLines,
+    importer: textFit(importerText, extraPer, 2),
+    fixedHeight,
+    // A hair over (rounding) is not a problem on paper.
+    heightFits: fixedHeight <= h + 0.2,
+    priceWidth,
+    priceFits: priceWidth <= innerW + 0.2,
   }
 }
 
 export type PriceLabelFit = ReturnType<typeof priceStickerFit> & {
   showName: boolean
-  /** The whole name fits even at the smallest size. */
+  /** The whole name fits (at the automatic size: even at the smallest). */
   name: TextFit
+  priceWidth: number
+  priceFits: boolean
+  heightFits: boolean
 }
 
 /** A „Само цена“ sticker (half a cell): the name above the price, or the price alone. */
 export function priceLabelFit(name: string, priceText: string, o: LabelOptions, w: number, h: number): PriceLabelFit {
   const showName = o.priceName && name.trim() !== ''
-  const f = priceStickerFit(showName ? name : '', priceText, w, h)
+  const auto = priceStickerFit(showName ? name : '', priceText, w, h)
+  // Sizes chosen in pt replace the automatic ones; the gap above the price moves with priceGap.
+  const f = { ...auto, namePt: o.namePt ?? auto.namePt, pricePt: o.pricePt ?? auto.pricePt, gap: Math.max(0, auto.gap + o.priceGap) }
   const innerW = Math.max(1, w - 2 * f.pad)
-  const nameH = h - 2 * f.pad - f.pricePt * PT - f.gap
-  const lines = Math.max(0, Math.floor(nameH / (f.namePt * PT * 1.12)))
-  return { ...f, showName, name: textFit(showName ? name : '', innerW / (f.namePt * PT * CHAR_EM), lines) }
+  const priceEm = o.priceBold ? CHAR_EM_BOLD : CHAR_EM
+  // The name on a sticker is always regular (the sticker's look, as chosen).
+  const nameEm = CHAR_EM
+  const nameH = h - 2 * f.pad - f.pricePt * PT - (showName ? f.gap : 0)
+  const lines = showName ? Math.max(0, Math.floor(nameH / (f.namePt * PT * 1.12))) : 0
+  const priceWidth = priceText.length * f.pricePt * PT * priceEm
+  return {
+    ...f, showName,
+    name: textFit(showName ? name : '', innerW / (f.namePt * PT * nameEm), lines),
+    priceWidth,
+    priceFits: priceWidth <= innerW + 0.2,
+    heightFits: 2 * f.pad + f.pricePt * PT <= h + 0.2,
+  }
 }
 
-export type FitProblem = { field: 'name' | 'description' | 'extra' | 'barcode'; text: string }
+export type FitProblem = { field: 'name' | 'description' | 'extra' | 'importer' | 'barcode' | 'price' | 'height'; text: string }
 
 /** What does not fit on the label, in words for the product form; empty when all is well. */
 export function fitProblems(f: FullLabelFit, o: LabelOptions = DEFAULT_LABEL_OPTIONS): FitProblem[] {
@@ -137,6 +193,9 @@ export function fitProblems(f: FullLabelFit, o: LabelOptions = DEFAULT_LABEL_OPT
     })
   }
   if (!f.extra.fits) out.push({ field: 'extra', text: `Допълнителният ред е ${f.extra.used} знака, събират се около ${f.extra.max}: краят ще се отреже.` })
+  if (!f.importer.fits) out.push({ field: 'importer', text: `Вносителят е ${f.importer.used} знака, събират се около ${f.importer.max}: краят ще се отреже. Съкрати го или намали шрифта на описанието.` })
+  if (!f.heightFits) out.push({ field: 'height', text: 'Заглавието, баркодът и цената заедно са по-високи от етикета: нещо ще се отреже. Намали шрифта, редовете на името или разстоянията.' })
+  if (!f.priceFits) out.push({ field: 'price', text: 'Цената е по-широка от етикета с този шрифт: ще се отреже. Намали шрифта на цената.' })
   if (f.module > 0 && f.module < MIN_MODULE_MM) out.push({ field: 'barcode', text: 'Баркодът е много тесен на този етикет и касата може да не го прочете. Махни го или избери по-голям етикет.' })
   return out
 }
