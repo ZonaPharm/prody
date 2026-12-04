@@ -73,12 +73,6 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
   const inCart = cartCounts(cart.items)
   const dailyHints = useDailyHints(selectedStoreId, userId)
-  const addHinted = (productId: string) => {
-    const product = products.find(p => p.id === productId)
-    if (!product) return false
-    dispatch({ type: 'ADD', product })
-    return true
-  }
 
   const handleAddToCart = (product: Product) => {
     dispatch({ type: 'ADD', product })
@@ -234,8 +228,6 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         hints={dailyHints.hints}
         open={dailyHints.open && !coverAsk && !showPaymentPopup}
         onClose={dailyHints.close}
-        onAdd={addHinted}
-        inCart={inCart}
       />
 
       {/* Payment method popup */}

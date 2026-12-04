@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Check, Lightbulb, Package, Plus } from 'lucide-react'
+import { Lightbulb, Package } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { ProductInfoButton } from '@/components/products/product-info'
@@ -21,19 +21,20 @@ function storage() {
  * to the heading opens it again. Nothing here blocks a sale.
  */
 export function useDailyHints(storeId: string, userId: string) {
-  const [hints, setHints] = useState<DailyHint[]>([])
+  // Kept with the store they are for, so a switch of store shows none until its own arrive.
+  const [got, setGot] = useState<{ store: string; list: DailyHint[] }>({ store: '', list: [] })
+  const hints = got.store === storeId ? got.list : []
   const [day, setDay] = useState('')
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
     if (!storeId) return
     let gone = false
-    setHints([])
     fetch(`/api/pos/hints?store=${storeId}`)
       .then(r => (r.ok ? r.json() : null))
       .then((d: { day: string; hints: DailyHint[] } | null) => {
         if (gone || !d || !d.hints?.length) return
-        setHints(d.hints)
+        setGot({ store: storeId, list: d.hints })
         setDay(d.day)
         if (!storage()?.getItem(hintsClosedKey(userId, storeId, d.day))) setOpen(true)
       })
@@ -68,13 +69,11 @@ export function DailyHintsChip({ count, onClick, className }: { count: number; o
   )
 }
 
-export function DailyHintsDialog({ hints, open, onClose, onAdd, inCart }: {
+/** Only to remind: no button to add, the seller offers them when it fits (Владимир). */
+export function DailyHintsDialog({ hints, open, onClose }: {
   hints: DailyHint[]
   open: boolean
   onClose: () => void
-  /** Adds the product to the cart; false when it is not on the till (no stock). */
-  onAdd: (productId: string) => boolean
-  inCart: Record<string, number>
 }) {
   return (
     <Dialog open={open && hints.length > 0} onOpenChange={o => { if (!o) onClose() }}>
@@ -90,9 +89,7 @@ export function DailyHintsDialog({ hints, open, onClose, onAdd, inCart }: {
         </DialogHeader>
 
         <ul className="-mx-1 max-h-[60vh] space-y-2 overflow-y-auto px-1">
-          {hints.map(h => {
-            const n = inCart[h.product_id] || 0
-            return (
+          {hints.map(h => (
               <li key={h.product_id} className="flex gap-3 rounded-lg border border-slate-200 bg-white p-2.5" data-testid="daily-hint">
                 <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-md bg-slate-100">
                   {h.image_url
@@ -111,23 +108,10 @@ export function DailyHintsDialog({ hints, open, onClose, onAdd, inCart }: {
                   <p className="mt-1 break-words text-[13px] leading-snug text-slate-700">
                     {h.tip ?? 'Отворете „i“ за описанието на продукта.'}
                   </p>
-                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-muted-foreground">в магазина: {h.units} бр.</span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-8 gap-1 px-2.5 text-xs"
-                      onClick={() => onAdd(h.product_id)}
-                    >
-                      {n > 0 ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />}
-                      {n > 0 ? `В количката (${n})` : 'Добави'}
-                    </Button>
-                  </div>
+                  <p className="mt-1.5 text-xs text-muted-foreground">в магазина: {h.units} бр.</p>
                 </div>
               </li>
-            )
-          })}
+          ))}
         </ul>
 
         <Button type="button" className="w-full" onClick={onClose} data-testid="daily-hints-ok">Ясно</Button>
