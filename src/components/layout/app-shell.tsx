@@ -21,6 +21,7 @@ import {
   PackageCheck,
   ListChecks,
   Sparkles,
+  TrendingUp,
 } from 'lucide-react'
 import { SwitchRoleButton } from '@/components/admin/switch-role-button'
 
@@ -51,6 +52,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/tasks': ListChecks,
   '/my-tasks': ListChecks,
   '/assistant': Sparkles,
+  '/ceo': TrendingUp,
 }
 
 export interface ShellNavItem {

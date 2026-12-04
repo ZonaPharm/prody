@@ -35,6 +35,9 @@ type Data = {
   planError: string | null
 }
 
+const TASK_SHORT: Record<TaskKind, string> = {
+  label: 'етикети', pack: 'опаковане', send: 'изпращане', store: 'приемане', problem: 'проблеми',
+}
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
 const eur = (v: number) => `${Math.round(v).toLocaleString('bg-BG')} €`
 const pct = (v: number) => `${v.toLocaleString('bg-BG', { maximumFractionDigits: 1 })} %`
@@ -217,72 +220,126 @@ export function PeriodBoard({ today }: { today: string }) {
   )
 }
 
-/** Each employee: turnover for the period and the tasks they did or were given. */
+/**
+ * Each employee, in two simple lists (Владимир, 2026-12-04: „много е
+ * неразбираемо“): who sold how much, and who did how many delivery tasks and
+ * how many of them on time. One number per person, a bar, one line in words.
+ */
 function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: string; storeName: (id: string | null) => string }) {
-  const sales = data.bySeller.rows
-  const tasks = data.tasks?.people || {}
-  const ids = new Set([...Object.keys(sales), ...Object.keys(tasks)])
-  const list = data.people
-    .filter(p => ids.has(p.id))
-    .sort((a, b) => (sales[b.id]?.revenue || 0) - (sales[a.id]?.revenue || 0)
-      || (tasks[b.id]?.done || 0) - (tasks[a.id]?.done || 0)
-      || a.name.localeCompare(b.name, 'bg'))
+  const [tab, setTab] = useState<'sales' | 'tasks'>('sales')
+  const byId = new Map(data.people.map(p => [p.id, p]))
+  const sub = (id: string) => {
+    const p = byId.get(id)
+    return [p?.store_id ? storeName(p.store_id) : '', p && !p.active ? 'неактивен' : ''].filter(Boolean).join(' · ')
+  }
+  const name = (id: string) => byId.get(id)?.name ?? '—'
+
+  const sales = Object.entries(data.bySeller.rows)
+    .filter(([, s]) => s.revenue > 0)
+    .sort((a, b) => b[1].revenue - a[1].revenue)
+  const total = data.bySeller.total.revenue
+  const top = sales[0]?.[1].revenue || 1
+
+  const tasks = Object.entries(data.tasks?.people || {})
+    .filter(([, t]) => t.done > 0 || t.assignedOpen > 0)
+    .sort((a, b) => b[1].done - a[1].done || b[1].assignedOpen - a[1].assignedOpen)
+  const noDeadlines = Object.keys(data.deadlines).length === 0
 
   return (
     <section className="space-y-3">
-      <SectionTitle count={list.length ? `${list.length} души` : undefined}>Служители</SectionTitle>
-      <Meta>Оборотът е от продажбите, които човекът е записал. „Свършени“ са стъпките от доставките, които е отметнал в периода; „в срок“ е спрямо сроковете по-долу. „На негово име“ са задачите, които е поел с „Поемам“, и курсовете, в които е шофьор или предава на куриера; закъснелите се броят на него, който и да ги е довършил.</Meta>
-      <Card><CardContent className="divide-y p-0">
-        {list.length === 0 ? <Empty>Няма продажби и задачи за периода.</Empty> : list.map(p => {
-          const s = sales[p.id]
-          const t = tasks[p.id]
-          const share = s && data.bySeller.total.revenue > 0 ? (s.revenue / data.bySeller.total.revenue) * 100 : null
-          return (
-            <div key={p.id} className="grid gap-3 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(10rem,1fr)_2fr_2fr]">
-              <div className="min-w-0">
-                <div className="truncate font-medium text-slate-900">{p.name}{!p.active && <span className="ml-1 text-xs font-normal text-slate-500">(неактивен)</span>}</div>
-                {p.store_id && <Meta>{storeName(p.store_id)}</Meta>}
-              </div>
-              <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {s ? <>
-                  <Figure label="Оборот">{eur(s.revenue)} <PctBadge value={s.changePct} title={`${prevLabel}: ${eur(s.prevRevenue)}`} /></Figure>
-                  <Figure label="Дял">{share == null ? '—' : pct(Math.round(share * 10) / 10)}</Figure>
-                  <Figure label="Бройки">{s.units.toLocaleString('bg-BG')}</Figure>
-                  <Figure label="Дни с продажби">{s.days}</Figure>
-                  <Figure label="Печалба">{s.profit == null ? '—' : eur(s.profit)}</Figure>
-                </> : <Meta className="self-center">Без продажби</Meta>}
-              </div>
-              <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {t ? <>
-                  <Figure label="Свършени">
-                    {t.done}
-                    {t.done > 0 && (t.onTime + t.late) > 0 && (
-                      <span className={cn('ml-1.5 text-xs font-normal', t.late ? 'text-red-700' : 'text-emerald-700')}>
-                        {t.onTime} в срок{t.late ? `, ${t.late} закъснели` : ''}
-                      </span>
+      <SectionTitle>Служители</SectionTitle>
+      <div className="inline-flex rounded-lg border bg-white p-0.5" role="tablist">
+        {([['sales', 'Продажби'], ['tasks', 'Задачи']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={cn('h-9 rounded-md px-4 text-sm font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'sales' ? (
+        <>
+          <Meta>Колко е продал всеки за периода. Стрелката е промяната {prevLabel}.</Meta>
+          <Card><CardContent className="divide-y p-0">
+            {sales.length === 0 ? <Empty>Няма продажби за периода.</Empty> : sales.map(([id, s], i) => {
+              const share = total > 0 ? Math.round((s.revenue / total) * 1000) / 10 : null
+              return (
+                <div key={id} className="space-y-2 px-3 py-3 sm:px-4">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 w-5 shrink-0 text-right text-sm tabular-nums text-slate-400">{i + 1}.</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-slate-900">{name(id)}</div>
+                      {sub(id) && <Meta>{sub(id)}</Meta>}
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="text-lg font-semibold tabular-nums text-slate-900">{eur(s.revenue)}</div>
+                      <PctBadge value={s.changePct} title={`${prevLabel}: ${eur(s.prevRevenue)}`} />
+                    </div>
+                  </div>
+                  <div className="ml-8 space-y-1">
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(2, (s.revenue / top) * 100)}%` }} />
+                    </div>
+                    <Meta>
+                      {[share == null ? '' : `${pct(share)} от целия оборот`, `${s.units.toLocaleString('bg-BG')} бр.`,
+                        s.profit == null ? '' : `печалба ${eur(s.profit)}`].filter(Boolean).join(' · ')}
+                    </Meta>
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent></Card>
+        </>
+      ) : data.tasksError ? (
+        <Note tone="warn">{data.tasksError}</Note>
+      ) : (
+        <>
+          <Meta>
+            Колко задачи от доставките е свършил всеки за периода и колко от тях навреме.
+            Закъснялата задача се брои на този, който я е поел с „Поемам“.
+          </Meta>
+          {noDeadlines && <Note>Сроковете още не са зададени, затова няма „навреме“ и „закъсняла“. Задайте ги в „Срокове и закъснения“ по-долу.</Note>}
+          <Card><CardContent className="divide-y p-0">
+            {tasks.length === 0 ? <Empty>Няма свършени задачи за периода.</Empty> : tasks.map(([id, t]) => {
+              const kinds = TASK_KINDS.filter(k => t.byKind[k]).map(k => `${TASK_SHORT[k]} ${t.byKind[k]}`).join(' · ')
+              const sum = t.onTime + t.late + t.noDeadline || 1
+              return (
+                <div key={id} className="space-y-2 px-3 py-3 sm:px-4">
+                  <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-slate-900">{name(id)}</div>
+                      {sub(id) && <Meta>{sub(id)}</Meta>}
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="text-lg font-semibold tabular-nums text-slate-900">{t.done}</div>
+                      <Meta>свършени</Meta>
+                    </div>
+                  </div>
+                  {t.done > 0 && (
+                    <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                      <div className="h-full bg-emerald-500" style={{ width: `${(t.onTime / sum) * 100}%` }} />
+                      <div className="h-full bg-red-500" style={{ width: `${(t.late / sum) * 100}%` }} />
+                      <div className="h-full bg-slate-300" style={{ width: `${(t.noDeadline / sum) * 100}%` }} />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    {t.onTime > 0 && <span className="text-emerald-700">{t.onTime} навреме</span>}
+                    {t.late > 0 && <span className="font-medium text-red-700">{t.late} закъснели</span>}
+                    {t.noDeadline > 0 && !noDeadlines && <span className="text-slate-600">{t.noDeadline} без срок</span>}
+                    {t.assignedOpen > 0 && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">Чака го сега: {t.assignedOpen}</span>
                     )}
-                  </Figure>
-                  {t.assigned > 0 && (
-                    <Figure label="На негово име">
-                      {t.assigned}
-                      {(t.assignedOpen > 0 || t.assignedLate > 0) && <span className={cn('ml-1.5 text-xs font-normal', t.assignedLate ? 'text-red-700' : 'text-slate-600')}>
-                        {[t.assignedOpen > 0 ? `${t.assignedOpen} чакат` : '', t.assignedLate ? `${t.assignedLate} след срока` : ''].filter(Boolean).join(', ')}
-                      </span>}
-                    </Figure>
-                  )}
-                  {Object.keys(t.byKind).length > 0 && (
-                    <Figure label="Какво">
-                      <span className="text-xs font-normal text-slate-700">
-                        {TASK_KINDS.filter(k => t.byKind[k]).map(k => `${TASK_LABEL[k].toLowerCase()} ${t.byKind[k]}`).join(', ')}
-                      </span>
-                    </Figure>
-                  )}
-                </> : <Meta className="self-center">Без задачи</Meta>}
-              </div>
-            </div>
-          )
-        })}
-      </CardContent></Card>
+                    {t.assignedLate > 0 && (
+                      <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-800">Поети от него, закъснели: {t.assignedLate}</span>
+                    )}
+                  </div>
+                  {kinds && <Meta>{kinds}</Meta>}
+                </div>
+              )
+            })}
+          </CardContent></Card>
+        </>
+      )}
     </section>
   )
 }
