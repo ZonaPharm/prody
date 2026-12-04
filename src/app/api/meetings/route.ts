@@ -3,16 +3,18 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { isMissingDbObject } from '@/lib/ceo/gate'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
-import { scheduleSchema, sofiaToIso, startsTooEarly } from '@/lib/meetings/meetings'
-import { createMeeting } from '@/lib/meetings/data'
+import { requestError, scheduleSchema, sofiaToIso, startsTooEarly } from '@/lib/meetings/meetings'
+import { adminsOf, createMeeting, listPeople } from '@/lib/meetings/data'
 import { meetingsUser } from '@/lib/meetings/api-user'
 
-/** „Насрочи среща“: admins (the CEO is always an admin) only. */
+/**
+ * „Насрочи среща“: admins (the CEO is always an admin) invite anyone. Everyone
+ * else may ask for a meeting with admins only („Поискай среща“).
+ */
 export async function POST(request: Request) {
   if (!meetingsEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const me = await meetingsUser()
   if (!me) return NextResponse.json({ error: 'Влез отново в Prody и опитай пак.' }, { status: 401 })
-  if (me.role !== 'admin') return NextResponse.json({ error: 'Само администратор насрочва срещи.' }, { status: 403 })
 
   const body = await parseBody(request, scheduleSchema)
   if (!body.ok) return body.response
@@ -22,9 +24,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Този час вече мина. Избери по-късен.' }, { status: 400 })
   }
 
+  const admin = createAdminClient()
   try {
+    if (me.role !== 'admin') {
+      const admins = new Set(adminsOf(await listPeople(admin)).map(p => p.id))
+      const err = requestError(v.audience, v.invitees, admins, me.id)
+      if (err) return NextResponse.json({ error: err }, { status: 403 })
+    }
     const meeting = await createMeeting(
-      createAdminClient(),
+      admin,
       { title: v.title, notes: v.notes ?? null, starts_at: starts, duration_min: v.duration_min, audience: v.audience, invitees: v.invitees },
       { id: me.id, name: me.display_name },
     )

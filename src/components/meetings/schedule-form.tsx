@@ -23,14 +23,19 @@ function nextHour(): { date: string; time: string } {
  * „Насрочи среща“ (admins): theme, day, hour, how long, who. „Всички“ invites
  * everyone active; „Избрани“ shows people by store, with a tick per store.
  */
-export function ScheduleForm({ people, onDone }: { people: Person[]; onDone: () => void }) {
+export function ScheduleForm({ people, onDone, request = false }: {
+  people: Person[]
+  onDone: () => void
+  /** „Поискай среща“ (not an admin): only admins can be chosen, no „Всички“. */
+  request?: boolean
+}) {
   const router = useRouter()
   const [start] = useState(nextHour)
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(start.date)
   const [time, setTime] = useState(start.time)
   const [duration, setDuration] = useState(60)
-  const [audience, setAudience] = useState<'all' | 'some'>('all')
+  const [audience, setAudience] = useState<'all' | 'some'>(request ? 'some' : 'all')
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
@@ -39,11 +44,11 @@ export function ScheduleForm({ people, onDone }: { people: Person[]; onDone: () 
   const groups = useMemo(() => {
     const m = new Map<string, Person[]>()
     for (const p of people) {
-      const key = p.store ?? 'Без магазин'
+      const key = request ? 'Администратори' : p.store ?? 'Без магазин'
       m.set(key, [...(m.get(key) ?? []), p])
     }
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'bg'))
-  }, [people])
+  }, [people, request])
 
   function toggle(ids: string[], on: boolean) {
     setChosen(prev => {
@@ -83,12 +88,13 @@ export function ScheduleForm({ people, onDone }: { people: Person[]; onDone: () 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border bg-white p-4 shadow-sm">
       <p className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <CalendarPlus className="h-5 w-5 text-primary" />Насрочи среща
+        <CalendarPlus className="h-5 w-5 text-primary" />{request ? 'Поискай среща с администратор' : 'Насрочи среща'}
       </p>
 
       <label className="block space-y-1">
         <span className="text-sm font-medium">Тема</span>
-        <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Например: Нови продукти за декември" maxLength={200} required />
+        <Input value={title} onChange={e => setTitle(e.target.value)}
+          placeholder={request ? 'Например: Не мога да приема пратка' : 'Например: Нови продукти за декември'} maxLength={200} required />
       </label>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -113,8 +119,8 @@ export function ScheduleForm({ people, onDone }: { people: Person[]; onDone: () 
       </div>
 
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Кой да влезе</legend>
-        <div className="flex flex-wrap gap-2">
+        <legend className="text-sm font-medium">{request ? 'С кого' : 'Кой да влезе'}</legend>
+        {!request && <div className="flex flex-wrap gap-2">
           {(['all', 'some'] as const).map(a => (
             <button
               key={a}
@@ -127,7 +133,7 @@ export function ScheduleForm({ people, onDone }: { people: Person[]; onDone: () 
               {a === 'all' ? `Всички (${people.length})` : 'Избрани хора'}
             </button>
           ))}
-        </div>
+        </div>}
         {audience === 'some' && (
           <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border bg-slate-50 p-3">
             {groups.map(([store, list]) => {
@@ -168,7 +174,7 @@ export function ScheduleForm({ people, onDone }: { people: Person[]; onDone: () 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={onDone} disabled={busy}>Откажи</Button>
         <Button type="submit" disabled={busy}>
-          {busy && <Loader2 className="animate-spin" />}Насрочи
+          {busy && <Loader2 className="animate-spin" />}{request ? 'Поискай' : 'Насрочи'}
         </Button>
       </div>
     </form>

@@ -2,7 +2,11 @@ import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { meetingsConfig, meetingsEnabled, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from './jitsi'
 import {
+  canCancel,
   canJoin,
+  helpTitle,
+  meetingHelpText,
+  requestError,
   meetingInvitedText,
   meetingsAreaOf,
   meetingState,
@@ -187,5 +191,27 @@ describe('the rest', () => {
     expect(meetingsAreaOf({ role: 'admin' })).toBe('admin')
     expect(meetingsAreaOf({ role: 'seller', roles: ['office', 'driver'] })).toBe('admin')
     expect(meetingsAreaOf({ role: 'seller', roles: ['seller'] })).toBe('seller')
+  })
+})
+
+describe('help from a store', () => {
+  const admins = new Set(['a1', 'a2'])
+  it('someone in a store may ask for a meeting with admins only', () => {
+    expect(requestError('some', ['a1', 'me'], admins, 'me')).toBeNull()
+    expect(requestError('some', ['a1', 's2'], admins, 'me')).toBe('Можеш да поканиш само администратори.')
+    expect(requestError('all', [], admins, 'me')).toBe('Можеш да поканиш само администратори.')
+    expect(requestError('some', ['me'], admins, 'me')).toBe('Избери поне един администратор.')
+  })
+  it('whoever scheduled a meeting may cancel it, as may any admin', () => {
+    expect(canCancel({ created_by: 'me' }, { id: 'me', admin: false })).toBe(true)
+    expect(canCancel({ created_by: 'other' }, { id: 'me', admin: false })).toBe(false)
+    expect(canCancel({ created_by: 'other' }, { id: 'me', admin: true })).toBe(true)
+  })
+  it('the admins read who needs help and where', () => {
+    expect(helpTitle('Петя', 'Ботев')).toBe('Помощ за Петя (Ботев)')
+    expect(helpTitle('Петя', null)).toBe('Помощ за Петя')
+    const t = meetingHelpText(meeting({ notes: 'Не мога да приема пратка' }), 'Петя')
+    expect(t).toMatchObject({ kind: 'meeting_invited', title: 'Петя иска помощ сега' })
+    expect(t.body).toContain('Не мога да приема пратка')
   })
 })

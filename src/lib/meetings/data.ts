@@ -1,6 +1,6 @@
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
-import { meetingCancelledText, meetingInvitedText, meetingsAreaOf, meetingsHref, newRoomName, type Meeting } from './meetings'
+import { HELP_MIN, helpTitle, meetingCancelledText, meetingHelpText, meetingInvitedText, meetingsAreaOf, meetingsHref, newRoomName, type Meeting } from './meetings'
 
 /**
  * Reads and writes of „Срещи“ (migration 20261210_meetings). The tables are for
@@ -83,6 +83,10 @@ export async function listPeople(admin: Db): Promise<Person[]> {
     .sort((a, b) => a.name.localeCompare(b.name, 'bg'))
 }
 
+export function adminsOf(people: Person[]): Person[] {
+  return people.filter(p => p.roles.includes('admin'))
+}
+
 export type Attendance = { invited: { id: string; name: string }[]; joined: Map<string, string> }
 
 /** Who is invited to these meetings and when each first pressed „Влез“. */
@@ -146,6 +150,7 @@ export async function createMeeting(
   admin: Db,
   input: { title: string; notes: string | null; starts_at: string; duration_min: number; audience: 'all' | 'some'; invitees: string[] },
   creator: { id: string; name: string | null },
+  opts: { help?: boolean } = {},
 ): Promise<Meeting> {
   const people = await listPeople(admin)
   const active = new Set(people.map(p => p.id))
@@ -159,7 +164,7 @@ export async function createMeeting(
       notes: input.notes || null,
       starts_at: input.starts_at,
       duration_min: input.duration_min,
-      room: newRoomName(),
+      room: opts.help ? newRoomName().replace('prody-', 'prody-help-') : newRoomName(),
       audience: input.audience,
       created_by: creator.id,
     })
@@ -179,8 +184,47 @@ export async function createMeeting(
     }
   }
 
-  await notify(admin, meeting, invitees.filter(id => id !== creator.id), meetingInvitedText(meeting, creator.name, sofiaToday()))
+  await notify(admin, meeting, invitees.filter(id => id !== creator.id),
+    opts.help ? meetingHelpText(meeting, creator.name || '—') : meetingInvitedText(meeting, creator.name, sofiaToday()))
   return meeting
+}
+
+/**
+ * „Искам помощ сега“: a meeting from now on with every active admin. A second
+ * press within the half hour gives the same meeting, not a new one.
+ */
+export async function requestHelp(
+  admin: Db,
+  me: { id: string; name: string; store: string | null },
+  note: string | null,
+): Promise<Meeting> {
+  const since = new Date(Date.now() - HELP_MIN * 60_000).toISOString()
+  const { data: open, error } = await admin
+    .from('meetings')
+    .select(SELECT)
+    .eq('created_by', me.id)
+    .like('room', 'prody-help-%')
+    .is('cancelled_at', null)
+    .gte('starts_at', since)
+    .order('starts_at', { ascending: false })
+    .limit(1)
+  if (error) throw error
+  if (open && open.length) return toMeeting(open[0])
+
+  const admins = adminsOf(await listPeople(admin)).map(p => p.id)
+  return createMeeting(
+    admin,
+    {
+      title: helpTitle(me.name, me.store),
+      notes: note,
+      starts_at: new Date().toISOString(),
+      duration_min: HELP_MIN,
+      audience: 'some',
+      invitees: admins,
+    },
+    { id: me.id, name: me.name },
+    { help: true },
+  )
 }
 
 /** Cancels the meeting (it stays in the list as „Отменена“) and tells the invited. */

@@ -44,7 +44,7 @@ function loadScript(domain: string): Promise<void> {
   return p
 }
 
-export function MeetingRoom({ ticket, onClose }: { ticket: RoomTicket; onClose: () => void }) {
+export function MeetingRoom({ ticket, onClose, tip }: { ticket: RoomTicket; onClose: () => void; tip?: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
 
@@ -103,6 +103,7 @@ export function MeetingRoom({ ticket, onClose }: { ticket: RoomTicket; onClose: 
           <X />Излез
         </Button>
       </div>
+      {tip && <p className="bg-amber-100 px-3 py-2 text-sm text-amber-950">{tip}</p>}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
         {state === 'loading' && (

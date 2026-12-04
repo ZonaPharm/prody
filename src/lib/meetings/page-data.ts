@@ -2,22 +2,28 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { sofiaToday } from '@/lib/date-utils'
 import { isCeo } from '@/lib/roles'
 import type { AppUser } from '@/lib/auth'
-import { endsAt, meetingState, sofiaDayOf, sofiaHHMM, type Meeting, type MeetingState } from './meetings'
+import { canCancel, endsAt, meetingState, sofiaDayOf, sofiaHHMM, type Meeting, type MeetingState } from './meetings'
 import { whenText } from '@/lib/deliveries/notify-text'
-import { getAttendance, listMeetings, listPeople, type Person } from './data'
+import { adminsOf, getAttendance, listMeetings, listPeople, type Person } from './data'
 
 export type MeetingItem = Meeting & {
   state: MeetingState
   when: string
   /** HH:MM of the planned end. */
   until: string
+  /** Admins, and whoever scheduled it. */
+  canCancel: boolean
   /** Shown to the CEO and to whoever scheduled it. */
   attendance?: { invited: { id: string; name: string; joined_at: string | null }[] }
 }
 
 export type MeetingsPageData = {
   area: 'admin' | 'seller'
+  /** Admins: „Насрочи среща“ with anyone. */
   canSchedule: boolean
+  /** Everyone else: „Искам помощ сега“ and „Поискай среща“ with admins. */
+  canRequest: boolean
+  /** Who can be invited: everyone for admins, the admins for the rest. */
   people: Person[]
   items: MeetingItem[]
   /** Set when the tables are missing (migration not run yet). */
@@ -38,7 +44,7 @@ export async function loadMeetingsPage(user: AppUser, area: 'admin' | 'seller'):
   try {
     const [meetings, people] = await Promise.all([
       listMeetings(admin, { userId: user.id, all: isAdmin }, since),
-      isAdmin ? listPeople(admin) : Promise.resolve([] as Person[]),
+      listPeople(admin),
     ])
     const ceo = isCeo(user)
     const seeAttendance = meetings.filter(m => ceo || m.created_by === user.id).map(m => m.id)
@@ -48,6 +54,7 @@ export async function loadMeetingsPage(user: AppUser, area: 'admin' | 'seller'):
       return {
         ...m,
         state: meetingState(m, now, today),
+        canCancel: canCancel(m, { id: user.id, admin: isAdmin }),
         when: whenText(sofiaDayOf(m.starts_at), sofiaHHMM(m.starts_at), today),
         until: sofiaHHMM(endsAt(m)),
         attendance: a
@@ -55,10 +62,10 @@ export async function loadMeetingsPage(user: AppUser, area: 'admin' | 'seller'):
           : undefined,
       }
     })
-    return { area, canSchedule: isAdmin, people, items }
+    return { area, canSchedule: isAdmin, canRequest: !isAdmin, people: isAdmin ? people : adminsOf(people), items }
   } catch (e) {
     console.error('meetings: page load failed:', e instanceof Error ? e.message : JSON.stringify(e))
-    return { area, canSchedule: false, people: [], items: [], notReady: true }
+    return { area, canSchedule: false, canRequest: false, people: [], items: [], notReady: true }
   }
 }
 

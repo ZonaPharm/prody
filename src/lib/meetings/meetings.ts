@@ -145,6 +145,45 @@ export function meetingInvitedText(m: Meeting, by: string | null, today: string)
   }
 }
 
+/** „Искам помощ“: a meeting that starts now, for HELP_MIN minutes, with the admins. */
+export const HELP_MIN = 30
+
+export const helpSchema = z.object({
+  note: z.string().trim().max(300, 'Напиши по-кратко').optional().nullable(),
+})
+
+export function helpTitle(name: string, store: string | null): string {
+  return `Помощ за ${name}${store ? ` (${store})` : ''}`.slice(0, 200)
+}
+
+export function meetingHelpText(m: Meeting, name: string): NotificationText {
+  return {
+    kind: 'meeting_invited',
+    title: `${name} иска помощ сега`.slice(0, 300),
+    body: [m.notes, 'Влез в срещата от известието или от „Задачи“. Служителят ще сподели екрана си.']
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 2000),
+  }
+}
+
+/**
+ * Someone who is not an admin may ask for a meeting only with admins (and
+ * themselves): „Поискай среща“. Returns an error text, or null when fine.
+ */
+export function requestError(audience: 'all' | 'some', invitees: string[], adminIds: Set<string>, self: string): string | null {
+  if (audience !== 'some') return 'Можеш да поканиш само администратори.'
+  const others = invitees.filter(id => id !== self)
+  if (others.length === 0) return 'Избери поне един администратор.'
+  if (others.some(id => !adminIds.has(id))) return 'Можеш да поканиш само администратори.'
+  return null
+}
+
+/** Who may cancel: admins, and whoever scheduled it. */
+export function canCancel(m: Pick<Meeting, 'created_by'>, who: { id: string; admin: boolean }): boolean {
+  return who.admin || m.created_by === who.id
+}
+
 export function meetingCancelledText(m: Meeting, today: string): NotificationText {
   return {
     kind: 'meeting_cancelled',

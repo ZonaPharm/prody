@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CalendarClock, CalendarPlus, Check, Loader2, Minus, Users, Video } from 'lucide-react'
+import { CalendarClock, CalendarPlus, Check, LifeBuoy, Loader2, Minus, Users, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Empty, Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import type { MeetingItem, MeetingsPageData } from '@/lib/meetings/page-data'
@@ -21,6 +22,7 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{ id: string; text: string } | null>(null)
   const [scheduling, setScheduling] = useState(false)
+  const [helpNote, setHelpNote] = useState('')
   const autoJoined = useRef(false)
 
   const join = useCallback(async (meetingId: string | null) => {
@@ -45,6 +47,31 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
       setBusy(null)
     }
   }, [])
+
+  // „Искам помощ сега“: a meeting with the admins starts now; open it at once.
+  async function askHelp() {
+    setBusy('help')
+    setError(null)
+    try {
+      const res = await fetch('/api/meetings/help', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: helpNote || null }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError({ id: 'help', text: json.error || 'Не мина. Опитай пак.' })
+        setBusy(null)
+        return
+      }
+      setHelpNote('')
+      router.refresh()
+      await join(json.id)
+    } catch {
+      setError({ id: 'help', text: 'Няма връзка. Опитай пак.' })
+      setBusy(null)
+    }
+  }
 
   // From „Задачи“ or a notification: open the meeting at once when it can be entered.
   useEffect(() => {
@@ -73,7 +100,34 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
 
       {data.notReady && <Note tone="warn">Срещите още не са включени в базата. Кажи на администратора.</Note>}
 
-      {scheduling && <ScheduleForm people={data.people} onDone={() => setScheduling(false)} />}
+      {scheduling && <ScheduleForm people={data.people} request={!data.canSchedule} onDone={() => setScheduling(false)} />}
+
+      {data.canRequest && !scheduling && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm">
+          <div className="flex gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+              <LifeBuoy className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-base font-semibold text-slate-900">Нужна ти е помощ?</p>
+              <p className="text-sm text-slate-700">
+                Администраторите получават известие и влизат при теб. Покажи им екрана си с „Сподели екрана“.
+              </p>
+              <Input value={helpNote} onChange={e => setHelpNote(e.target.value)} maxLength={300}
+                placeholder="Какво не става? (по желание)" className="bg-white" />
+            </div>
+          </div>
+          <div className="mt-3 flex flex-col gap-2 sm:ml-14 sm:flex-row">
+            <Button className="h-11 bg-amber-600 hover:bg-amber-700 sm:px-6" onClick={askHelp} disabled={busy !== null}>
+              {busy === 'help' ? <Loader2 className="animate-spin" /> : <LifeBuoy />}Искам помощ сега
+            </Button>
+            <Button variant="outline" className="h-11 bg-white" onClick={() => setScheduling(true)} disabled={busy !== null}>
+              <CalendarPlus />Поискай среща за по-късно
+            </Button>
+          </div>
+          {error?.id === 'help' && <p className="mt-2 text-sm text-red-700 sm:ml-14" role="alert">{error.text}</p>}
+        </section>
+      )}
 
       <section className="rounded-xl border border-primary/30 bg-white p-4 shadow-sm">
         <div className="flex gap-3">
@@ -102,7 +156,7 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
         ) : (
           <ul className="space-y-3">
             {upcoming.map(m => (
-              <MeetingCard key={m.id} m={m} canManage={data.canSchedule} highlight={m.id === joinId}
+              <MeetingCard key={m.id} m={m} canManage={data.canSchedule} canCancel={m.canCancel} highlight={m.id === joinId}
                 busy={busy === m.id} disabled={busy !== null} error={error?.id === m.id ? error.text : null}
                 onJoin={() => join(m.id)} onChanged={() => router.refresh()} />
             ))}
@@ -115,7 +169,7 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
           <SectionTitle><span id="meetings-past">Минали и отменени</span></SectionTitle>
           <ul className="space-y-3">
             {past.map(m => (
-              <MeetingCard key={m.id} m={m} canManage={false} highlight={m.id === joinId}
+              <MeetingCard key={m.id} m={m} canManage={false} canCancel={false} highlight={m.id === joinId}
                 busy={false} disabled onJoin={() => {}} onChanged={() => {}} error={null} />
             ))}
           </ul>
@@ -124,14 +178,23 @@ export function MeetingsView({ data, joinId }: { data: MeetingsPageData; joinId?
 
       <Hint small>За презентация: от компютър натисни „Сподели екрана“ в долната лента на срещата. На телефона другите виждат екрана ти.</Hint>
 
-      {ticket && <MeetingRoom ticket={ticket} onClose={() => { setTicket(null); router.refresh() }} />}
+      {ticket && (
+        <MeetingRoom
+          ticket={ticket}
+          tip={data.canRequest && ticket.room.startsWith('prody-help-')
+            ? 'Натисни „Сподели екрана“ в долната лента, за да види администраторът какво виждаш. Става от компютър; на телефон браузърът обикновено не го позволява.'
+            : undefined}
+          onClose={() => { setTicket(null); router.refresh() }}
+        />
+      )}
     </div>
   )
 }
 
-function MeetingCard({ m, canManage, highlight, busy, disabled, error, onJoin, onChanged }: {
+function MeetingCard({ m, canManage, canCancel, highlight, busy, disabled, error, onJoin, onChanged }: {
   m: MeetingItem
   canManage: boolean
+  canCancel: boolean
   highlight: boolean
   busy: boolean
   disabled: boolean
@@ -215,10 +278,10 @@ function MeetingCard({ m, canManage, highlight, busy, disabled, error, onJoin, o
           ) : (
             <p className="text-sm text-slate-600">„Влез“ светва 15 минути преди началото.</p>
           )}
-          {canManage && !confirm && (
+          {canCancel && !confirm && (
             <Button variant="outline" className="h-11" onClick={() => setConfirm(true)}>Отмени срещата</Button>
           )}
-          {canManage && confirm && (
+          {canCancel && confirm && (
             <span className="flex flex-wrap items-center gap-2">
               <Button variant="destructive" className="h-11" onClick={cancel} disabled={cancelling}>
                 {cancelling && <Loader2 className="animate-spin" />}Да, отмени
