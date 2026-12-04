@@ -22,7 +22,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
 import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
 import { factoryBarcodeProblem, normalizeCode } from '@/lib/barcodes'
-import { labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
+import { IMPORTER_MAX, importerSuggestions, labelOptionsOf, labelOptionsToStore, type LabelOptions } from '@/lib/labels/options'
 import { plainText } from '@/lib/labels/sheet'
 import { LabelPreviewPanel, LabelSettings, labelCheck } from '@/components/products/label-settings'
 import { labelKindOf, type LabelKind } from '@/lib/label-kind'
@@ -56,6 +56,7 @@ interface ProductFormProps {
     source?: string | null
     source_url?: string | null
     source_order_date?: string | null
+    importer?: string | null
     status?: string
     quantity_on_hand?: number
     min_quantity?: number
@@ -104,6 +105,9 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
   const [categoryId, setCategoryId] = useState(initialData?.category_id || '__none__')
   const [source, setSource] = useState(initialData?.source || inDelivery?.defaultSource || '')
   const [sourceUrl, setSourceUrl] = useState(initialData?.source_url || '')
+  const [importer, setImporter] = useState(initialData?.importer || '')
+  /** Importers already typed on other products, offered while typing. */
+  const [importerList, setImporterList] = useState<string[]>([])
   const [sourceOrderDate, setSourceOrderDate] = useState(() =>
     initialOrderDate(initialData?.source_order_date, !initialData?.id, sofiaToday())
   )
@@ -144,10 +148,16 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
   const labelFace = productLabelFace({
     name, description, wp_short_description: wpShortDescription,
     wp_usage: wpUsage, wp_ingredients: wpIngredients, wp_warnings: wpWarnings,
-    price, barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku,
+    price, barcode, internal_barcode: initialData?.internal_barcode, sku: initialData?.sku, importer,
   }, labelOptions)
   const labelInfo = labelCheck(labelFace, labelKind, labelOptions)
   const labelProblems = labelInfo.problems
+
+  useEffect(() => {
+    // Without the column (migration 20261204_product_importer not run yet) the read fails: no suggestions.
+    ;(createClient().from('products') as any).select('importer').not('importer', 'is', null).limit(1000)
+      .then(({ data }: { data: { importer: string | null }[] | null }) => setImporterList(importerSuggestions(data ?? [])))
+  }, [])
 
   useEffect(() => {
     fetch('/api/woocommerce/categories')
@@ -261,6 +271,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         source: source.trim() || null,
         source_url: sourceUrl.trim() || null,
         source_order_date: sourceOrderDate || null,
+        importer: importer.replace(/\s+/g, ' ').trim().slice(0, IMPORTER_MAX) || null,
         status,
         min_quantity: minQuantity ? parseInt(minQuantity, 10) : 5,
         // The internal code is the database's; only the factory barcode is ours to set.
@@ -289,11 +300,11 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
 
       let productId: string
 
-      // Until migrations 20261112_product_label_kind and 20261202_product_label_options
-      // run, the database has no label_kind / label_options: save without them rather
-      // than not at all.
+      // Until migrations 20261112_product_label_kind, 20261202_product_label_options and
+      // 20261204_product_importer run, the database has no label_kind / label_options /
+      // importer: save without them rather than not at all.
       const withoutMissingLabelKind = (error: { code?: string; message?: string } | null) => {
-        for (const col of ['label_options', 'label_kind']) {
+        for (const col of ['importer', 'label_options', 'label_kind']) {
           if (error?.code === 'PGRST204' && new RegExp(col).test(error.message ?? '') && col in payload) {
             delete payload[col]
             return true
@@ -611,6 +622,14 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         </div>
       </div>
 
+      <div className="space-y-2">
+        <Label htmlFor="importer">Вносител</Label>
+        <Input id="importer" className="max-w-xl" value={importer} maxLength={IMPORTER_MAX} list="importer_list"
+          onChange={(e) => setImporter(e.target.value)} placeholder="Например: Арома ЕООД, София" />
+        <datalist id="importer_list">{importerList.map(v => <option key={v} value={v} />)}</datalist>
+        <Meta>По избор. Дали да е на етикета и къде, се избира в таб „Етикет“.</Meta>
+      </div>
+
       {/* Row 5: Description + AI button, and the label as it will print while the name and
           the description are typed: side by side on a computer, the label under it on a phone. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
@@ -713,7 +732,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
 
         <TabsContent value="label" className="pt-4">
           <LabelSettings face={labelFace} kind={labelKind} options={labelOptions} onChange={setLabelOptions} oldText={oldLabelText}
-            sectionTexts={{ usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }} />
+            sectionTexts={{ usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }} importer={importer} />
         </TabsContent>
 
         <TabsContent value="website" className="space-y-4 pt-4">

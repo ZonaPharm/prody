@@ -57,6 +57,9 @@ export type FullLabelFit = {
   name: TextFit
   description: TextFit
   extra: TextFit
+  /** The „Вносител: …“ line (set to print and filled in), up to 2 lines. */
+  importerLines: number
+  importer: TextFit
   /** Height everything but the description takes, mm; over the label's height: something is cut. */
   fixedHeight: number
   heightFits: boolean
@@ -66,7 +69,14 @@ export type FullLabelFit = {
 }
 
 /** `description` is the whole text under the name: the description and the chosen shop texts (labelBodyText). */
-export type LabelText = { name: string; description: string; code: string; priceText: string }
+export type LabelText = {
+  name: string
+  description: string
+  code: string
+  priceText: string
+  /** The importer line as printed (importerLine), '' when it is not on the label. */
+  importer?: string
+}
 
 /**
  * How a full label of w × h mm (the face: already turned, see faceSize) is laid out with
@@ -100,11 +110,15 @@ export function fullLabelFit(t: LabelText, o: LabelOptions, w: number, h: number
   const extraText = o.extra.trim()
   const extraPer = innerW / (extraPt * PT * descEm)
   const extraLines = extraText ? Math.min(2, Math.max(1, wrapLines(extraText, extraPer))) : 0
+  // The importer line: the size of the description, up to 2 lines, wherever it is put.
+  const importerText = (t.importer ?? '').trim()
+  const importerLines = importerText ? Math.min(2, Math.max(1, wrapLines(importerText, extraPer))) : 0
 
   const fixedHeight =
     padTop + pad +
     nameLines * namePt * PT * LINE_HEIGHT +
     (extraLines ? gap + extraLines * extraPt * PT * LINE_HEIGHT : 0) +
+    (importerLines ? gap + importerLines * extraPt * PT * LINE_HEIGHT : 0) +
     (hasCode ? barH + (codePt ? 0.3 + codePt * PT * 1.1 : 0) : 0) +
     (o.price ? priceGap + pricePt * PT : 0)
   const body = o.description || hasSections(o)
@@ -122,6 +136,8 @@ export function fullLabelFit(t: LabelText, o: LabelOptions, w: number, h: number
     name: textFit(o.name ? t.name : '', innerW / (namePt * PT * nameEm), nameLines),
     description: textFit(body ? t.description : '', innerW / (descPt * PT * descEm), descLines),
     extra: textFit(extraText, extraPer, 2),
+    importerLines,
+    importer: textFit(importerText, extraPer, 2),
     fixedHeight,
     // A hair over (rounding) is not a problem on paper.
     heightFits: fixedHeight <= h + 0.2,
@@ -161,7 +177,7 @@ export function priceLabelFit(name: string, priceText: string, o: LabelOptions, 
   }
 }
 
-export type FitProblem = { field: 'name' | 'description' | 'extra' | 'barcode' | 'price' | 'height'; text: string }
+export type FitProblem = { field: 'name' | 'description' | 'extra' | 'importer' | 'barcode' | 'price' | 'height'; text: string }
 
 /** What does not fit on the label, in words for the product form; empty when all is well. */
 export function fitProblems(f: FullLabelFit, o: LabelOptions = DEFAULT_LABEL_OPTIONS): FitProblem[] {
@@ -177,6 +193,7 @@ export function fitProblems(f: FullLabelFit, o: LabelOptions = DEFAULT_LABEL_OPT
     })
   }
   if (!f.extra.fits) out.push({ field: 'extra', text: `Допълнителният ред е ${f.extra.used} знака, събират се около ${f.extra.max}: краят ще се отреже.` })
+  if (!f.importer.fits) out.push({ field: 'importer', text: `Вносителят е ${f.importer.used} знака, събират се около ${f.importer.max}: краят ще се отреже. Съкрати го или намали шрифта на описанието.` })
   if (!f.heightFits) out.push({ field: 'height', text: 'Заглавието, баркодът и цената заедно са по-високи от етикета: нещо ще се отреже. Намали шрифта, редовете на името или разстоянията.' })
   if (!f.priceFits) out.push({ field: 'price', text: 'Цената е по-широка от етикета с този шрифт: ще се отреже. Намали шрифта на цената.' })
   if (f.module > 0 && f.module < MIN_MODULE_MM) out.push({ field: 'barcode', text: 'Баркодът е много тесен на този етикет и касата може да не го прочете. Махни го или избери по-голям етикет.' })

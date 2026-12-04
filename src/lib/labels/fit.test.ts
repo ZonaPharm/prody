@@ -155,3 +155,45 @@ describe('font sizes in pt, bold and placement', () => {
     expect(priceLabelFit('Шампоан', '9,90 €', { ...D, namePt: 8 }, 19, 21.2).namePt).toBe(8)
   })
 })
+
+describe('the importer line', () => {
+  const t = { name: 'Хидратиращ крем с алое вера 50 мл', description: 'Лек дневен крем за суха и чувствителна кожа. '.repeat(3), code: '3800000000001', priceText: '12,50 €' }
+  const W = 63.5, H = 38.1
+  const imp = 'Вносител: Арома ЕООД, София'
+
+  it('takes its room from the description, the same wherever it is put', () => {
+    const base = fullLabelFit(t, D, W, H)
+    expect(base.importerLines).toBe(0)
+    const all = (['top', 'afterName', 'beforeCode', 'bottom'] as const).map(importerPos => fullLabelFit({ ...t, importer: imp }, { ...D, importer: true, importerPos }, W, H))
+    for (const f of all) {
+      expect(f.importerLines).toBe(1)
+      expect(f.importer.fits).toBe(true)
+      expect(f.descLines).toBeLessThan(base.descLines)
+      expect(f.descLines).toBe(all[0].descLines)
+    }
+  })
+
+  it('says when the importer is too long for two lines', () => {
+    const o = { ...D, importer: true }
+    const f = fullLabelFit({ ...t, importer: 'Вносител: ' + 'Много дълго име на фирма вносител ООД, '.repeat(4) }, o, 38, 21.2)
+    expect(f.importerLines).toBe(2)
+    expect(f.importer.fits).toBe(false)
+    expect(fitProblems(f, o).map(p => p.field)).toContain('importer')
+  })
+
+  it('on every sheet and turn, an importer that is on still leaves the counts sane', () => {
+    for (const p of SHEET_PRESETS) {
+      for (const rotate of [0, 90] as const) {
+        const { w, h } = faceSize(p.layout.width, p.layout.height, rotate)
+        const o = { ...D, rotate, importer: true }
+        const without = fullLabelFit(t, o, w, h)
+        const withIt = fullLabelFit({ ...t, importer: imp }, o, w, h)
+        expect(withIt.descLines).toBeLessThanOrEqual(without.descLines)
+        expect(withIt.fixedHeight).toBeGreaterThan(without.fixedHeight)
+        const fields = fitProblems(withIt, o).map(x => x.field)
+        if (!withIt.heightFits) expect(fields).toContain('height')
+        if (!withIt.importer.fits) expect(fields).toContain('importer')
+      }
+    }
+  })
+})

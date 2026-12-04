@@ -41,6 +41,46 @@ export type LabelOptions = {
   /** mm more (negative: less) between the name and the description, and above the price. */
   nameGap: number
   priceGap: number
+  /** Print the product's importer (products.importer) as „Вносител: …“, and where. */
+  importer: boolean
+  importerPos: ImporterPos
+}
+
+/** Where the importer line goes on a full label. */
+export const IMPORTER_POSITIONS = ['top', 'afterName', 'beforeCode', 'bottom'] as const
+export type ImporterPos = (typeof IMPORTER_POSITIONS)[number]
+export const IMPORTER_POS_LABEL: Record<ImporterPos, string> = {
+  top: 'Над заглавието',
+  afterName: 'Под заглавието',
+  beforeCode: 'Над баркода',
+  bottom: 'Най-долу',
+}
+/** Longest importer saved (the database checks it too). */
+export const IMPORTER_MAX = 150
+
+/** The importers typed on products, each once (as most often written), the most used first. */
+export function importerSuggestions(rows: { importer: string | null }[], max = 200): string[] {
+  const seen = new Map<string, { n: number; forms: Map<string, number> }>()
+  for (const r of rows) {
+    const v = (r.importer ?? '').replace(/\s+/g, ' ').trim()
+    if (!v) continue
+    const key = v.toLocaleLowerCase('bg')
+    const e = seen.get(key) ?? { n: 0, forms: new Map() }
+    e.n++
+    e.forms.set(v, (e.forms.get(v) ?? 0) + 1)
+    seen.set(key, e)
+  }
+  return [...seen.values()]
+    .map(e => ({ n: e.n, v: [...e.forms.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'bg'))[0][0] }))
+    .sort((a, b) => b.n - a.n || a.v.localeCompare(b.v, 'bg'))
+    .slice(0, max)
+    .map(e => e.v)
+}
+
+/** The line printed for the importer: „Вносител: …“, or '' when there is none. */
+export function importerLine(importer: string | null | undefined): string {
+  const v = (importer ?? '').replace(/\s+/g, ' ').trim().replace(/^вносител\s*:?\s*/iu, '')
+  return v ? `Вносител: ${v}` : ''
 }
 
 export const ALIGNS = ['left', 'center', 'right'] as const
@@ -88,6 +128,8 @@ export const DEFAULT_LABEL_OPTIONS: LabelOptions = {
   nameShift: 0,
   nameGap: 0,
   priceGap: 0,
+  importer: false,
+  importerPos: 'beforeCode',
 }
 
 /** Text size factor: smaller / normal / bigger. */
@@ -166,6 +208,8 @@ export function labelOptionsOf(raw: unknown): LabelOptions {
     nameShift: mmOf(n(o.nameShift), NAME_SHIFT),
     nameGap: mmOf(n(o.nameGap), GAP_RANGE),
     priceGap: mmOf(n(o.priceGap), GAP_RANGE),
+    importer: bool(o.importer, d.importer),
+    importerPos: (IMPORTER_POSITIONS as readonly unknown[]).includes(o.importerPos) ? (o.importerPos as ImporterPos) : d.importerPos,
   }
 }
 

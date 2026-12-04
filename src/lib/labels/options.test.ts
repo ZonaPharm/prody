@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LABEL_OPTIONS, GAP_RANGE, hasSections, labelBodyText, labelOptionsOf, labelOptionsToStore, mmText, ptText, sheetIdOfLayout, sheetShortName, textScale } from './options'
+import { DEFAULT_LABEL_OPTIONS, GAP_RANGE, hasSections, importerLine, importerSuggestions, labelBodyText, labelOptionsOf, labelOptionsToStore, mmText, ptText, sheetIdOfLayout, sheetShortName, textScale } from './options'
 
 describe('labelOptionsOf', () => {
   it('gives the defaults for {}, null and junk', () => {
@@ -91,5 +91,31 @@ describe('fonts and placement', () => {
     expect(mmText(0)).toBe('0')
     expect(mmText(1.5)).toBe('+1,5 мм')
     expect(mmText(-0.5)).toBe('−0,5 мм')
+  })
+})
+
+describe('importer', () => {
+  it('is off by default, above the barcode when on, and only a known place is taken', () => {
+    expect([DEFAULT_LABEL_OPTIONS.importer, DEFAULT_LABEL_OPTIONS.importerPos]).toEqual([false, 'beforeCode'])
+    expect(labelOptionsOf({ importer: true, importerPos: 'top' })).toMatchObject({ importer: true, importerPos: 'top' })
+    expect(labelOptionsOf({ importer: 'yes', importerPos: 'middle' })).toMatchObject({ importer: false, importerPos: 'beforeCode' })
+    expect(labelOptionsToStore(labelOptionsOf({ importer: true, importerPos: 'bottom' }))).toEqual({ importer: true, importerPos: 'bottom' })
+  })
+
+  it('prints as „Вносител: …“ once, also when typed with the word', () => {
+    expect(importerLine(' Арома   ЕООД, София ')).toBe('Вносител: Арома ЕООД, София')
+    expect(importerLine('Вносител: Арома ЕООД')).toBe('Вносител: Арома ЕООД')
+    expect(importerLine('ВНОСИТЕЛ Арома')).toBe('Вносител: Арома')
+    expect(importerLine('  ')).toBe('')
+    expect(importerLine(null)).toBe('')
+  })
+
+  it('suggests each importer once, the most used first, as most often written', () => {
+    const rows = [
+      { importer: 'Арома ЕООД' }, { importer: 'арома  ЕООД' }, { importer: 'Арома ЕООД' },
+      { importer: 'Панацея' }, { importer: null }, { importer: ' ' }, { importer: 'Билка' }, { importer: 'Билка' },
+    ]
+    expect(importerSuggestions(rows)).toEqual(['Арома ЕООД', 'Билка', 'Панацея'])
+    expect(importerSuggestions(rows, 1)).toEqual(['Арома ЕООД'])
   })
 })

@@ -9,7 +9,7 @@ import { LabelPreview, type FaceLabel } from '@/components/labels/label-face'
 import { formatMoney } from '@/lib/deliveries/format'
 import { faceSize, fitProblems, fullLabelFit, priceLabelFit, type FitProblem, type TextFit } from '@/lib/labels/fit'
 import {
-  ALIGNS, ALIGN_LABEL, DEFAULT_LABEL_OPTIONS, EXTRA_MAX, GAP_RANGE, LABEL_SECTIONS, NAME_SHIFT, PT_SIZES, ROTATIONS,
+  ALIGNS, ALIGN_LABEL, DEFAULT_LABEL_OPTIONS, EXTRA_MAX, GAP_RANGE, IMPORTER_POSITIONS, IMPORTER_POS_LABEL, LABEL_SECTIONS, NAME_SHIFT, PT_SIZES, ROTATIONS,
   ROTATION_LABEL, SHIFT_STEP, TEXT_SIZES, TEXT_SIZE_LABEL, hasSections, mmText, presetOf, ptText, sheetShortName,
   type LabelOptions, type LabelSection,
 } from '@/lib/labels/options'
@@ -46,11 +46,12 @@ export function labelCheck(face: FaceLabel, kind: LabelKind, o: LabelOptions) {
       sizes: { name: f.namePt, desc: null as number | null, price: f.pricePt },
     }
   }
-  const f = fullLabelFit({ name: face.name, description: face.description, code: face.code, priceText }, o, w, h)
-  const counts: { field: 'name' | 'description' | 'extra'; label: string; fit: TextFit }[] = []
+  const f = fullLabelFit({ name: face.name, description: face.description, code: face.code, priceText, importer: face.importer }, o, w, h)
+  const counts: { field: 'name' | 'description' | 'extra' | 'importer'; label: string; fit: TextFit }[] = []
   if (o.name) counts.push({ field: 'name', label: 'Име', fit: f.name })
   if (o.description || hasSections(o)) counts.push({ field: 'description', label: hasSections(o) ? 'Текст (описание и др.)' : 'Описание', fit: f.description })
   if (o.extra) counts.push({ field: 'extra', label: 'Допълнителен ред', fit: f.extra })
+  if (f.importerLines > 0) counts.push({ field: 'importer', label: 'Вносител', fit: f.importer })
   return { sheet, priceOnly, counts, problems: fitProblems(f, o), sizes: { name: f.namePt, desc: f.descPt as number | null, price: f.pricePt } }
 }
 
@@ -142,7 +143,7 @@ function TextStyle({ face, kind, options, onChange }: { face: FaceLabel; kind: L
   const auto = (k: 'namePt' | 'descPt' | 'pricePt', v: number | null) => (options[k] == null ? v : null)
   const rows: { key: 'namePt' | 'descPt' | 'pricePt'; bold?: 'nameBold' | 'descBold' | 'priceBold'; label: string; size: number | null; show: boolean }[] = [
     { key: 'namePt', bold: priceOnly ? undefined : 'nameBold', label: priceOnly ? 'Име' : 'Заглавие (име)', size: sizes.name, show: priceOnly ? options.priceName : options.name },
-    { key: 'descPt', bold: 'descBold', label: 'Описание', size: sizes.desc, show: !priceOnly && (options.description || hasSections(options) || !!options.extra) },
+    { key: 'descPt', bold: 'descBold', label: 'Описание', size: sizes.desc, show: !priceOnly && (options.description || hasSections(options) || !!options.extra || options.importer) },
     { key: 'pricePt', bold: 'priceBold', label: 'Цена', size: sizes.price, show: priceOnly || options.price },
   ]
   const keys = ['namePt', 'descPt', 'pricePt', 'nameBold', 'descBold', 'priceBold', 'align', 'nameShift', 'nameGap', 'priceGap', 'textSize'] as const
@@ -171,7 +172,7 @@ function TextStyle({ face, kind, options, onChange }: { face: FaceLabel; kind: L
             </div>
           ))}
         </div>
-        <Meta>„Авто“ се нагажда по размера на етикета. Броят знаци и проверката дали се събира се сменят веднага.</Meta>
+        <Meta>„Авто“ се нагажда по размера на етикета. Допълнителният ред и вносителят са с шрифта на описанието. Броят знаци и проверката дали се събира се сменят веднага.</Meta>
       </div>
 
       <div className="space-y-2">
@@ -226,7 +227,7 @@ function Choice<T extends string | number>({ value, options, label, onChange }: 
  * The "Етикет" tab of a product: what goes on its label and how, with the label beside
  * it as it will print. Nothing set = the label as it always was.
  */
-export function LabelSettings({ face, kind, options, onChange, oldText, sectionTexts }: {
+export function LabelSettings({ face, kind, options, onChange, oldText, sectionTexts, importer }: {
   face: FaceLabel
   kind: LabelKind
   options: LabelOptions
@@ -235,6 +236,8 @@ export function LabelSettings({ face, kind, options, onChange, oldText, sectionT
   oldText?: string
   /** The product's shop texts (usage, ingredients, warnings), to say which are empty. */
   sectionTexts?: Partial<Record<LabelSection, string>>
+  /** The product's importer as typed in „Информация“, to say when it is empty. */
+  importer?: string
 }) {
   const set = <K extends keyof LabelOptions>(k: K, v: LabelOptions[K]) => onChange({ ...options, [k]: v })
   const priceOnly = kind === 'price'
@@ -295,6 +298,19 @@ export function LabelSettings({ face, kind, options, onChange, oldText, sectionT
                     )
                   })}
                 </div>
+              </div>
+              <div className="space-y-1.5 pt-1">
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <Checkbox checked={options.importer} onCheckedChange={v => set('importer', v === true)} />
+                  Вносител
+                  {importer !== undefined && !importer.trim() && <span className="text-xs text-muted-foreground">(празно: попълни го в „Информация“)</span>}
+                </label>
+                {options.importer && (
+                  <div className="space-y-1.5 pl-6">
+                    <Meta>Къде на етикета:</Meta>
+                    <Choice value={options.importerPos} options={IMPORTER_POSITIONS} label={v => IMPORTER_POS_LABEL[v]} onChange={v => set('importerPos', v)} />
+                  </div>
+                )}
               </div>
             </>
           )}

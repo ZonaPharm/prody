@@ -1,5 +1,5 @@
 import { labelCode } from '@/lib/barcodes'
-import { labelBodyText, type LabelOptions } from '@/lib/labels/options'
+import { importerLine, labelBodyText, type LabelOptions } from '@/lib/labels/options'
 import { plainText } from '@/lib/labels/sheet'
 import type { FaceLabel } from '@/components/labels/label-face'
 
@@ -15,6 +15,7 @@ export type LabelSource = {
   barcode?: string | null
   internal_barcode?: string | null
   sku?: string | null
+  importer?: string | null
 }
 
 /**
@@ -32,6 +33,7 @@ export function productLabelFace(p: LabelSource, options: LabelOptions): FaceLab
     }, options),
     price: price != null && Number.isFinite(price) ? price : null,
     code: labelCode({ barcode: p.barcode, internal_barcode: p.internal_barcode, sku: p.sku }),
+    importer: options.importer ? importerLine(p.importer) : '',
     options,
   }
 }
