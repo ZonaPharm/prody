@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/select'
 import { STATUS_LABELS } from '@/lib/constants'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { SalesTipField } from './sales-tip-field'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RestockForm } from '@/components/inventory/restock-form'
 import { Loader2, Upload, Star, ScanBarcode, Sparkles } from 'lucide-react'
@@ -68,6 +69,7 @@ interface ProductFormProps {
     wp_ingredients?: string | null
     wp_usage?: string | null
     wp_warnings?: string | null
+    sales_tip?: string | null
     wp_usage_tab_title?: string | null
     wp_category_ids?: number[] | null
   }
@@ -139,6 +141,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
   const [wpIngredients, setWpIngredients] = useState(initialData?.wp_ingredients || '')
   const [wpUsage, setWpUsage] = useState(initialData?.wp_usage || '')
   const [wpWarnings, setWpWarnings] = useState(initialData?.wp_warnings || '')
+  const [salesTip, setSalesTip] = useState(initialData?.sales_tip || '')
   const [wpUsageTabTitle, setWpUsageTabTitle] = useState(initialData?.wp_usage_tab_title || '')
   const [wpCategoryIds, setWpCategoryIds] = useState<number[]>(initialData?.wp_category_ids || [])
   const [wooCategories, setWooCategories] = useState<{ id: number; name: string }[]>([])
@@ -288,6 +291,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         wp_ingredients: wpIngredients.trim() || null,
         wp_usage: wpUsage.trim() || null,
         wp_warnings: wpWarnings.trim() || null,
+        sales_tip: salesTip.trim() || null,
         wp_usage_tab_title: wpUsageTabTitle.trim() || null,
         wp_category_ids: wpCategoryIds.length > 0 ? wpCategoryIds : null,
       }
@@ -300,11 +304,11 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
 
       let productId: string
 
-      // Until migrations 20261112_product_label_kind, 20261202_product_label_options and
-      // 20261204_product_importer run, the database has no label_kind / label_options /
-      // importer: save without them rather than not at all.
+      // Until migrations 20261112_product_label_kind, 20261202_product_label_options,
+      // 20261204_product_importer and 20261210_sales_hints run, the database has no
+      // label_kind / label_options / importer / sales_tip: save without them rather than not at all.
       const withoutMissingLabelKind = (error: { code?: string; message?: string } | null) => {
-        for (const col of ['importer', 'label_options', 'label_kind']) {
+        for (const col of ['sales_tip', 'importer', 'label_options', 'label_kind']) {
           if (error?.code === 'PGRST204' && new RegExp(col).test(error.message ?? '') && col in payload) {
             delete payload[col]
             return true
@@ -692,6 +696,9 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
             </div>
             <LabelPreviewPanel face={labelFace} kind={labelKind} options={labelOptions} compact />
           </div>
+
+          <SalesTipField value={salesTip} onChange={setSalesTip}
+            texts={{ name, description, usage: wpUsage, ingredients: wpIngredients, warnings: wpWarnings }} />
 
           <div className="space-y-2">
             <label htmlFor="wp_usage" className="text-sm font-medium">
