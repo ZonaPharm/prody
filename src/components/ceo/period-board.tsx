@@ -231,7 +231,7 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
   return (
     <section className="space-y-3">
       <SectionTitle count={list.length ? `${list.length} души` : undefined}>Служители</SectionTitle>
-      <Meta>Оборотът е от продажбите, които човекът е записал. „Свършени“ са стъпките от доставките, които е отметнал в периода; „в срок“ е спрямо сроковете по-долу. „Възложени лично“ са курсовете, в които е определен за шофьор или да предаде на куриера.</Meta>
+      <Meta>Оборотът е от продажбите, които човекът е записал. „Свършени“ са стъпките от доставките, които е отметнал в периода; „в срок“ е спрямо сроковете по-долу. „На негово име“ са задачите, които е поел с „Поемам“, и курсовете, в които е шофьор или предава на куриера; закъснелите се броят на него, който и да ги е довършил.</Meta>
       <Card><CardContent className="divide-y p-0">
         {list.length === 0 ? <Empty>Няма продажби и задачи за периода.</Empty> : list.map(p => {
           const s = sales[p.id]
@@ -263,10 +263,10 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
                     )}
                   </Figure>
                   {t.assigned > 0 && (
-                    <Figure label="Възложени лично">
+                    <Figure label="На негово име">
                       {t.assigned}
-                      {t.assignedOpen > 0 && <span className={cn('ml-1.5 text-xs font-normal', t.assignedLate ? 'text-red-700' : 'text-slate-600')}>
-                        {t.assignedOpen} чакат{t.assignedLate ? `, ${t.assignedLate} след срока` : ''}
+                      {(t.assignedOpen > 0 || t.assignedLate > 0) && <span className={cn('ml-1.5 text-xs font-normal', t.assignedLate ? 'text-red-700' : 'text-slate-600')}>
+                        {[t.assignedOpen > 0 ? `${t.assignedOpen} чакат` : '', t.assignedLate ? `${t.assignedLate} след срока` : ''].filter(Boolean).join(', ')}
                       </span>}
                     </Figure>
                   )}
@@ -307,8 +307,9 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
   const t = data.tasks!
   const noDeadlines = Object.keys(data.deadlines).length === 0
   const late = showAll ? t.late : t.late.slice(0, 8)
-  const who = (x: LateTask) => x.owner_id ? personName(x.owner_id)
-    : x.kind === 'store' ? (storeName(x.store_id) || TASK_TEAM.store) : TASK_TEAM[x.kind]
+  // Taken with „Поемам“ (or a trip's driver): that person. Otherwise the team, and nobody took it.
+  const who = (x: LateTask) => x.owner_id ? `на името на ${personName(x.owner_id)}`
+    : x.kind === 'send' ? 'чака: Офис, няма шофьор' : `никой не я е поел (${TASK_TEAM[x.kind]})`
 
   return (
     <section className="space-y-3">
@@ -333,7 +334,7 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
                   <li key={`${x.kind}-${x.ref_id}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
                     <div className="min-w-0">
                       {href ? <Link href={href} className="font-medium text-slate-900 hover:underline">{title}</Link> : <span className="font-medium">{title}</span>}
-                      <Meta>{[storeName(x.store_id), `чака: ${who(x)}`].filter(Boolean).join(' · ')}</Meta>
+                      <Meta>{[storeName(x.store_id), who(x)].filter(Boolean).join(' · ')}</Meta>
                     </div>
                     <div className="ml-auto text-right text-sm tabular-nums">
                       <span className="font-semibold text-red-700">+{formatHours(x.over)}</span>

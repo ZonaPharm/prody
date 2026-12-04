@@ -1,4 +1,4 @@
-import { fetchAll } from '@/lib/fetch-all'
+import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-orders/tasks'
 
@@ -18,6 +18,8 @@ import {
 import {
   actionCount,
   adminTasks,
+  claimRefs,
+  withClaims,
   collectTasks,
   handoverTasks,
   driverPoolTasks,
@@ -25,6 +27,7 @@ import {
   sortTasks,
   storeTasks,
   type AdminTrip,
+  type ClaimRow,
   type CollectRow,
   type DriverTrip,
   type HandoverTrip,
@@ -255,8 +258,7 @@ async function getAdminState(supabase: Db) {
   const label = labelItems(toLabel, id => storeName.get(id) ?? '?')
   return {
     toReceive: toReceive.map(d => ({ id: d.id, number: d.number, units: d.units })),
-    labelRows: label.length,
-    labelUnits: label.reduce((n, r) => n + r.expected, 0),
+    labelDeliveries: labelByDelivery(label),
     readyStores: readyByStore(plan, unsent)
       .filter(r => storeName.has(r.store_id) && !warehouse.has(r.store_id))
       .map(r => ({ name: storeName.get(r.store_id) as string, units: r.units }))
@@ -265,6 +267,31 @@ async function getAdminState(supabase: Db) {
     problems,
     atStores: atStores.length,
   }
+}
+
+/** The label rows grouped per delivery, oldest delivery first. */
+function labelByDelivery(rows: { delivery_id: string; delivery_number: number | null; expected: number }[]) {
+  const m = new Map<string, { id: string; number: number | null; rows: number; units: number }>()
+  for (const r of rows) {
+    const d = m.get(r.delivery_id) ?? { id: r.delivery_id, number: r.delivery_number, rows: 0, units: 0 }
+    d.rows++
+    d.units += r.expected
+    m.set(r.delivery_id, d)
+  }
+  return [...m.values()].sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
+}
+
+/**
+ * Who has taken which of these tasks („Поемам“). Server only (service role);
+ * before migration 20261209_task_claims the table is missing and nobody has any.
+ */
+export async function getClaims(admin: Db, refs: string[]): Promise<ClaimRow[]> {
+  if (refs.length === 0) return []
+  const rows = await fetchByIds<any>(
+    ids => admin.from('task_claims').select('kind, ref_id, user_id, user:users!task_claims_user_id_fkey(display_name)').in('ref_id', ids),
+    refs,
+  )
+  return rows.map(r => ({ kind: r.kind, ref_id: r.ref_id, user_id: r.user_id, name: r.user?.display_name ?? null }))
 }
 
 export async function getAdminTrips(supabase: Db): Promise<AdminTrip[]> {
@@ -360,7 +387,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
       return { storeId, rows: await getCollectRows(admin, storeId) }
     })().catch(logEmpty('courier collect', { storeId: null as string | null, rows: [] as CollectRow[] })),
   ])
-  const tasks = sortTasks([
+  const all = sortTasks([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
     ...storeTasks(store.ships, store.planned, today),
     ...(office ? adminTasks(office, today, { office: who.officeOnly }) : []),
@@ -369,7 +396,8 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
     ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
   ])
-  return { tasks, notifications }
+  const claims = await getClaims(admin, claimRefs(all)).catch(logEmpty<ClaimRow[]>('task claims', []))
+  return { tasks: withClaims(all, claims), notifications }
 }
 
 /**

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   actionCount,
+  claimRefs,
+  withClaims,
   adminTasks,
   collectTasks,
   driverPoolTasks,
@@ -129,7 +131,7 @@ describe('store', () => {
 
 describe('Офис', () => {
   const state = (over: Partial<AdminState> = {}): AdminState => ({
-    toReceive: [], labelRows: 0, labelUnits: 0, readyStores: [], trips: [], problems: 0, atStores: 0, ...over,
+    toReceive: [], labelDeliveries: [], readyStores: [], trips: [], problems: 0, atStores: 0, ...over,
   })
 
   it('nothing waits: no cards', () => {
@@ -139,12 +141,12 @@ describe('Офис', () => {
   it('one card per waiting step, problems first after sorting', () => {
     const tasks = sortTasks(adminTasks(state({
       toReceive: [{ id: 'd1', number: 29, units: 20 }],
-      labelRows: 2, labelUnits: 15,
+      labelDeliveries: [{ id: 'd2', number: 30, rows: 2, units: 15 }],
       readyStores: [{ name: 'Ботев', units: 10 }],
       problems: 1,
       atStores: 2,
     }), TODAY))
-    expect(tasks.map(t => t.key)).toEqual(['problems', 'receive', 'label', 'trip', 'stores'])
+    expect(tasks.map(t => t.key)).toEqual(['problems', 'receive', 'label-d2', 'trip', 'stores'])
     expect(tasks[1].title).toBe('Получи доставка Д-000029')
     expect(tasks[1].href).toBe('/deliveries/d1/receive')
     expect(actionCount(tasks)).toBe(4) // "stores" only informs
@@ -153,12 +155,12 @@ describe('Офис', () => {
   it('Офис without Администратор: no receiving, problems or stores cards', () => {
     const tasks = sortTasks(adminTasks(state({
       toReceive: [{ id: 'd1', number: 29, units: 20 }],
-      labelRows: 2, labelUnits: 15,
+      labelDeliveries: [{ id: 'd2', number: 30, rows: 2, units: 15 }],
       readyStores: [{ name: 'Ботев', units: 10 }],
       problems: 1,
       atStores: 2,
     }), TODAY, { office: true }))
-    expect(tasks.map(t => t.key)).toEqual(['label', 'trip'])
+    expect(tasks.map(t => t.key)).toEqual(['label-d2', 'trip'])
   })
 
   it('an open trip without driver asks for one; packing vs ready to leave', () => {
@@ -262,5 +264,54 @@ describe('courier handover and collect', () => {
     })])
     expect(collectTasks([row({ done_at: '2026-12-03T10:00:00Z' })], 'office')[0].title).toBe('Варна взе от Спиди за вас: кашон от Арома')
     expect(collectTasks([row()], null)).toEqual([])
+  })
+})
+
+describe('„Поемам“', () => {
+  const office = (over: Partial<AdminState> = {}): AdminState => ({
+    toReceive: [], labelDeliveries: [], readyStores: [], trips: [], problems: 0, atStores: 0, ...over,
+  })
+
+  it('labelling: one card per delivery, each can be taken', () => {
+    const tasks = adminTasks(office({ labelDeliveries: [
+      { id: 'd1', number: 29, rows: 1, units: 5 },
+      { id: 'd2', number: 30, rows: 3, units: 12 },
+    ] }), TODAY)
+    expect(tasks.map(t => t.title)).toEqual(['Етикетирай Д-000029: 5 бр.', 'Етикетирай Д-000030: 12 бр.'])
+    expect(tasks[0].detail).toContain('1 ред чака етикет')
+    expect(tasks[1].href).toBe('/deliveries/labels?delivery=d2')
+    expect(tasks.map(t => t.claim)).toEqual([{ kind: 'label', ref: 'd1' }, { kind: 'label', ref: 'd2' }])
+  })
+
+  it('packing is taken per trip; waiting for the driver is not taken', () => {
+    const tasks = adminTasks(office({ trips: [
+      { id: 't1', number: 27, status: 'open', planned_driver: 'Ивайло', planned_date: '2026-11-20', planned_time: null, shipments: [{ status: 'packing' }] },
+      { id: 't2', number: 28, status: 'open', planned_driver: 'Ивайло', planned_date: '2026-11-20', planned_time: null, shipments: [{ status: 'packed' }] },
+    ] }), TODAY)
+    expect(tasks.find(t => t.key === 'pack-t1')?.claim).toEqual({ kind: 'pack', ref: 't1' })
+    expect(tasks.find(t => t.key === 'send-t2')?.claim).toBeUndefined()
+  })
+
+  it('the store takes a shipment to accept, not one still coming', () => {
+    const ship = (id: string, status: StoreShipment['status']): StoreShipment => ({
+      id, number: 1, status, boxes: null, trip_number: 1, planned_date: null, planned_time: null, driver: null,
+      lines: [{ product_id: 'p', product_name: 'А', qty: 1, plan_id: null }],
+    })
+    const tasks = storeTasks([ship('s1', 'sent'), ship('s2', 'packed'), { ...ship('s3', 'sent'), carrier: 'speedy' }], [], TODAY)
+    expect(tasks.map(t => t.claim?.ref ?? null)).toEqual(['s1', null, 's3'])
+  })
+
+  it('who has it is put on the card', () => {
+    const tasks = adminTasks(office({ labelDeliveries: [
+      { id: 'd1', number: 29, rows: 1, units: 5 },
+      { id: 'd2', number: 30, rows: 1, units: 5 },
+    ] }), TODAY)
+    expect(claimRefs(tasks)).toEqual(['d1', 'd2'])
+    const out = withClaims(tasks, [
+      { kind: 'label', ref_id: 'd2', user_id: 'u1', name: 'Наси' },
+      { kind: 'pack', ref_id: 'd1', user_id: 'u2', name: 'Ивайло' },
+    ])
+    expect(out[0].claim).toEqual({ kind: 'label', ref: 'd1', by: null, byName: null })
+    expect(out[1].claim).toEqual({ kind: 'label', ref: 'd2', by: 'u1', byName: 'Наси' })
   })
 })
