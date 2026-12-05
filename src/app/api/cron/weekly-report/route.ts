@@ -4,13 +4,16 @@ import { sendWeeklyReport } from '@/lib/email'
 import { sofiaToday } from '@/lib/date-utils'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { weeklyReportCheck } from '@/lib/reports/weekly-schedule'
+import { runTaskReminders } from '@/lib/ceo/reminders-db'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
 
 /**
- * Weekly report e-mail. Scheduled in vercel.json every morning; sends only on
- * the weekday chosen in Настройки → Имейл (see weekly-schedule.ts).
+ * Every morning (vercel.json, 05:00 UTC = 07:00 Sofia in winter):
+ *  1. reminders for the late tasks (lib/ceo/reminders-db.ts), once a day;
+ *  2. the weekly report e-mail, only on the weekday chosen in Настройки → Имейл
+ *     (see weekly-schedule.ts).
  */
 
 export async function GET(request: Request) {
@@ -24,10 +27,17 @@ export async function GET(request: Request) {
   }
 
   const admin = createAdminClient()
+
+  // A failure here never stops the e-mail.
+  const reminders = await runTaskReminders(admin).catch(e => {
+    console.error('cron: task reminders failed:', e instanceof Error ? e.message : JSON.stringify(e))
+    return { error: true }
+  })
+
   const { data: settings } = await (admin.from('email_settings') as any).select('*').eq('id', 1).single()
 
   const check = weeklyReportCheck(settings, new Date())
-  if (!check.send) return NextResponse.json({ skipped: true, reason: check.reason })
+  if (!check.send) return NextResponse.json({ skipped: true, reason: check.reason, reminders })
 
   const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0]
   const today = sofiaToday()
@@ -82,5 +92,5 @@ export async function GET(request: Request) {
 
   const parsed = { ...settings, recipients: (settings.recipients || []) as string[] }
   await sendWeeklyReport(parsed, { totalRevenue: Math.round(totalRevenue * 100) / 100, totalCount, uniqueProducts: productSet.size, topProducts, lowStock: lowStock || [], storeBreakdown }, fetchSalesForExport)
-  return NextResponse.json({ sent: true, recipients: parsed.recipients.length })
+  return NextResponse.json({ sent: true, recipients: parsed.recipients.length, reminders })
 }
