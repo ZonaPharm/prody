@@ -25,6 +25,7 @@ import type { TillDevice } from '@/lib/fiscal/server'
 import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
 import { PrintDialog, type PrintState } from './fiscal/fiscal-dialogs'
 import { FiscalChip, FiscalMenu } from './fiscal/fiscal-menu'
+import { useKlenMirror } from './fiscal/use-klen-mirror'
 import { receiptTotal, terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { useTillOffline } from './fiscal/use-till-offline'
 import { CardPaymentDialog } from './fiscal/card-payment-dialog'
@@ -90,6 +91,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId })
   // With a касов апарат the till must also open without internet.
   useTillOffline(!!fiscalDevice)
+  // Copies each receipt and report from the device into Prody, as text (КЛЕН).
+  const klen = useKlenMirror(fiscalDevice)
   const [printState, setPrintState] = useState<PrintState>({ phase: 'idle' })
   const [fiscalMenuOpen, setFiscalMenuOpen] = useState(false)
   // The payment of the sale being printed, for „Опитай пак“.
@@ -112,6 +115,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     try {
       const out = await fiscal.sell(cart.items, method, { slip })
       if (out.status === 'printed') {
+        klen.readSoon()
         setPrintState({ phase: 'idle' })
         toast({ title: 'Бонът е отпечатан', description: out.warnings.length ? out.warnings.join('; ') : undefined })
         saleDone()
@@ -291,6 +295,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         onCancel={() => setPrintState({ phase: 'idle' })}
         onPrinted={async pending => {
           await fiscal.confirmPrinted(pending)
+          klen.readSoon()
           setPrintState({ phase: 'idle' })
           toast({ title: 'Продажбата е записана' })
           saleDone()
@@ -298,7 +303,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         onNotPrinted={() => setPrintState({ phase: 'refused', error: 'Бонът не излезе. Опитайте пак.' })}
       />
       {fiscalDevice && (
-        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} />
+        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} onPrinted={klen.readSoon} />
       )}
 
       <DailyHintsDialog

@@ -12,6 +12,7 @@ import { BridgeError, deviceStatus, runCommand, type DeviceCommand } from '@/lib
 import type { QueuedSale } from '@/lib/fiscal/queue'
 import { terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { TerminalLinkPanel } from './terminal-link'
+import { FiscalDayDialog } from '@/components/fiscal/fiscal-day'
 
 /**
  * „Касов апарат“ in the till: whether sales are waiting for the internet, and the
@@ -49,16 +50,20 @@ const COMMAND_TEXT: Record<DeviceCommand, string> = {
   xreport: 'X отчет', zreport: 'Z отчет', deposit: 'Внесени пари', withdraw: 'Изнесени пари', duplicate: 'Дубликат',
 }
 
-export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
+export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrinted }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   device: TillDevice
   fiscal: Fiscal
+  storeId?: string
+  /** The device printed something: Prody copies its text from the device shortly after. */
+  onPrinted?: (delayMs?: number) => void
 }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [money, setMoney] = useState<{ kind: 'deposit' | 'withdraw'; amount: string } | null>(null)
   const [confirmZ, setConfirmZ] = useState(false)
+  const [dayOpen, setDayOpen] = useState(false)
 
   async function log(kind: DeviceCommand, ok: boolean, message: string | null, amount?: number) {
     try {
@@ -75,8 +80,10 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
     setResult(null)
     try {
       const r = await runCommand(device.bridge_url, device.printer_id, kind, amount ? { amount } : {})
-      setResult({ ok: r.ok, text: r.ok ? `${COMMAND_TEXT[kind]}: готово${amount ? ` (${amount.toFixed(2)} €)` : ''}` : `${COMMAND_TEXT[kind]}: ${r.error}` })
+      const seeIt = kind === 'xreport' || kind === 'zreport' ? ' След около минута ще го видите и в „Днешният ден“.' : ''
+      setResult({ ok: r.ok, text: r.ok ? `${COMMAND_TEXT[kind]}: готово${amount ? ` (${amount.toFixed(2)} €)` : ''}.${seeIt}` : `${COMMAND_TEXT[kind]}: ${r.error}` })
       void log(kind, r.ok, r.ok ? null : r.error ?? null, amount)
+      if (r.ok) onPrinted?.(kind === 'zreport' ? 20_000 : 8_000)
     } catch (e) {
       setResult({ ok: false, text: e instanceof BridgeError ? e.message : 'Няма връзка с касовия апарат' })
     } finally {
@@ -138,6 +145,11 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'withdraw', amount: '' })}>Изнеси пари</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('duplicate')}>{busy === 'duplicate' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Дубликат на последния бон'}</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void check()}>{busy === 'status' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери апарата'}</Button>
+          {storeId && (
+            <Button variant="outline" className="col-span-2 h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setDayOpen(true)} data-testid="fiscal-day-open">
+              Днешният ден: отчети и плащания с карта
+            </Button>
+          )}
         </div>
 
         {!terminalOnDevice(device) && (
@@ -172,6 +184,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
 
         {result && <Note tone={result.ok ? 'success' : 'danger'}>{result.text}</Note>}
         <Hint small>Сторно се прави от „Моите продажби“ → „Сторно“, на този компютър.</Hint>
+        {storeId && <FiscalDayDialog open={dayOpen} onOpenChange={setDayOpen} storeId={storeId} />}
       </DialogContent>
     </Dialog>
   )

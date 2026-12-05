@@ -89,3 +89,18 @@ export const deviceSchema = z.object({
 })
 
 export const deviceUpdateSchema = deviceSchema.partial().omit({ store_id: true })
+
+const KLEN_TYPES = ['sale', 'zreport', 'deposit', 'withdraw', 'xreport', 'service', 'invoice', 'reversal', 'credit-note', 'other'] as const
+
+/** Documents the till read from the device (КЛЕН), sent in small batches. */
+export const fiscalDocumentsSchema = z.object({
+  device_id: id,
+  documents: z.array(z.object({
+    doc_number: z.number().int().positive().max(99_999_999),
+    doc_type: z.enum(KLEN_TYPES),
+    doc_datetime: z.string().max(40).nullable(),
+    doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    z_number: z.number().int().min(0).max(99_999).nullable(),
+    lines: z.array(z.string().max(200)).max(400),
+  })).min(1).max(20),
+})
