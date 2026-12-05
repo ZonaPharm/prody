@@ -25,7 +25,7 @@ import type { TillDevice } from '@/lib/fiscal/server'
 import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
 import { PrintDialog, type PrintState } from './fiscal/fiscal-dialogs'
 import { FiscalChip, FiscalMenu } from './fiscal/fiscal-menu'
-import { receiptTotal } from '@/lib/fiscal/erpnet'
+import { receiptTotal, terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { useTillOffline } from './fiscal/use-till-offline'
 import { CardPaymentDialog } from './fiscal/card-payment-dialog'
 
@@ -105,7 +105,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   /** With a касов апарат: print first, then record (now, or when the internet is back). */
   const printAndRecord = async (method: 'cash' | 'card') => {
     setPrintMethod(method)
-    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && !!fiscalDevice?.card_terminal })
+    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && terminalOnDevice(fiscalDevice) })
     try {
       const out = await fiscal.sell(cart.items, method)
       if (out.status === 'printed') {
@@ -158,7 +158,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
     setShowPaymentPopup(false)
     if (fiscal.enabled) {
-      if (method === 'card' && !fiscalDevice?.card_terminal) {
+      if (method === 'card' && !terminalOnDevice(fiscalDevice)) {
         setCardAsk(receiptTotal(cartLines(cart.items)))
         return
       }

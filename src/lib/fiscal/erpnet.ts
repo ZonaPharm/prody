@@ -130,6 +130,16 @@ export function isDatecsX(model?: string | null): boolean {
 }
 
 /**
+ * The card terminal really is driven by the касов апарат: ticked in the settings AND a
+ * Datecs X device. An older register (DP-150 …) cannot start the terminal through
+ * ErpNet.FP, so a tick there must not skip the card payment (it printed a card
+ * receipt with no payment, 05.12.2026).
+ */
+export function terminalOnDevice(device: { card_terminal?: boolean | null; model?: string | null } | null | undefined): boolean {
+  return !!device?.card_terminal && isDatecsX(device.model)
+}
+
+/**
  * The payment type that makes the device itself send the sum to the card terminal
  * wired to it (Datecs: the terminal is connected to the cash register, which prints
  * the card slip). Without such a terminal, or for cash, the payment as it is.

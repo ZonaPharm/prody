@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { BridgeError, printReceipt } from '@/lib/fiscal/bridge'
-import { buildReceiptRequest, devicePaymentType, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
+import { buildReceiptRequest, devicePaymentType, terminalOnDevice, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
 import { addBlock, BLOCK_SIZE, EMPTY_POOL, poolLeft, REFILL_BELOW, takeUnp, type UnpBlock, type UnpPool } from '@/lib/fiscal/unp'
 import {
   enqueue, isRetryable, markAttempt, readQueue, removeFromQueue, syncBody, writeQueue,
@@ -193,7 +193,7 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
 
     const paymentType = devicePaymentType(payment, device)
     // The device sends the sum to the card terminal and waits for the customer.
-    const onTerminal = payment === 'card' && !!device.card_terminal
+    const onTerminal = payment === 'card' && terminalOnDevice(device)
     const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password })
     const receiptId = crypto.randomUUID()
     const soldAt = new Date().toISOString()

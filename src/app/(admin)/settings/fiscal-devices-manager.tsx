@@ -230,10 +230,16 @@ export function FiscalDevicesManager() {
                       <span className="block text-muted-foreground">
                         При „Карта“ апаратът сам подава сумата на терминала и печата бона, щом плащането мине.
                         Проверка: на служебния бон от плащане с карта има номера на апарата.
-                        {isDatecsX(form.model) && <> За този модел в ErpNet.FP включете и „Automatically Activate Payment Terminal“.</>}
+                        {isDatecsX(form.model)
+                          ? <> За този модел в ErpNet.FP включете и „Automatically Activate Payment Terminal“.</>
+                          : form.card_terminal && <b className="block text-amber-800">Работи само с апарати Datecs от серията X (напр. FP-700X). При този модел отметката не се взима предвид: касата пита за плащането на терминала.</b>}
                       </span>
                     </span>
                   </label>
+                  <p className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+                    <b>Терминалът е с кабел към компютъра (например BluePad на COM порт)?</b> Тогава не отмятайте горното.
+                    Портът се избира на самия компютър в магазина: Каса → „Касов апарат“ → „Свържи терминала“, веднъж за този компютър.
+                  </p>
                   <div className="flex gap-2">
                     <Button className="h-11" disabled={busy !== null || !form.printer_id || !form.serial_number} onClick={() => void save()}>
                       {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Запиши'}

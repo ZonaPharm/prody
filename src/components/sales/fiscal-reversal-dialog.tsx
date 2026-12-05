@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Hint, Meta, Note } from '@/components/ui/text'
 import { BridgeError, printReceipt } from '@/lib/fiscal/bridge'
-import { buildReversalRequest, operatorErrorAllowed, operatorErrorDeadline, REVERSAL_REASON_LABEL, type PaymentMethod, type ReceiptLine, type ReversalReason, type VatGroup } from '@/lib/fiscal/erpnet'
+import { buildReversalRequest, operatorErrorAllowed, operatorErrorDeadline, terminalOnDevice, REVERSAL_REASON_LABEL, type PaymentMethod, type ReceiptLine, type ReversalReason, type VatGroup } from '@/lib/fiscal/erpnet'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { sofiaToday } from '@/lib/date-utils'
 
@@ -115,7 +115,7 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
               })}
             </fieldset>
             <Hint small>Сторно бонът се печата на касовия апарат на магазина. После продажбата се сторнира и бройките се връщат.</Hint>
-            {step.p.payment === 'card' && step.p.device.card_terminal && (
+            {step.p.payment === 'card' && terminalOnDevice(step.p.device) && (
               <Note tone="warn" small>Платено е с карта на терминала. Парите по картата се връщат отделно: на касовия апарат, меню „Пинпад“ → „Анулиране“ (трябва ви служебният бон от плащането).</Note>
             )}
             <div className="flex flex-col gap-2 sm:flex-row-reverse">

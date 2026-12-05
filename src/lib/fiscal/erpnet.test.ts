@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed } from './erpnet'
+import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed, terminalOnDevice } from './erpnet'
 
 const UNP = 'DT279013-0001-0000042'
 
@@ -142,5 +142,18 @@ describe('operatorErrorAllowed (Н-18 чл. 31 ал. 4)', () => {
     expect(operatorErrorAllowed('2026-12-05T15:15:12', '2027-01-07')).toBe(true)
     expect(operatorErrorAllowed('2026-12-05T15:15:12', '2027-01-08')).toBe(false)
     expect(operatorErrorAllowed('2026-11-30T23:00:00', '2026-12-07')).toBe(true)
+  })
+})
+
+describe('terminalOnDevice (the register itself starts the card terminal)', () => {
+  it('only for a Datecs X device with the tick', () => {
+    expect(terminalOnDevice({ card_terminal: true, model: 'FP-700X' })).toBe(true)
+    expect(terminalOnDevice({ card_terminal: true, model: 'DP-150MX' })).toBe(true)
+    expect(terminalOnDevice({ card_terminal: false, model: 'FP-700X' })).toBe(false)
+  })
+  it('never for a DP-150 or an unknown model, even ticked (printed a card receipt with no payment)', () => {
+    expect(terminalOnDevice({ card_terminal: true, model: 'DP-150' })).toBe(false)
+    expect(terminalOnDevice({ card_terminal: true, model: null })).toBe(false)
+    expect(terminalOnDevice(null)).toBe(false)
   })
 })

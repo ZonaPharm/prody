@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { BridgeError, deviceStatus, runCommand, type DeviceCommand } from '@/lib/fiscal/bridge'
 import type { QueuedSale } from '@/lib/fiscal/queue'
+import { terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { chooseTerminalPort, forgetTerminalPort, hasSavedTerminal, savedTerminalPort, serialSupported, terminalInfo, TerminalError } from './card-terminal'
 
 /**
@@ -157,7 +158,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void check()}>{busy === 'status' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери апарата'}</Button>
         </div>
 
-        {serialSupported() && !device.card_terminal && (
+        {serialSupported() && !terminalOnDevice(device) && (
           <>
             <SectionTitle className="mt-2">Терминал за карти</SectionTitle>
             <Hint small>За терминал с кабел към този компютър (Мистрал трябва да е затворен). Проверката не тегли пари.</Hint>
