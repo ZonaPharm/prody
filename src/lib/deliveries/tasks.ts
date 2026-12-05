@@ -16,7 +16,7 @@ import { boxesWord, isLate, listText, shortTime, unitsText, whenText } from './n
 import { CARRIER_NAME, isCarrier } from './carriers'
 
 export type TaskTone = 'do' | 'late' | 'problem' | 'coming'
-export type TaskIcon = 'truck' | 'package' | 'tag' | 'inbox' | 'alert' | 'route' | 'user' | 'store' | 'video'
+export type TaskIcon = 'truck' | 'package' | 'tag' | 'inbox' | 'alert' | 'route' | 'user' | 'store' | 'calendar' | 'video'
 
 export type Task = {
   key: string

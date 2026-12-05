@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   BarChart3,
+  CalendarDays,
   Bell,
   ClipboardList,
   LayoutDashboard,
@@ -54,6 +55,8 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/my-tasks': ListChecks,
   '/assistant': Sparkles,
   '/ceo': TrendingUp,
+  '/leave': CalendarDays,
+  '/my-leave': CalendarDays,
   '/meetings': Video,
   '/my-meetings': Video,
 }

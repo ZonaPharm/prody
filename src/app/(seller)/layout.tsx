@@ -57,6 +57,8 @@ export default async function SellerLayout({ children }: { children: React.React
     // Офис + Продавач (e.g. sells in Офис and prepares the goods): a way to Доставки.
     ...(user.role !== 'admin' && canWorkDeliveries(user) && deliveriesEnabledFor(user.email)
       ? [{ href: '/deliveries', label: 'Доставки' }] : []),
+    // Отпуски: everybody asks for leave and sees who is off.
+    { href: '/my-leave', label: 'Отпуски' },
     // „Срещи“ (video): only once our Jitsi is set up (src/lib/meetings/jitsi.ts).
     ...(meetingsEnabled() ? [{ href: '/my-meetings', label: 'Срещи' }] : []),
   ]

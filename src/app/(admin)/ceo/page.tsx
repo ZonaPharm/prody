@@ -33,7 +33,7 @@ export default async function CeoPage() {
   let waiting: Task[] | null = null
   if (deliveriesEnabledFor(user.email)) {
     const { tasks } = await loadTasks(await createServerSupabaseClient(), createAdminClient(), {
-      role: 'admin', userId: user.id, storeId: null, officeOnly: false, isDriver: hasRole(user, 'driver'),
+      role: 'admin', userId: user.id, storeId: null, officeOnly: false, isDriver: hasRole(user, 'driver'), isCeo: true,
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }

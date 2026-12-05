@@ -32,13 +32,15 @@ interface POSClientProps {
   /** The seller's own store (Настройки → Потребители); null for an admin looking as a seller. */
   homeStoreId?: string | null
   userId?: string
+  /** Отпуски: the store this seller stands in at today (approved leave), if any. */
+  assignedCoverStoreId?: string | null
 }
 
 function coverStorage() {
   try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
 }
 
-export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '' }: POSClientProps) {
+export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', assignedCoverStoreId = null }: POSClientProps) {
   const router = useRouter()
   const { toast } = useToast()
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
@@ -62,7 +64,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     const to = coverStartStore({
       urlStoreId: new URLSearchParams(window.location.search).get('store'),
       homeStoreId,
-      confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()),
+      confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) ?? assignedCoverStoreId,
       storeIds: stores.map(s => s.id),
     })
     // Reads localStorage, so it can only run after mount; switches the till once.
@@ -102,7 +104,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       return
     }
 
-    if (userId && needsCoverQuestion({ homeStoreId, storeId: selectedStoreId, confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) })) {
+    if (userId && needsCoverQuestion({ homeStoreId, storeId: selectedStoreId, confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) ?? assignedCoverStoreId })) {
       setShowPaymentPopup(false)
       setCoverAsk(method)
       return
