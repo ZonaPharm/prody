@@ -74,6 +74,9 @@ export function TerminalLinkPanel({ compact = false }: { compact?: boolean }) {
         )}
       </div>
       {result && <Note tone={result.ok ? 'success' : 'danger'} small>{result.text}</Note>}
+      {linked && last.length === 0 && (
+        <Hint small>Данни от терминала: още няма плащане с карта от тази версия на касата на този компютър.</Hint>
+      )}
       {last.length > 0 && (
         <Hint small>
           Данни от терминала за последните {last.length} плащания (за поддръжка, без номер на карта):{' '}
