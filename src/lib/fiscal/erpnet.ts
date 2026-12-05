@@ -202,7 +202,8 @@ export function readDeviceResult(json: unknown): DeviceResult {
   if (!json || typeof json !== 'object') return { ok: false, error: 'Празен отговор от касовия апарат', warnings: [] }
   const r = json as Record<string, unknown>
   const ok = isTrue(r.ok)
-  const out: DeviceResult = { ok, warnings: messagesText(r.messages, ['warning', 'info']) }
+  // Only warnings: the device's status bits come as 'info' (SW7=OFF, …) and mean nothing to a seller.
+  const out: DeviceResult = { ok, warnings: messagesText(r.messages, ['warning']) }
   if (r.receiptNumber != null) out.receiptNumber = String(r.receiptNumber)
   if (r.receiptDateTime != null) out.receiptDateTime = String(r.receiptDateTime)
   if (r.receiptAmount != null && Number.isFinite(Number(r.receiptAmount))) out.receiptAmount = Number(r.receiptAmount)

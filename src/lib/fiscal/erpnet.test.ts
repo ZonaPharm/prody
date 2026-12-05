@@ -92,6 +92,10 @@ describe('readDeviceResult', () => {
     expect(r.ok).toBe(false)
     expect(r.error).toBe('E301 Няма хартия')
   })
+  it('status info is not shown as a warning', () => {
+    expect(readDeviceResult({ ok: true, messages: [{ type: 'info', text: 'SW7=OFF, SW6=OFF; The printer is in fiscal mode' }] }).warnings).toEqual([])
+  })
+
   it('warnings with a success', () => {
     expect(readDeviceResult({ ok: true, messages: [{ type: 'warning', code: 'W201', text: 'Хартията свършва' }] }).warnings).toEqual(['W201 Хартията свършва'])
   })
