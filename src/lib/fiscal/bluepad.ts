@@ -262,18 +262,11 @@ export function cardSlipLines(
     const t = cut(x)
     return ' '.repeat(Math.floor((width - t.length) / 2)) + t
   }
-  const stars = '*'.repeat(width)
   const lines: string[] = []
 
-  const merchant = text('DF31')
-  if (merchant) lines.push(stars, center(merchant), stars)
-  for (const tag of ['DF30', 'DF2F', 'DF29', 'DF2E', 'DF28']) {
-    const v = text(tag)
-    if (v) lines.push(cut(v))
-  }
-  if (lines.length) lines.push(stars, stars, stars)
-  else lines.push('ПЛАЩАНЕ С КАРТА')
-
+  // Владимир (05.12): only what matters for the payment. The store's name and
+  // address are already at the top of the fiscal receipt; no lines of stars.
+  if (!receipt) lines.push('ПЛАЩАНЕ С КАРТА')
   const seqTag = tags.get('9F41')
   const seq = seqTag ? slipSeq(seqTag) : result.seqText
   const tid = text('9F1C')
@@ -296,14 +289,10 @@ export function cardSlipLines(
   const ac = text('DF08') ?? result.authCode
   const rrn = text('DF07') ?? result.rrn
   if (ac || rrn) lines.push(pair(ac ? `AC ${ac}` : '', rrn ? `RRN# ${rrn}` : ''))
-  const batch = tags.get('DF61')
+  // The merchant id and the card application: asked for when a payment is disputed.
   const mid = text('9F16')
-  const host = text('DF62')
-  const ref = [batch?.length ? String(batch.reduce((n, b) => n * 256 + b, 0)).padStart(4, '0') : null, mid, host].filter(Boolean)
-  if (ref.length) lines.push(cut(ref.join(' / ')))
-  if (aidHex.length >= 10) lines.push(cut(aidHex))
-  const crypt = tags.get('9F26')
-  if (crypt?.length === 8) lines.push(bcdDigits(crypt).toUpperCase())
+  if (mid) lines.push(cut(`MID ${mid}`))
+  if (aidHex.length >= 10) lines.push(cut(`AID ${aidHex}`))
   const date = tags.get('9A')
   const time = tags.get('9F21')
   if (date?.length === 3) {

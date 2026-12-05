@@ -4,6 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { formatDateBg } from '@/lib/date-input'
 import { Package2 } from 'lucide-react'
 import { VoidSaleButton } from '@/components/sales/void-sale-button'
+import { ReceiptButton } from '@/components/fiscal/receipt-button'
+import { groupsWithReceipt } from '@/lib/fiscal/documents'
 
 export const dynamic = 'force-dynamic'
 import { MySalesFilters } from './filters'
@@ -75,6 +77,8 @@ export default async function MySalesPage({ searchParams }: PageProps) {
 
   const { data: sales, count: totalCount } = await query
   const totalPages = Math.ceil((totalCount || 0) / MY_PAGE_SIZE)
+  // Till sales with a receipt from the касов апарат get the receipt icon.
+  const withReceipt = await groupsWithReceipt(admin as any, (sales || []).map((s: any) => s.sale_group_id))
 
   // Fetch totals for ENTIRE period (not just current page)
   let totalsQuery = admin
@@ -204,7 +208,10 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                   {isGroup && <span className="rounded bg-blue-100 px-1.5 py-0.5 font-medium text-blue-600">група</span>}
                   {row.voided && <span className="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-600">сторнирана</span>}
                   <span className="tabular-nums">{sofiaDate(row.sale_date)} {sofiaTime(row.created_at)}</span>
-                  <span className="ml-auto">{!row.voided && <VoidSaleButton saleId={row.id} />}</span>
+                  <span className="ml-auto flex items-center gap-1">
+                    {row.sale_group_id && withReceipt.has(row.sale_group_id) && <ReceiptButton saleGroupId={row.sale_group_id} />}
+                    {!row.voided && <VoidSaleButton saleId={row.id} />}
+                  </span>
                 </div>
               </div>
             )
@@ -271,7 +278,10 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                       {sofiaTime(row.created_at)}
                     </td>
                     <td className="px-2 py-3">
-                      {!row.voided && <VoidSaleButton saleId={row.id} />}
+                      <span className="flex items-center justify-end gap-1">
+                        {row.sale_group_id && withReceipt.has(row.sale_group_id) && <ReceiptButton saleGroupId={row.sale_group_id} />}
+                        {!row.voided && <VoidSaleButton saleId={row.id} />}
+                      </span>
                     </td>
                   </tr>
                   </React.Fragment>
