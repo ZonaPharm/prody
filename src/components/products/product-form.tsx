@@ -36,6 +36,7 @@ import { productLabelFace } from '@/lib/labels/product-face'
 import { listBg, siteMissing } from '@/lib/products/site-ready'
 import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
 import type { ProductTexts, Proposal } from '@/lib/ai/describe'
+import { VAT_GROUPS, VAT_GROUP_LABEL, type VatGroup } from '@/lib/fiscal/erpnet'
 
 type CategoryOption = { id: string; name: string }
 
@@ -58,6 +59,8 @@ interface ProductFormProps {
     source_url?: string | null
     source_order_date?: string | null
     importer?: string | null
+    /** ДДС група on the fiscal receipt (migration 20261211_fiscal_devices). */
+    vat_group?: string | null
     status?: string
     quantity_on_hand?: number
     min_quantity?: number
@@ -142,6 +145,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
   const [wpUsage, setWpUsage] = useState(initialData?.wp_usage || '')
   const [wpWarnings, setWpWarnings] = useState(initialData?.wp_warnings || '')
   const [salesTip, setSalesTip] = useState(initialData?.sales_tip || '')
+  const [vatGroup, setVatGroup] = useState<VatGroup>(VAT_GROUPS.includes(initialData?.vat_group as VatGroup) ? initialData!.vat_group as VatGroup : 'Б')
   const [wpUsageTabTitle, setWpUsageTabTitle] = useState(initialData?.wp_usage_tab_title || '')
   const [wpCategoryIds, setWpCategoryIds] = useState<number[]>(initialData?.wp_category_ids || [])
   const [wooCategories, setWooCategories] = useState<{ id: number; name: string }[]>([])
@@ -292,6 +296,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         wp_usage: wpUsage.trim() || null,
         wp_warnings: wpWarnings.trim() || null,
         sales_tip: salesTip.trim() || null,
+        vat_group: vatGroup,
         wp_usage_tab_title: wpUsageTabTitle.trim() || null,
         wp_category_ids: wpCategoryIds.length > 0 ? wpCategoryIds : null,
       }
@@ -305,10 +310,11 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
       let productId: string
 
       // Until migrations 20261112_product_label_kind, 20261202_product_label_options,
-      // 20261204_product_importer and 20261210_sales_hints run, the database has no
-      // label_kind / label_options / importer / sales_tip: save without them rather than not at all.
+      // 20261204_product_importer, 20261210_sales_hints and 20261211_fiscal_devices run, the
+      // database has no label_kind / label_options / importer / sales_tip / vat_group: save
+      // without them rather than not at all.
       const withoutMissingLabelKind = (error: { code?: string; message?: string } | null) => {
-        for (const col of ['sales_tip', 'importer', 'label_options', 'label_kind']) {
+        for (const col of ['vat_group', 'sales_tip', 'importer', 'label_options', 'label_kind']) {
           if (error?.code === 'PGRST204' && new RegExp(col).test(error.message ?? '') && col in payload) {
             delete payload[col]
             return true
@@ -480,8 +486,8 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
           placeholder="Име на продукта" />
       </div>
 
-      {/* Row 2: Price, Cost, Category — 3 columns */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Row 2: Price, Cost, ДДС група, Category */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="space-y-2">
           <Label htmlFor="price">Цена *</Label>
           <Input id="price" type="number" step="0.01" min="0" required
@@ -491,6 +497,15 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
           <Label htmlFor="cost_price">Доставна цена</Label>
           <Input id="cost_price" type="number" step="0.01" min="0"
             value={costPrice} onChange={(e) => setCostPrice(e.target.value)} placeholder="0.00" />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="vat_group">ДДС група на касовия бон</Label>
+          <Select value={vatGroup} onValueChange={v => setVatGroup(v as VatGroup)}>
+            <SelectTrigger id="vat_group"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {VAT_GROUPS.map(g => <SelectItem key={g} value={g}>{VAT_GROUP_LABEL[g]}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
         <div className="space-y-2">
           <Label htmlFor="category_id">Категория</Label>

@@ -21,6 +21,12 @@ import { clearCover, coverStartStore, needsCoverQuestion, readCover, saveCover }
 import { sofiaToday } from '@/lib/date-utils'
 import { Note } from '@/components/ui/text'
 import { DailyHintsChip, DailyHintsDialog, useDailyHints } from './daily-hints'
+import type { TillDevice } from '@/lib/fiscal/server'
+import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
+import { PrintDialog, type PrintState } from './fiscal/fiscal-dialogs'
+import { FiscalChip, FiscalMenu } from './fiscal/fiscal-menu'
+import { receiptTotal } from '@/lib/fiscal/erpnet'
+import { useTillOffline } from './fiscal/use-till-offline'
 
 interface POSClientProps {
   products: Product[]
@@ -32,6 +38,8 @@ interface POSClientProps {
   /** The seller's own store (Настройки → Потребители); null for an admin looking as a seller. */
   homeStoreId?: string | null
   userId?: string
+  /** The store's касов апарат (Настройки → Касови апарати); without one the till records sales as before. */
+  fiscalDevice?: TillDevice | null
   /** Отпуски: the store this seller stands in at today (approved leave), if any. */
   assignedCoverStoreId?: string | null
 }
@@ -40,7 +48,7 @@ function coverStorage() {
   try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
 }
 
-export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', assignedCoverStoreId = null }: POSClientProps) {
+export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', fiscalDevice = null, assignedCoverStoreId = null }: POSClientProps) {
   const router = useRouter()
   const { toast } = useToast()
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
@@ -75,6 +83,40 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
   const inCart = cartCounts(cart.items)
   const dailyHints = useDailyHints(selectedStoreId, userId)
+  const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId })
+  // With a касов апарат the till must also open without internet.
+  useTillOffline(!!fiscalDevice)
+  const [printState, setPrintState] = useState<PrintState>({ phase: 'idle' })
+  const [fiscalMenuOpen, setFiscalMenuOpen] = useState(false)
+  // The payment of the sale being printed, for „Опитай пак“.
+  const [printMethod, setPrintMethod] = useState<'cash' | 'card'>('cash')
+
+  /** The sale went through (recorded, or printed and queued): empty the cart. */
+  const saleDone = () => {
+    dispatch({ type: 'CLEAR' })
+    // Back in the home store: the standing-in is over for today.
+    if (userId && selectedStoreId === homeStoreId) clearCover(coverStorage(), userId, sofiaToday())
+  }
+
+  /** With a касов апарат: print first, then record (now, or when the internet is back). */
+  const printAndRecord = async (method: 'cash' | 'card') => {
+    setPrintMethod(method)
+    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && !!fiscalDevice?.card_terminal })
+    try {
+      const out = await fiscal.sell(cart.items, method)
+      if (out.status === 'printed') {
+        setPrintState({ phase: 'idle' })
+        toast({ title: 'Бонът е отпечатан', description: out.warnings.length ? out.warnings.join('; ') : undefined })
+        saleDone()
+      } else if (out.status === 'unknown') {
+        setPrintState({ phase: 'unknown', error: out.error, pending: out.pending })
+      } else {
+        setPrintState({ phase: out.status, error: out.error })
+      }
+    } catch (err) {
+      setPrintState({ phase: 'refused', error: (err instanceof Error && err.message) || 'Бонът не можа да се подготви' })
+    }
+  }
 
   const handleAddToCart = (product: Product) => {
     dispatch({ type: 'ADD', product })
@@ -110,8 +152,14 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       return
     }
 
-    setSubmitting(true)
     setShowPaymentPopup(false)
+    if (fiscal.enabled) {
+      setSubmitting(true)
+      try { await printAndRecord(method as 'cash' | 'card') } finally { setSubmitting(false) }
+      return
+    }
+
+    setSubmitting(true)
     try {
       const items = cart.items.map(i => ({
         product_id: i.product.id,
@@ -131,9 +179,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       }
 
       toast({ title: 'Продажбата е записана' })
-      dispatch({ type: 'CLEAR' })
-      // Back in the home store: the standing-in is over for today.
-      if (userId && selectedStoreId === homeStoreId) clearCover(coverStorage(), userId, sofiaToday())
+      saleDone()
     } catch (err: any) {
       toast({ title: err.message || 'Грешка при записване', variant: 'destructive' })
     } finally {
@@ -152,6 +198,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
               <p className="text-muted-foreground text-sm mt-1">Кликнете върху продукт за добавяне в количката</p>
             </div>
             <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="ml-auto mr-3" />
+            {fiscal.enabled && <FiscalChip fiscal={fiscal} onClick={() => setFiscalMenuOpen(true)} className="mr-3" />}
             {stores.length > 1 && (
               <Select value={selectedStoreId} onValueChange={handleStoreChange}>
                 <SelectTrigger className="w-[200px]">
@@ -205,6 +252,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             </Select>
           )}
         </div>
+        {fiscal.enabled && <FiscalChip fiscal={fiscal} onClick={() => setFiscalMenuOpen(true)} className="-mt-1 mb-3 mr-2" />}
         <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="-mt-1 mb-3" />
         <ProductGrid
           products={products}
@@ -226,9 +274,25 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         </div>
       </div>
 
+      <PrintDialog
+        state={printState}
+        onRetry={() => void printAndRecord(printMethod)}
+        onCancel={() => setPrintState({ phase: 'idle' })}
+        onPrinted={async pending => {
+          await fiscal.confirmPrinted(pending)
+          setPrintState({ phase: 'idle' })
+          toast({ title: 'Продажбата е записана' })
+          saleDone()
+        }}
+        onNotPrinted={() => setPrintState({ phase: 'refused', error: 'Бонът не излезе. Опитайте пак.' })}
+      />
+      {fiscalDevice && (
+        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} />
+      )}
+
       <DailyHintsDialog
         hints={dailyHints.hints}
-        open={dailyHints.open && !coverAsk && !showPaymentPopup}
+        open={dailyHints.open && !coverAsk && !showPaymentPopup && printState.phase === 'idle'}
         onClose={dailyHints.close}
       />
 

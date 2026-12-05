@@ -4,11 +4,14 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Ban, Loader2 } from 'lucide-react'
+import { FiscalReversalDialog } from './fiscal-reversal-dialog'
 
 export function VoidSaleButton({ saleId }: { saleId: string }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  // The sale has a касов бон: the сторно is printed first (FiscalReversalDialog).
+  const [reversal, setReversal] = useState(false)
 
   const handleVoid = async () => {
     if (!confirmed) { setConfirmed(true); return }
@@ -21,6 +24,11 @@ export function VoidSaleButton({ saleId }: { saleId: string }) {
       })
       if (!res.ok) {
         const err = await res.json()
+        if (res.status === 409 && err.needs_reversal) {
+          setReversal(true)
+          setConfirmed(false)
+          return
+        }
         alert(err.error || 'Грешка')
         setConfirmed(false)
         return
@@ -34,6 +42,9 @@ export function VoidSaleButton({ saleId }: { saleId: string }) {
   }
 
   return (
+    <>
+    <FiscalReversalDialog saleId={saleId} open={reversal} onClose={() => setReversal(false)}
+      onDone={() => { setReversal(false); router.refresh() }} />
     <Button
       size="sm"
       variant="ghost"
@@ -44,5 +55,6 @@ export function VoidSaleButton({ saleId }: { saleId: string }) {
       {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Ban className="h-3 w-3 mr-1" />}
       {confirmed ? 'Сигурен?' : 'Сторно'}
     </Button>
+    </>
   )
 }

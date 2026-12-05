@@ -10,6 +10,7 @@ import { POSClient } from '@/components/pos/pos-client'
 import { coverStoreToday } from '@/lib/leave/data'
 import { Product } from '@/components/pos/cart-types'
 import { AlertTriangle } from 'lucide-react'
+import { tillDevice } from '@/lib/fiscal/server'
 
 type Store = { id: string; name: string }
 
@@ -41,7 +42,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
 
   type TillProduct = {
     id: string; name: string; price: number | null; quantity_on_hand: number; category_id: string | null
-    barcode?: string | null; internal_barcode?: string | null
+    barcode?: string | null; internal_barcode?: string | null; vat_group?: string | null
   }
   const readActive = (cols: string) => fetchAll<TillProduct>(() => (admin.from('products') as any)
     .select(cols)
@@ -83,7 +84,13 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     // With the barcodes, so the till can scan. Until migration
     // 20261112_product_internal_barcode runs the internal code is missing: the
     // till then loads without the codes rather than not at all.
-    readActive('id, name, price, quantity_on_hand, category_id, barcode, internal_barcode')
+    // ДДС група (vat_group) is printed on the receipt; before migration
+    // 20261211_fiscal_devices it is missing and the till reads without it.
+    readActive('id, name, price, quantity_on_hand, category_id, barcode, internal_barcode, vat_group')
+      .catch((err: unknown) => {
+        console.error('record-sale: products with VAT group', err)
+        return readActive('id, name, price, quantity_on_hand, category_id, barcode, internal_barcode')
+      })
       .catch((err: unknown) => {
         console.error('record-sale: products with barcodes', err)
         return readActive('id, name, price, quantity_on_hand, category_id')
@@ -132,6 +139,9 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
   }
 
   const defaultStoreId = (await storeIdRead) as string
+  // The store's касов апарат, if it has one switched on: then the till prints the
+  // receipt itself (and sells without internet). Without one, nothing changes.
+  const fiscalDevice = defaultStoreId ? await tillDevice(defaultStoreId) : null
 
   const storeProductIds = new Set((storeBatches || []).map((b: any) => b.product_id))
   const perStoreQty: Record<string, number> = {}
@@ -165,6 +175,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     image_url: null,
     barcode: p.barcode ?? null,
     internal_barcode: p.internal_barcode ?? null,
+    vat_group: p.vat_group ?? null,
   }))
 
   const imageMap: Record<string, string> = {}
@@ -187,6 +198,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     image_url: imageMap[p.id] || null,
     barcode: p.barcode ?? null,
     internal_barcode: p.internal_barcode ?? null,
+    vat_group: p.vat_group ?? null,
   }))
 
   // Frequently sold: seller's last unique products + fill from store products
@@ -235,6 +247,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
       defaultStoreId={defaultStoreId!}
       homeStoreId={user.store_id}
       userId={user.id}
+      fiscalDevice={fiscalDevice}
       assignedCoverStoreId={coverStoreId}
       outOfStock={outOfStockFinal as Product[]}
     />
