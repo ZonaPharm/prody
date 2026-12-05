@@ -132,6 +132,22 @@ export const DEFAULT_LABEL_OPTIONS: LabelOptions = {
   importerPos: 'beforeCode',
 }
 
+/**
+ * The „Етикет“ tab shows the main choices first (QA 05.12: it was dense):
+ * the size, what is on the label and the lines of the name. All else is under
+ * „Още настройки“; this is how many of those differ from the defaults, so the
+ * section can say so and open by itself when something there is set.
+ */
+export const MAIN_LABEL_KEYS: (keyof LabelOptions)[] = ['sheet', 'name', 'description', 'barcode', 'price', 'priceName', 'nameLines']
+
+export function moreSettingsChanged(o: LabelOptions): number {
+  return (Object.keys(DEFAULT_LABEL_OPTIONS) as (keyof LabelOptions)[])
+    .filter(k => !MAIN_LABEL_KEYS.includes(k))
+    // Where the importer goes counts only while the importer is on the label.
+    .filter(k => k !== 'importerPos' || o.importer)
+    .filter(k => o[k] !== DEFAULT_LABEL_OPTIONS[k]).length
+}
+
 /** Text size factor: smaller / normal / bigger. */
 export function textScale(size: TextSize): number {
   return size < 0 ? 0.85 : size > 0 ? 1.15 : 1
