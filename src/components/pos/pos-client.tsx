@@ -20,6 +20,7 @@ import { cartCounts } from '@/lib/pos/grid'
 import { clearCover, coverStartStore, needsCoverQuestion, readCover, saveCover } from '@/lib/pos/cover'
 import { sofiaToday } from '@/lib/date-utils'
 import { Note } from '@/components/ui/text'
+import { DailyHintsChip, DailyHintsDialog, useDailyHints } from './daily-hints'
 
 interface POSClientProps {
   products: Product[]
@@ -73,6 +74,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   }, [])
 
   const inCart = cartCounts(cart.items)
+  const dailyHints = useDailyHints(selectedStoreId, userId)
 
   const handleAddToCart = (product: Product) => {
     dispatch({ type: 'ADD', product })
@@ -149,6 +151,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
               <h1 className="text-2xl font-bold">Запиши продажба</h1>
               <p className="text-muted-foreground text-sm mt-1">Кликнете върху продукт за добавяне в количката</p>
             </div>
+            <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="ml-auto mr-3" />
             {stores.length > 1 && (
               <Select value={selectedStoreId} onValueChange={handleStoreChange}>
                 <SelectTrigger className="w-[200px]">
@@ -202,6 +205,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             </Select>
           )}
         </div>
+        <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="-mt-1 mb-3" />
         <ProductGrid
           products={products}
           categories={categories}
@@ -221,6 +225,12 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           />
         </div>
       </div>
+
+      <DailyHintsDialog
+        hints={dailyHints.hints}
+        open={dailyHints.open && !coverAsk && !showPaymentPopup}
+        onClose={dailyHints.close}
+      />
 
       {/* Payment method popup */}
       {showPaymentPopup && (
