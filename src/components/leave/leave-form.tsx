@@ -159,7 +159,7 @@ export function LeaveForm({ open, me, ceo, today, people, busy, links, mine, all
                 <Row label="Вид">{KIND_LABEL[kind]}</Row>
                 <Row label="Дни">{rangeText(start, end, today)} · {workWord(workDays(start, end))}</Row>
                 <Row label="Замества">{check.pick ? `${check.pick.name}${check.pick.store ? ` (${check.pick.store})` : ''}` : <span className="text-slate-500">никой</span>}</Row>
-                {kind === 'paid' && <DaysLeftRow who={who} start={start} end={end} mine={mine} allowances={allowances} />}
+                {kind === 'paid' && <DaysLeftRow who={who} start={start} end={end} mine={mine} allowances={allowances} today={today} />}
                 {othersOff.length > 0 && (
                   <Row label="Отсъстват още">
                     {othersOff.map(l => <span key={l.id} className="block">{nameOf(l.user_id)} · {rangeText(l.start_date, l.end_date, today)}</span>)}
@@ -235,12 +235,12 @@ function SubstituteNote({ check, kind, ceo, you, nameOf, today }: {
   )
 }
 
-function DaysLeftRow({ who, start, end, mine, allowances }: { who: string; start: string; end: string; mine: LeaveRow[]; allowances: Allowance[] }) {
+function DaysLeftRow({ who, start, end, mine, allowances, today }: { who: string; start: string; end: string; mine: LeaveRow[]; allowances: Allowance[]; today: string }) {
   const years = [...new Set([Number(start.slice(0, 4)), Number(end.slice(0, 4))])]
   return (
     <Row label="Ще останат">
       {years.map(y => {
-        const b = leaveBalance(who, y, mine, allowances)
+        const b = leaveBalance(who, y, mine, allowances, today)
         if (b.left === null) return <span key={y} className="block text-slate-500">{y}: полагаемите не са въведени</span>
         const after = b.left - workDays(start, end, y)
         return (

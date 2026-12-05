@@ -82,7 +82,7 @@ function ApprovalCard({ leave: l, today, busy, links, people, leaves, allowances
   const freeOthers = options.filter(o => !inList.has(o.person.id) && !o.busy)
   const busyOthers = options.filter(o => !inList.has(o.person.id) && o.busy)
   const label = (o: typeof options[number]) => `${o.person.name}${o.person.store ? ` · ${o.person.store}` : ''}${o.busy ? ` — ${busyText(o.busy, nameOf, today)}` : ''}`
-  const balance = l.kind === 'paid' ? leaveBalance(l.user_id, Number(l.start_date.slice(0, 4)), leaves, allowances) : null
+  const balance = l.kind === 'paid' ? leaveBalance(l.user_id, Number(l.start_date.slice(0, 4)), leaves, allowances, today) : null
 
   return (
     <li className="flex flex-col gap-3 rounded-lg border bg-white p-4 shadow-sm" data-testid="leave-approval">

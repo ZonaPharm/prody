@@ -153,17 +153,27 @@ describe('working days in Bulgaria', () => {
 })
 
 describe('leave balance', () => {
-  it('only paid leave, approved and waiting apart, the rest from the agreed days', () => {
-    const leaves = [
-      leave({ user_id: 'ivan', start_date: '2026-12-14', end_date: '2026-12-18' }),
-      leave({ user_id: 'ivan', start_date: '2026-12-21', end_date: '2026-12-23', status: 'pending' }),
-      leave({ user_id: 'ivan', kind: 'sick', start_date: '2026-11-02', end_date: '2026-11-06' }),
-      leave({ user_id: 'ivan', start_date: '2026-10-05', end_date: '2026-10-06', status: 'refused' }),
-      leave({ user_id: 'maria', start_date: '2026-12-14', end_date: '2026-12-18' }),
-    ]
-    expect(leaveBalance('ivan', 2026, leaves, [{ user_id: 'ivan', year: 2026, days: 20 }]))
-      .toEqual({ year: 2026, allowance: 20, taken: 5, pending: 3, left: 12 })
-    expect(leaveBalance('ivan', 2026, leaves, []).left).toBeNull()
+  const leaves = [
+    leave({ user_id: 'ivan', start_date: '2026-12-14', end_date: '2026-12-18' }),
+    leave({ user_id: 'ivan', start_date: '2026-12-21', end_date: '2026-12-23', status: 'pending' }),
+    leave({ user_id: 'ivan', kind: 'sick', start_date: '2026-11-02', end_date: '2026-11-06' }),
+    leave({ user_id: 'ivan', start_date: '2026-10-05', end_date: '2026-10-06', status: 'refused' }),
+    leave({ user_id: 'maria', start_date: '2026-12-14', end_date: '2026-12-18' }),
+  ]
+  const days = [{ user_id: 'ivan', year: 2026, days: 20 }]
+
+  it('only paid leave; approved days ahead are „предстоящи“, not yet taken', () => {
+    expect(leaveBalance('ivan', 2026, leaves, days, '2026-12-05'))
+      .toEqual({ year: 2026, allowance: 20, taken: 0, upcoming: 5, pending: 3, left: 12 })
+    expect(leaveBalance('ivan', 2026, leaves, [], '2026-12-05').left).toBeNull()
+  })
+
+  it('a leave under way: the days up to today are taken, the rest still ahead', () => {
+    // 14–18.12 is Mon–Fri; on Wednesday 16th three days are used.
+    expect(leaveBalance('ivan', 2026, leaves, days, '2026-12-16'))
+      .toEqual({ year: 2026, allowance: 20, taken: 3, upcoming: 2, pending: 3, left: 12 })
+    expect(leaveBalance('ivan', 2026, leaves, days, '2026-12-31'))
+      .toEqual({ year: 2026, allowance: 20, taken: 5, upcoming: 0, pending: 3, left: 12 })
   })
 })
 

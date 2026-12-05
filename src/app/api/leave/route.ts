@@ -6,7 +6,7 @@ import { leaveFailure, leaveGate } from '@/lib/leave/api'
 import { LEAVE_KINDS } from '@/lib/leave/leave'
 
 /**
- * Ask for leave (Отпуски, migration 20261210_employee_leave). The CEO may enter
+ * Ask for leave (Отпуски, migration 20261213_employee_leave). The CEO may enter
  * it for someone else (user_id); request_leave checks who may and whether a
  * substitute is free.
  */

@@ -94,7 +94,7 @@ async function readActs(admin: Admin, now: number, sinceDay: string): Promise<Ac
   const [requests, signals, leaves, events, packed, sent, accepted] = await Promise.all([
     rows<any>('requests', () => admin.from('stock_requests').select('id, requested_by, created_at').gte('created_at', from).order('id')),
     rows<any>('signals', () => admin.from('delivery_signals').select('id, created_by, created_at').gte('created_at', from).order('id')),
-    // Отпуски come with migration 20261210_employee_leave.sql (it may not be there).
+    // Отпуски come with migration 20261213_employee_leave.sql (it may not be there).
     fetchAll<any>(() => admin.from('leave_requests').select('id, user_id, created_at').gte('created_at', from).order('id')).catch(() => []),
     rows<any>('events', () => admin.from('delivery_events').select('id, type, qty, delivery_id, created_by, created_at')
       .in('type', ['received', 'labelled']).gte('created_at', from).order('id')),

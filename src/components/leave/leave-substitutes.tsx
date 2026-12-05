@@ -15,23 +15,24 @@ import { leaveBalance, substitutesOf, type Allowance, type Balance, type LeaveRo
  * (taken / waiting / left) and who may stand in, in order. One „Промени“ per
  * person opens both. A table on a computer, cards on a phone.
  */
-export function LeaveSubstitutes({ people, links, leaves, allowances, year }: {
+export function LeaveSubstitutes({ people, links, leaves, allowances, year, today }: {
   people: Person[]
   links: SubstituteLink[]
   /** Everyone's leave with the kind (the CEO's view), for the days. */
   leaves: LeaveRow[]
   allowances: Allowance[]
   year: number
+  today: string
 }) {
   const [editing, setEditing] = useState<Person | null>(null)
   const rows = [...people]
     .sort((a, b) => (a.store ?? 'яяя').localeCompare(b.store ?? 'яяя', 'bg') || a.name.localeCompare(b.name, 'bg'))
-    .map(p => ({ p, b: leaveBalance(p.id, year, leaves, allowances), subs: substitutesOf(p.id, links, people) }))
+    .map(p => ({ p, b: leaveBalance(p.id, year, leaves, allowances, today), subs: substitutesOf(p.id, links, people) }))
   const subsText = (subs: Person[]) => (subs.length ? subs.map(s => s.name).join(', ') : '—')
 
   return (
     <section className="space-y-3" aria-label="Служители" data-testid="leave-people">
-      <Hint small>Дните са работни дни платен отпуск за {year}. Заместниците са по ред: отпуската минава, ако някой от тях е свободен. Без заместници не се проверява.</Hint>
+      <Hint small>Дните са работни дни платен отпуск за {year}. „Взети“ са изминалите, „Предстоят“ са одобрените напред. Заместниците са по ред: отпуската минава, ако някой от тях е свободен. Без заместници не се проверява.</Hint>
 
       {/* Computer */}
       <div className="hidden overflow-hidden rounded-lg border bg-white md:block">
@@ -41,6 +42,7 @@ export function LeaveSubstitutes({ people, links, leaves, allowances, year }: {
               <th className="px-3 py-2">Служител</th>
               <th className="px-3 py-2 text-right">Полагаеми</th>
               <th className="px-3 py-2 text-right">Взети</th>
+              <th className="px-3 py-2 text-right">Предстоят</th>
               <th className="px-3 py-2 text-right">Чакат</th>
               <th className="px-3 py-2 text-right">Остават</th>
               <th className="px-3 py-2">Заместници</th>
@@ -53,6 +55,7 @@ export function LeaveSubstitutes({ people, links, leaves, allowances, year }: {
                 <td className="px-3 py-2"><div className="font-medium text-slate-900">{p.name}</div><div className="text-xs text-slate-500">{p.store ?? 'Без обект'}</div></td>
                 <td className="px-3 py-2 text-right tabular-nums">{b.allowance ?? <span className="text-slate-400">—</span>}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{b.taken}</td>
+                <td className={cn('px-3 py-2 text-right tabular-nums', !b.upcoming && 'text-slate-400')}>{b.upcoming}</td>
                 <td className={cn('px-3 py-2 text-right tabular-nums', b.pending ? 'text-amber-700' : 'text-slate-400')}>{b.pending}</td>
                 <td className={cn('px-3 py-2 text-right font-semibold tabular-nums', leftTone(b))}>{b.left ?? '—'}</td>
                 <td className="max-w-[16rem] px-3 py-2 text-slate-700"><span className="line-clamp-2">{subsText(subs)}</span></td>
@@ -80,7 +83,7 @@ export function LeaveSubstitutes({ people, links, leaves, allowances, year }: {
                   <div className="text-xs text-slate-500">{b.allowance === null ? 'няма въведени' : `остават от ${b.allowance}`}</div>
                 </div>
               </div>
-              <div className="mt-1 text-xs text-slate-600">Взети {b.taken}{b.pending ? ` · чакат ${b.pending}` : ''} · Заместници: {subsText(subs)}</div>
+              <div className="mt-1 text-xs text-slate-600">Взети {b.taken}{b.upcoming ? ` · предстоят ${b.upcoming}` : ''}{b.pending ? ` · чакат ${b.pending}` : ''} · Заместници: {subsText(subs)}</div>
             </button>
           </li>
         ))}
@@ -88,7 +91,7 @@ export function LeaveSubstitutes({ people, links, leaves, allowances, year }: {
 
       {editing && (
         <PersonEditor key={editing.id} person={editing} people={people} year={year}
-          initialDays={leaveBalance(editing.id, year, leaves, allowances).allowance}
+          initialDays={leaveBalance(editing.id, year, leaves, allowances, today).allowance}
           initialSubs={substitutesOf(editing.id, links, people).map(s => s.id)}
           onClose={() => setEditing(null)} />
       )}

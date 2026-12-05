@@ -2,7 +2,7 @@
  * Отпуски (Владимир, 2026-12-04): employees ask for leave, the CEO approves it
  * with one tap and chooses who stands in, everybody sees who is off when.
  * Leave is refused when nobody from the person's list of substitutes is free
- * (his choice „Списък заместници“). Migration 20261210_employee_leave checks the
+ * (his choice „Списък заместници“). Migration 20261213_employee_leave checks the
  * same rules in the database; these pure functions show them on the screen
  * before anyone presses a button.
  *
@@ -320,27 +320,37 @@ export type Balance = {
   year: number
   /** Agreed paid leave days for the year (the CEO enters it); null = not set. */
   allowance: number | null
-  /** Approved paid leave, working days, in that year. */
+  /** Approved paid leave already used: working days in that year up to today. */
   taken: number
+  /** Approved paid leave still ahead (after today). */
+  upcoming: number
   /** Waiting for approval. */
   pending: number
-  /** allowance − taken − pending; null without an allowance. */
+  /** allowance − taken − upcoming − pending; null without an allowance. */
   left: number | null
 }
 
-/** Only „Платен отпуск“ counts; sick and unpaid leave do not take from the days. */
-export function leaveBalance(userId: string, year: number, leaves: LeaveRow[], allowances: Allowance[]): Balance {
+/**
+ * Only „Платен отпуск“ counts; sick and unpaid leave do not take from the days.
+ * An approved leave counts as taken up to today and as upcoming after it.
+ */
+export function leaveBalance(userId: string, year: number, leaves: LeaveRow[], allowances: Allowance[], today: string): Balance {
   let taken = 0
+  let upcoming = 0
   let pending = 0
   for (const l of leaves) {
     if (l.user_id !== userId || l.kind !== 'paid') continue
     if (l.start_date.slice(0, 4) > String(year) || l.end_date.slice(0, 4) < String(year)) continue
-    const n = workDays(l.start_date, l.end_date, year)
-    if (l.status === 'approved') taken += n
-    else if (l.status === 'pending') pending += n
+    if (l.status === 'pending') pending += workDays(l.start_date, l.end_date, year)
+    if (l.status !== 'approved') continue
+    if (l.start_date <= today) taken += workDays(l.start_date, l.end_date < today ? l.end_date : today, year)
+    if (l.end_date > today) {
+      const from = l.start_date > today ? l.start_date : addDays(today, 1)
+      upcoming += workDays(from, l.end_date, year)
+    }
   }
   const allowance = allowances.find(a => a.user_id === userId && a.year === year)?.days ?? null
-  return { year, allowance, taken, pending, left: allowance === null ? null : allowance - taken - pending }
+  return { year, allowance, taken, upcoming, pending, left: allowance === null ? null : allowance - taken - upcoming - pending }
 }
 
 // ---------------------------------------------------------------------------

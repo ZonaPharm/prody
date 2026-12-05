@@ -70,7 +70,7 @@ export function LeaveBoard({ data, me, ceo, missing }: { data: LeaveData; me: st
 
       {tab === 'mine' && (
         <section className="space-y-3" aria-label="Моите отпуски">
-          <BalanceCard balance={leaveBalance(me, year, leaves, allowances)} />
+          <BalanceCard balance={leaveBalance(me, year, leaves, allowances, today)} />
           {mine.length === 0 ? (
             <Empty className="rounded-lg border">
               Нямате отпуски напред.{!missing && <> Натиснете „{askLabel}“ горе.</>}
@@ -85,7 +85,7 @@ export function LeaveBoard({ data, me, ceo, missing }: { data: LeaveData; me: st
 
       {tab === 'calendar' && <LeaveCalendar today={today} leaves={leaves} people={people} me={me} />}
 
-      {tab === 'people' && ceo && <LeaveSubstitutes people={people} links={links} leaves={leaves} allowances={allowances} year={year} />}
+      {tab === 'people' && ceo && <LeaveSubstitutes people={people} links={links} leaves={leaves} allowances={allowances} year={year} today={today} />}
 
       <LeaveForm open={asking} me={me} ceo={ceo} today={today} people={people} busy={busy} links={links} mine={leaves} allowances={allowances} onClose={() => setAsking(false)} />
     </div>
