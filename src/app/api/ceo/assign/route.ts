@@ -3,17 +3,18 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
-import { assignTask } from '@/lib/ceo/reminders-db'
+import { assignTask, releaseTask } from '@/lib/ceo/reminders-db'
 
 /**
  * „Възложи“ in the CEO's morning brief: the task goes on this person's name
  * (like „Поемам“, migration 20261209_task_claims) and they get a notification.
  * The database lets it through only to someone who may do that kind of task.
+ * `userId: null` (moved to „Никой“ on the board) frees it again.
  */
 const schema = z.object({
   kind: z.enum(['label', 'pack', 'store', 'problem']),
   ref: z.string().uuid('Невалидна задача'),
-  userId: z.string().uuid('Изберете човек'),
+  userId: z.string().uuid('Изберете човек').nullable(),
 })
 
 export async function POST(request: Request) {
@@ -23,7 +24,13 @@ export async function POST(request: Request) {
   if (!body.ok) return body.response
 
   try {
-    const r = await assignTask(createAdminClient(), { ...body.data, by: gate.userId })
+    const { kind, ref, userId } = body.data
+    if (userId === null) {
+      const r = await releaseTask(createAdminClient(), { kind, ref })
+      if (r === 'closed') return NextResponse.json({ error: 'Задачата вече е свършена.', closed: true }, { status: 409 })
+      return NextResponse.json({ success: true, name: null })
+    }
+    const r = await assignTask(createAdminClient(), { kind, ref, userId, by: gate.userId })
     if (r.result === 'closed') return NextResponse.json({ error: 'Задачата вече е свършена.', closed: true }, { status: 409 })
     return NextResponse.json({ success: true, name: r.name })
   } catch (e) {

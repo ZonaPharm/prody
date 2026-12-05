@@ -10,12 +10,14 @@ import { formatMoney } from '@/lib/deliveries/format'
 import { faceSize, fitProblems, fullLabelFit, priceLabelFit, type FitProblem, type TextFit } from '@/lib/labels/fit'
 import {
   ALIGNS, ALIGN_LABEL, DEFAULT_LABEL_OPTIONS, EXTRA_MAX, GAP_RANGE, IMPORTER_POSITIONS, IMPORTER_POS_LABEL, LABEL_SECTIONS, NAME_SHIFT, PT_SIZES, ROTATIONS,
-  ROTATION_LABEL, SHIFT_STEP, TEXT_SIZES, TEXT_SIZE_LABEL, hasSections, mmText, presetOf, ptText, sheetShortName,
+  ROTATION_LABEL, SHIFT_STEP, TEXT_SIZES, TEXT_SIZE_LABEL, hasSections, mmText, moreSettingsChanged, presetOf, ptText, sheetShortName,
   type LabelOptions, type LabelSection,
 } from '@/lib/labels/options'
 import { DEFAULT_PRESET, SHEET_PRESETS } from '@/lib/labels/sheet'
 import type { LabelKind } from '@/lib/label-kind'
 import { cn } from '@/lib/utils'
+import { ChevronDown } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 
 /** The sheet the preview and the counts are for: the product's, else 24 a sheet. */
 function previewSheet(o: LabelOptions) {
@@ -275,15 +277,29 @@ export function LabelSettings({ face, kind, options, onChange, oldText, sectionT
               label={v => (v === 'price' ? 'Само цена' : 'Име и цена')}
               onChange={v => set('priceName', v === 'name')} />
           ) : (
-            <>
-              <div className="flex flex-wrap gap-x-5 gap-y-2">
-                {parts.map(p => (
-                  <label key={p.key} className="flex cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox checked={options[p.key]} onCheckedChange={v => set(p.key, v === true)} />
-                    {p.label}
-                  </label>
-                ))}
-              </div>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {parts.map(p => (
+                <label key={p.key} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <Checkbox checked={options[p.key]} onCheckedChange={v => set(p.key, v === true)} />
+                  {p.label}
+                </label>
+              ))}
+            </div>
+          )}
+          {priceOnly && <Meta>Продуктът е „Само цена“: малък стикер, по два в клетка.</Meta>}
+        </div>
+
+        {!priceOnly && options.name && (
+          <div className="space-y-2">
+            <Label>На колко реда е името</Label>
+            <Choice value={options.nameLines} options={[1, 2, 3] as const} label={v => `${v} ${v === 1 ? 'ред' : 'реда'}`} onChange={v => set('nameLines', v)} />
+          </div>
+        )}
+
+        <MoreSettings changed={moreSettingsChanged(options)} openAtStart={!!old && old !== options.extra}>
+          {!priceOnly && (
+            <div className="space-y-2">
+              <Label>Още текст на етикета</Label>
               <div className="space-y-1.5 pt-1">
                 <Meta>По избор и от „За уебсайта“, след описанието:</Meta>
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -312,43 +328,35 @@ export function LabelSettings({ face, kind, options, onChange, oldText, sectionT
                   </div>
                 )}
               </div>
-            </>
+            </div>
           )}
-          {priceOnly && <Meta>Продуктът е „Само цена“: малък стикер, по два в клетка.</Meta>}
-        </div>
 
-        {!priceOnly && (
+          {!priceOnly && (
+            <div className="space-y-2">
+              <Label htmlFor="label_extra">Допълнителен ред</Label>
+              <Input id="label_extra" maxLength={EXTRA_MAX} value={options.extra} placeholder="Например: Само за външна употреба"
+                onChange={e => set('extra', e.target.value)} />
+              <Meta>Кратък текст най-долу на етикета, до {EXTRA_MAX} знака.</Meta>
+              {old && old !== options.extra && (
+                <div className="space-y-2 rounded-md border border-dashed p-2 text-sm">
+                  <div className="text-xs text-muted-foreground">Стар текст на етикета (не се печата):</div>
+                  <div className="whitespace-pre-wrap">{old}</div>
+                  <Button type="button" size="sm" variant="outline" onClick={() => set('extra', old.replace(/\s+/g, ' ').slice(0, EXTRA_MAX))}>
+                    Сложи го като допълнителен ред
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-2">
-            <Label htmlFor="label_extra">Допълнителен ред</Label>
-            <Input id="label_extra" maxLength={EXTRA_MAX} value={options.extra} placeholder="Например: Само за външна употреба"
-              onChange={e => set('extra', e.target.value)} />
-            <Meta>Кратък текст най-долу на етикета, до {EXTRA_MAX} знака.</Meta>
-            {old && old !== options.extra && (
-              <div className="space-y-2 rounded-md border border-dashed p-2 text-sm">
-                <div className="text-xs text-muted-foreground">Стар текст на етикета (не се печата):</div>
-                <div className="whitespace-pre-wrap">{old}</div>
-                <Button type="button" size="sm" variant="outline" onClick={() => set('extra', old.replace(/\s+/g, ' ').slice(0, EXTRA_MAX))}>
-                  Сложи го като допълнителен ред
-                </Button>
-              </div>
-            )}
+            <Label>Завъртане</Label>
+            <Choice value={options.rotate} options={ROTATIONS} label={v => ROTATION_LABEL[v]} onChange={v => set('rotate', v)} />
+            <Meta>Завъртян, текстът върви по дължината на етикета: за тесни и високи опаковки.</Meta>
           </div>
-        )}
 
-        <div className="space-y-2">
-          <Label>Завъртане</Label>
-          <Choice value={options.rotate} options={ROTATIONS} label={v => ROTATION_LABEL[v]} onChange={v => set('rotate', v)} />
-          <Meta>Завъртян, текстът върви по дължината на етикета: за тесни и високи опаковки.</Meta>
-        </div>
-
-        {!priceOnly && options.name && (
-          <div className="space-y-2">
-            <Label>Името на</Label>
-            <Choice value={options.nameLines} options={[1, 2, 3] as const} label={v => `${v} ${v === 1 ? 'ред' : 'реда'}`} onChange={v => set('nameLines', v)} />
-          </div>
-        )}
-
-        <TextStyle face={face} kind={kind} options={options} onChange={onChange} />
+          <TextStyle face={face} kind={kind} options={options} onChange={onChange} />
+        </MoreSettings>
 
         {/* On a phone the label above is out of sight by now: once more under the fonts. */}
         <div className="lg:hidden">
@@ -360,6 +368,29 @@ export function LabelSettings({ face, kind, options, onChange, oldText, sectionT
       <div className="order-first lg:order-none lg:sticky lg:top-4 lg:w-[22rem] lg:self-start">
         <LabelPreviewPanel face={face} kind={kind} options={options} />
       </div>
+    </div>
+  )
+}
+
+/**
+ * „Още настройки“: everything but the main choices, closed until opened (it
+ * opens by itself when something there is set), so the tab starts short.
+ */
+function MoreSettings({ changed, openAtStart, children }: { changed: number; openAtStart?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(changed > 0 || !!openAtStart)
+  return (
+    <div className="rounded-lg border">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
+        className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-slate-900">Още настройки</span>
+          <span className="block text-xs text-muted-foreground">
+            {changed > 0 ? `Променени: ${changed}. ` : ''}Текст от уебсайта, вносител, допълнителен ред, завъртане, шрифт и разположение.
+          </span>
+        </span>
+        <ChevronDown className={cn('h-5 w-5 shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && <div className="space-y-5 border-t px-3 pb-4 pt-3">{children}</div>}
     </div>
   )
 }

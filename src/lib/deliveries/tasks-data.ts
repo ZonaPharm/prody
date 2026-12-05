@@ -4,6 +4,8 @@ import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-
 import { getLeaveTaskRows } from '@/lib/leave/data'
 import { leaveTasks } from '@/lib/leave/tasks'
 import { readOpenTasks } from '@/lib/ceo/reminders-db'
+import { readManualFor } from '@/lib/ceo/manual-tasks-db'
+import { manualCard } from '@/lib/ceo/manual-tasks'
 import { formatHours } from '@/lib/ceo/tasks-report'
 
 /** YYYY-MM-DD of a moment in Europe/Sofia. */
@@ -383,7 +385,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects, leave] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, leave] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -398,9 +400,11 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
       const storeId = who.role === 'seller' ? who.storeId : await warehouseId(admin)
       return { storeId, rows: await getCollectRows(admin, storeId) }
     })().catch(logEmpty('courier collect', { storeId: null as string | null, rows: [] as CollectRow[] })),
+    manualTasks(admin, who.userId).catch(logEmpty<Task[]>('manual tasks', [])),
     getLeaveTaskRows(admin, who.userId, !!who.isCeo).catch(logEmpty('leave', { leaves: [], people: [] })),
   ])
   const all = sortTasks([
+    ...manual,
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
     ...storeTasks(store.ships, store.planned, today),
     ...(office ? adminTasks(office, today, { office: who.officeOnly }) : []),
@@ -418,6 +422,17 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   return { tasks: withOverdue(withClaims(all, claims), over, formatHours), notifications }
 }
 
+/** Tasks the CEO gave this person directly (migration 20261212_manual_tasks). */
+async function manualTasks(admin: Db, userId: string): Promise<Task[]> {
+  const rows = await readManualFor(admin, userId)
+  if (rows.length === 0) return []
+  const ids = [...new Set(rows.map(r => r.created_by).filter(Boolean) as string[])]
+  const { data } = await admin.from('users').select('id, display_name, email').in('id', ids)
+  const names = new Map<string, string | null>((data ?? []).map((u: any) => [u.id, u.display_name || u.email || null]))
+  const now = Date.now()
+  return rows.map(r => manualCard(r, (r.created_by && names.get(r.created_by)) || null, now))
+}
+
 /** Open tasks past the CEO's deadline: hours past it, by `${kind}:${ref}` (as on the cards). */
 async function overdueRefs(admin: Db): Promise<Map<string, number>> {
   const open = await readOpenTasks(admin, Date.now())
@@ -430,16 +445,24 @@ async function overdueRefs(admin: Db): Promise<Map<string, number>> {
  */
 export async function taskBadge(supabase: Db, admin: Db, who: TasksFor): Promise<number> {
   const today = sofiaToday()
-  const [unread, driving, handover, waitingLeave] = await Promise.all([
+  const [unread, driving, handover, manual, waitingLeave] = await Promise.all([
     countUnread(supabase, who.userId).catch(() => 0),
     getDriverTrips(admin, who.userId).catch(() => [] as DriverTrip[]),
     getHandoverTrips(admin, who.userId).catch(() => [] as HandoverTrip[]),
+    countManual(admin, who.userId).catch(() => 0),
     who.isCeo ? countWaitingLeave(admin, who.userId).catch(() => 0) : Promise.resolve(0),
   ])
-  return unread + waitingLeave + actionCount([
+  return unread + manual + waitingLeave + actionCount([
     ...driverTasks(driving, today, { admin: who.role === 'admin' }),
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
   ])
+}
+
+async function countManual(admin: Db, userId: string): Promise<number> {
+  const { count, error } = await admin.from('manual_tasks').select('id', { count: 'exact', head: true })
+    .eq('assignee_id', userId).eq('status', 'open')
+  if (error) throw error
+  return count ?? 0
 }
 
 /** Leave waiting for the CEO's answer (not the CEO's own). */

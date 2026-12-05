@@ -36,6 +36,8 @@ export type Task = {
   claim?: TaskClaim
   /** Past the CEO's deadline: „След срока с 5 ч.“ in red (reminded every morning). */
   overdue?: string
+  /** A task the CEO gave directly (manual_tasks): the card has „Готово“. */
+  manual?: { id: string }
 }
 
 /** label = delivery, pack = trip, store = shipment, problem = signal. */

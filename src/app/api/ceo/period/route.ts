@@ -8,6 +8,9 @@ import { mergeRows, sumPeriod, type SumRow } from '@/lib/ceo/period-sums'
 import { buildTaskReport, type TimelineRow } from '@/lib/ceo/tasks-report'
 import { readDeadlines } from '@/lib/ceo/deadlines-db'
 import { buildPlan, monthOf, monthsIn, type Target } from '@/lib/ceo/plan'
+import { buildWorkload, type WorkKind } from '@/lib/ceo/workload'
+import { readDoneManual, readOpenManual } from '@/lib/ceo/manual-tasks-db'
+import { estimateOf, isOverdue, type ManualTask } from '@/lib/ceo/manual-tasks'
 
 export const dynamic = 'force-dynamic'
 
@@ -91,10 +94,71 @@ export async function GET(request: Request) {
     planError = isMissingDbObject(e) ? 'Планът още не е в базата: пуснете миграцията 20261208_ceo_store_targets.sql' : ((e as any)?.message || 'Грешка')
   }
 
-  const [{ data: users }, { data: stores }] = await Promise.all([
+  // Tasks the CEO gave (20261212_manual_tasks); none before the migration.
+  const manualOrNone = (p: Promise<ManualTask[]>) => p.catch(() => [] as ManualTask[])
+  const [{ data: users }, { data: stores }, events, manualDone, manualOpen] = await Promise.all([
     admin.from('users').select('id, display_name, email, roles, store_id, is_active'),
     admin.from('stores').select('id, name, is_warehouse').order('name'),
+    // Deliveries received and labels stuck, for the workload: one more day each side, cut by the Sofia day.
+    fetchAll<{ type: string; qty: number | null; delivery_id: string; created_by: string | null; created_at: string }>(() => admin
+      .from('delivery_events').select('id, type, qty, delivery_id, created_by, created_at')
+      .in('type', ['received', 'labelled'])
+      .gte('created_at', `${addDays(range.from, -1)}T00:00:00Z`).lte('created_at', `${addDays(range.to, 1)}T23:59:59Z`)
+      .order('id')).catch(() => []),
+    manualOrNone(readDoneManual(admin, `${addDays(range.from, -1)}T00:00:00Z`, `${addDays(range.to, 1)}T23:59:59Z`)),
+    manualOrNone(readOpenManual(admin)),
   ])
+
+  // Натоварване: what each did in the period and what is on their name now.
+  const done: Record<string, Partial<Record<WorkKind, number>>> = {}
+  const add = (id: string | null | undefined, k: WorkKind, n = 1) => {
+    if (!id || n <= 0) return
+    const d = (done[id] ||= {})
+    d[k] = (d[k] || 0) + n
+  }
+  const bySeller = sumPeriod(cur, before, 'sold_by')
+  for (const [id, x] of Object.entries(bySeller.rows)) add(id, 'sold', x.units)
+  const seen = new Set<string>()
+  for (const e of events) {
+    const day = sofiaDay(e.created_at)
+    if (day < range.from || day > range.to) continue
+    if (e.type === 'labelled') add(e.created_by, 'labels', Number(e.qty) || 0)
+    else if (!seen.has(`${e.created_by}:${e.delivery_id}`)) { seen.add(`${e.created_by}:${e.delivery_id}`); add(e.created_by, 'received') }
+  }
+  const lateNow: Record<string, number> = {}
+  for (const x of tasks?.late || []) if (x.owner_id) lateNow[x.owner_id] = (lateNow[x.owner_id] || 0) + 1
+  for (const [id, t] of Object.entries(tasks?.people || {})) {
+    add(id, 'packed', t.byKind.pack || 0)
+    add(id, 'sent', t.byKind.send || 0)
+    add(id, 'accepted', t.byKind.store || 0)
+    add(id, 'problems', t.byKind.problem || 0)
+  }
+  const manualHours: Record<string, number> = {}
+  const openHours: Record<string, number> = {}
+  const openNow: Record<string, number> = Object.fromEntries(Object.entries(tasks?.people || {}).map(([id, t]) => [id, t.assignedOpen]))
+  const now = Date.now()
+  for (const m of manualDone) {
+    const day = sofiaDay(m.done_at!)
+    if (day < range.from || day > range.to) continue
+    add(m.assignee_id, 'manual')
+    manualHours[m.assignee_id] = (manualHours[m.assignee_id] || 0) + (estimateOf(m) || 0)
+  }
+  for (const m of manualOpen) {
+    openNow[m.assignee_id] = (openNow[m.assignee_id] || 0) + 1
+    if (isOverdue(m, now)) lateNow[m.assignee_id] = (lateNow[m.assignee_id] || 0) + 1
+    openHours[m.assignee_id] = (openHours[m.assignee_id] || 0) + (estimateOf(m) || 0)
+  }
+  const workload = buildWorkload({
+    people: (users || []).filter((u: any) => u.is_active !== false)
+      .map((u: any) => ({ id: u.id, roles: u.roles || [], store_id: u.store_id, active: true })),
+    warehouseIds: new Set((stores || []).filter((x: any) => x.is_warehouse).map((x: any) => x.id)),
+    done,
+    saleDays: Object.fromEntries(Object.entries(bySeller.rows).map(([id, x]) => [id, x.days])),
+    openNow,
+    lateNow,
+    manualHours,
+    openHours,
+  })
 
   return NextResponse.json({
     range, prev, today,
@@ -103,7 +167,8 @@ export async function GET(request: Request) {
       id: u.id, name: u.display_name || u.email || '—', roles: u.roles || [], store_id: u.store_id, active: u.is_active !== false,
     })),
     byStore,
-    bySeller: sumPeriod(cur, before, 'sold_by'),
+    bySeller,
+    workload,
     deadlines,
     tasks,
     tasksError,

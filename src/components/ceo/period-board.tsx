@@ -6,6 +6,7 @@ import { Loader2, Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Empty, Meta, Note, SectionTitle } from '@/components/ui/text'
+import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/utils'
 import { PeriodBar } from './period-bar'
 import { CeoInsightsSection } from '@/components/reports/ceo-insights-section'
@@ -18,6 +19,8 @@ import {
 import { formatDeliveryNumber, formatShipmentNumber } from '@/lib/deliveries/format'
 import { monthOf, type StorePlan } from '@/lib/ceo/plan'
 import { addDays } from '@/lib/ceo/period'
+import { hoursText } from '@/lib/ceo/manual-tasks'
+import { GROUP_LABEL, doneText, type PersonLoad, type WorkGroup } from '@/lib/ceo/workload'
 
 type Store = { id: string; name: string; slot: number; warehouse: boolean }
 type Person = { id: string; name: string; roles: string[]; store_id: string | null; active: boolean }
@@ -28,6 +31,8 @@ type Data = {
   people: Person[]
   byStore: { total: Sum; rows: Record<string, Sum> }
   bySeller: { total: Sum; rows: Record<string, Sum> }
+  /** Missing on an old server response. */
+  workload?: PersonLoad[]
   deadlines: Deadlines
   tasks: TaskReport | null
   tasksError: string | null
@@ -167,7 +172,7 @@ export function PeriodBoard({ today }: { today: string }) {
       )}
 
       {data && (
-        <div className={cn('space-y-8', loading && 'opacity-60')}>
+        <div className={cn('space-y-3', loading && 'opacity-60')}>
           {/* The whole chain for the period */}
           <section className="space-y-3">
             <SectionTitle count={rangeLabel(data.range)}>Общо за периода</SectionTitle>
@@ -184,8 +189,7 @@ export function PeriodBoard({ today }: { today: string }) {
           <PlanSection data={data} today={today} dot={dot} onSaved={() => setRange(r => ({ ...r }))} />
 
           {/* Stores */}
-          <section className="space-y-3">
-            <SectionTitle>Обекти</SectionTitle>
+          <Fold id="ceo-stores" title="Обекти" hint="Оборот, печалба и марж по обект за периода.">
             <Card><CardContent className="divide-y p-0">
               {data.stores.filter(s => data.byStore.rows[s.id]).length === 0 ? <Empty>Няма продажби за периода.</Empty> :
                 data.stores.filter(s => data.byStore.rows[s.id])
@@ -207,13 +211,15 @@ export function PeriodBoard({ today }: { today: string }) {
                     )
                   })}
             </CardContent></Card>
-          </section>
+          </Fold>
 
           <PeopleSection data={data} prevLabel={prevLabel} storeName={storeName} />
 
           <TasksSection data={data} personName={personName} storeName={storeName} onDeadlines={reloadDeadlines} />
 
-          <CeoInsightsSection range={data.range} />
+          <Fold id="ceo-insights" title="Какво се продава, от кого и какво стои" hint="Топ продукти, кой продава повече, застояла стока.">
+            <CeoInsightsSection range={data.range} />
+          </Fold>
         </div>
       )}
     </div>
@@ -226,7 +232,7 @@ export function PeriodBoard({ today }: { today: string }) {
  * how many of them on time. One number per person, a bar, one line in words.
  */
 function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: string; storeName: (id: string | null) => string }) {
-  const [tab, setTab] = useState<'sales' | 'tasks'>('sales')
+  const [tab, setTab] = useState<'sales' | 'tasks' | 'load'>('sales')
   const byId = new Map(data.people.map(p => [p.id, p]))
   const sub = (id: string) => {
     const p = byId.get(id)
@@ -246,10 +252,9 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
   const noDeadlines = Object.keys(data.deadlines).length === 0
 
   return (
-    <section className="space-y-3">
-      <SectionTitle>Служители</SectionTitle>
+    <Fold id="ceo-people" title="Служители" hint="Продажби, задачи и натоварване на всеки.">
       <div className="inline-flex rounded-lg border bg-white p-0.5" role="tablist">
-        {([['sales', 'Продажби'], ['tasks', 'Задачи']] as const).map(([k, label]) => (
+        {([['sales', 'Продажби'], ['tasks', 'Задачи'], ['load', 'Натоварване']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={cn('h-9 rounded-md px-4 text-sm font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
             {label}
@@ -257,7 +262,9 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
         ))}
       </div>
 
-      {tab === 'sales' ? (
+      {tab === 'load' ? (
+        <WorkloadTab loads={data.workload || []} name={name} sub={sub} />
+      ) : tab === 'sales' ? (
         <>
           <Meta>Колко е продал всеки за периода. Стрелката е промяната {prevLabel}.</Meta>
           <Card><CardContent className="divide-y p-0">
@@ -340,11 +347,89 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
           </CardContent></Card>
         </>
       )}
-    </section>
+    </Fold>
   )
 }
 
-/** What is late now (quietly: nobody else is told), per kind, and the deadlines. */
+const LEVEL = {
+  high: { text: 'Поема много', cls: 'bg-amber-100 text-amber-900' },
+  normal: { text: 'Нормално', cls: 'bg-slate-100 text-slate-700' },
+  low: { text: 'Поема малко', cls: 'bg-sky-50 text-sky-800' },
+}
+
+/**
+ * „Натоварване“ (Владимир, 2026-12-05): what each did in the period and what is
+ * on their name now, against the colleagues of the same group (lib/ceo/workload).
+ */
+function WorkloadTab({ loads, name, sub }: { loads: PersonLoad[]; name: (id: string) => string; sub: (id: string) => string }) {
+  const groups = (['office', 'stores', 'admins'] as WorkGroup[])
+    .map(g => ({ g, rows: loads.filter(l => l.group === g) }))
+    .filter(x => x.rows.length > 0)
+  return (
+    <>
+      <Meta>
+        Какво е свършил всеки за периода и колко задачи е поел сега, спрямо колегите от същата група. „Претоварен сега“: 5 или повече поети задачи, или 3 и някоя след срока.
+        Делът е средното от частта му във всеки вид работа на групата (продажби, етикети, пратки…).
+      </Meta>
+      <Note>
+        Сами се броят: продажби, приети доставки, етикети, опаковани, изпратени и приети пратки, решени проблеми.
+        Всичко друго (работа по друг повод) се вижда тук само ако е дадено като задача с „Нова задача“ в брифа, с оценка колко часа ще отнеме.
+      </Note>
+      {groups.length === 0 ? <Card><CardContent className="p-0"><Empty>Няма свършена работа за периода.</Empty></CardContent></Card> : groups.map(({ g, rows }) => (
+        <Card key={g}><CardContent className="p-0">
+          <div className="flex items-baseline justify-between gap-2 border-b px-3 py-2 sm:px-4">
+            <span className="font-semibold text-slate-900">{GROUP_LABEL[g]}</span>
+            <Meta as="span">{rows.length} {rows.length === 1 ? 'човек' : 'души'} · равен дял {pct(Math.round((rows[0].fair) * 1000) / 10)}</Meta>
+          </div>
+          <div className="divide-y">
+            {rows.map(l => {
+              const share = l.share == null ? null : Math.round(l.share * 1000) / 10
+              const lv = LEVEL[l.level]
+              return (
+                <div key={l.id} className="space-y-2 px-3 py-3 sm:px-4">
+                  <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-slate-900">{name(l.id)}</div>
+                      {sub(l.id) && <Meta>{sub(l.id)}</Meta>}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                      {l.overloadedNow && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Претоварен сега</span>}
+                      {rows.length > 1 && <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold', lv.cls)}>{lv.text}</span>}
+                    </div>
+                  </div>
+                  {share != null && rows.length > 1 && (
+                    <div className="space-y-1">
+                      <div className="relative h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                        <div className={cn('h-full rounded-full', l.level === 'high' ? 'bg-amber-500' : l.level === 'low' ? 'bg-sky-400' : 'bg-primary')}
+                          style={{ width: `${Math.min(100, Math.max(2, share))}%` }} />
+                        <div className="absolute inset-y-0 w-0.5 bg-slate-500" style={{ left: `${Math.min(100, l.fair * 100)}%` }} title="равен дял" />
+                      </div>
+                      <Meta>Дял от работата на групата: {pct(share)}</Meta>
+                    </div>
+                  )}
+                  <p className="text-sm text-slate-700">{doneText(l.done) || 'Нищо свършено за периода.'}{l.saleDays > 0 && <span className="text-slate-500"> · {l.saleDays} {l.saleDays === 1 ? 'ден' : 'дни'} с продажби</span>}</p>
+                  {l.openNow > 0 && (
+                    <p className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', l.lateNow ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900')}>
+                      Поети задачи сега: {l.openNow}{l.lateNow ? `, ${l.lateNow} след срока` : ''}
+                    </p>
+                  )}
+                  {(l.manualHours > 0 || l.openHours > 0) && (
+                    <Meta>
+                      Възложени задачи по оценка: {[l.manualHours > 0 ? `свършени около ${hoursText(l.manualHours)}` : '',
+                        l.openHours > 0 ? `предстоят около ${hoursText(l.openHours)}` : ''].filter(Boolean).join(', ')}
+                    </Meta>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </CardContent></Card>
+      ))}
+    </>
+  )
+}
+
+/** What is late now, per kind, and the deadlines. Late tasks are reminded every morning (lib/ceo/reminders.ts). */
 function TasksSection({ data, personName, storeName, onDeadlines }: {
   data: Data
   personName: (id: string | null) => string
@@ -355,10 +440,9 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
   const [editing, setEditing] = useState(false)
   if (data.tasksError) {
     return (
-      <section className="space-y-3">
-        <SectionTitle>Срокове и закъснения</SectionTitle>
+      <Fold id="ceo-deadlines" title="Срокове и закъснения">
         <Note tone="warn">{data.tasksError}</Note>
-      </section>
+      </Fold>
     )
   }
   const t = data.tasks!
@@ -369,12 +453,13 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
     : x.kind === 'send' ? 'чака: Офис, няма шофьор' : `никой не я е поел (${TASK_TEAM[x.kind]})`
 
   return (
-    <section className="space-y-3">
-      <SectionTitle count={noDeadlines ? undefined : t.late.length ? `${t.late.length} след срока сега` : 'нищо след срока'}
-        action={<Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Сроковете'}</Button>}>
-        Срокове и закъснения
-      </SectionTitle>
-      <Meta>Вижда го само CEO. Никой не получава известие.</Meta>
+    <Fold id="ceo-deadlines" title="Срокове и закъснения"
+      count={noDeadlines ? undefined : t.late.length ? `${t.late.length} след срока сега` : 'нищо след срока'}
+      hint="Колко може да чака всяка стъпка и какво е след срока.">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <Meta className="min-w-0 flex-1">Закъснелите се напомнят сами всяка сутрин в 7:00 на поелия, а ако никой не ги е поел — на екипа.</Meta>
+        <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Сроковете'}</Button>
+      </div>
 
       {editing && <DeadlinesForm deadlines={data.deadlines} onSaved={d => { onDeadlines(d); setEditing(false) }} />}
       {noDeadlines && !editing && <Note>Още няма срокове. Натиснете „Сроковете“ и задайте в часове колко може да чака всяка стъпка.</Note>}
@@ -425,7 +510,7 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
           )
         })}
       </CardContent></Card>
-    </section>
+    </Fold>
   )
 }
 
@@ -528,10 +613,12 @@ function PlanSection({ data, today, dot, onSaved }: { data: Data; today: string;
   const none = !plan || (plan.total.plan == null && plan.total.monthPlan == null)
   const ids = plan ? data.stores.filter(s => plan.stores[s.id] && (plan.stores[s.id].plan != null || plan.stores[s.id].monthPlan != null)) : []
   return (
-    <section className="space-y-3">
-      <SectionTitle action={!data.planError && <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Планът'}</Button>}>
-        План и изпълнение
-      </SectionTitle>
+    <Fold id="ceo-plan" title="План и изпълнение" hint="Колко оборот очаквате от всеки обект и докъде е стигнал.">
+      {!data.planError && (
+        <div className="flex justify-end">
+          <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Планът'}</Button>
+        </div>
+      )}
       {data.planError && <Note tone="warn">{data.planError}</Note>}
       {editing && <TargetsForm stores={data.stores} today={today} onSaved={() => { setEditing(false); onSaved() }} />}
       {!data.planError && none && !editing && <Note>Още няма план. Натиснете „Планът“ и задайте колко оборот очаквате от всеки обект за месеца.</Note>}
@@ -541,7 +628,7 @@ function PlanSection({ data, today, dot, onSaved }: { data: Data; today: string;
           {ids.map(s => <PlanRow key={s.id} name={s.name} color={dot(s.id)} p={plan.stores[s.id]} />)}
         </CardContent></Card>
       )}
-    </section>
+    </Fold>
   )
 }
 
