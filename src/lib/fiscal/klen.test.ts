@@ -127,7 +127,7 @@ describe('receiptFromRequest', () => {
     expect(lines.some(l => /^\s+2 x 9\.20\s+18\.40 Б$/.test(l))).toBe(true)
     expect(lines.some(l => /^ОБЩА СУМА\s+18\.40 EUR$/.test(l))).toBe(true)
     expect(lines.some(l => /^КАРТА\s+18\.40$/.test(l))).toBe(true)
-    expect(lines).toContain('#RRN# 1234')
+    expect(lines).toContain('#RRN# 1234#')
     expect(lines).toContain('УНП: DA028030-0001-0001001')
   })
 

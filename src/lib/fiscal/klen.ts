@@ -184,7 +184,7 @@ export function receiptFromRequest(request: Record<string, any>, info: { kind: '
   }
   if (comments.length) {
     lines.push('')
-    for (const c of comments) lines.push(`#${c}`)
+    for (const c of comments) lines.push(`#${c}#`)
   }
   lines.push('')
   if (request?.uniqueSaleNumber) lines.push(`УНП: ${request.uniqueSaleNumber}`)

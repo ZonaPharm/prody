@@ -262,11 +262,22 @@ export function cardSlipLines(
     const t = cut(x)
     return ' '.repeat(Math.floor((width - t.length) / 2)) + t
   }
+  const rule = '-'.repeat(width)
   const lines: string[] = []
 
-  // Владимир (05.12): only what matters for the payment. The store's name and
-  // address are already at the top of the fiscal receipt; no lines of stars.
-  if (!receipt) lines.push('ПЛАЩАНЕ С КАРТА')
+  // Everything Mistral prints (Владимир 06.12: "всичко законово, не е нужно да режем"),
+  // without its lines of stars. Card rules (Visa/Mastercard) want the merchant's name and
+  // location, the transaction type, the masked card, the amount, the date, the
+  // authorisation code; the rest is what the bank asks for when a payment is disputed.
+  const merchant = text('DF31')
+  if (merchant) lines.push(center(merchant))
+  for (const tag of ['DF30', 'DF2F', 'DF29', 'DF2E', 'DF28']) {
+    const v = text(tag)
+    if (v) lines.push(cut(v))
+  }
+  if (lines.length) lines.push(rule)
+  else lines.push('ПЛАЩАНЕ С КАРТА')
+
   const seqTag = tags.get('9F41')
   const seq = seqTag ? slipSeq(seqTag) : result.seqText
   const tid = text('9F1C')
@@ -281,6 +292,7 @@ export function cardSlipLines(
   if (iface && bcdDigits(iface) === '0001') {
     lines.push(aidHex.startsWith('A000000004') ? 'PAYPASS Contactless' : aidHex.startsWith('A000000003') ? 'VISA Contactless' : 'Contactless')
   }
+  lines.push('ПОКУПКА')
   const cents = readU32(tags.get('81')) ?? result.amount ?? 0
   const currency = text('DF27') ?? 'EUR'
   lines.push(pair('СУМА', `${currency} ${(cents / 100).toFixed(2)}`))
@@ -289,10 +301,15 @@ export function cardSlipLines(
   const ac = text('DF08') ?? result.authCode
   const rrn = text('DF07') ?? result.rrn
   if (ac || rrn) lines.push(pair(ac ? `AC ${ac}` : '', rrn ? `RRN# ${rrn}` : ''))
-  // The merchant id and the card application: asked for when a payment is disputed.
+  // Batch / merchant id / host, the card application and the chip's cryptogram, as Mistral.
+  const batch = tags.get('DF61')
   const mid = text('9F16')
-  if (mid) lines.push(cut(`MID ${mid}`))
+  const host = text('DF62')
+  const ref = [batch?.length ? String(batch.reduce((n, b) => n * 256 + b, 0)).padStart(4, '0') : null, mid, host].filter(Boolean)
+  if (ref.length) lines.push(cut(ref.join(' / ')))
   if (aidHex.length >= 10) lines.push(cut(`AID ${aidHex}`))
+  const crypt = tags.get('9F26')
+  if (crypt?.length === 8) lines.push(bcdDigits(crypt).toUpperCase())
   const date = tags.get('9A')
   const time = tags.get('9F21')
   if (date?.length === 3) {
@@ -304,5 +321,7 @@ export function cardSlipLines(
     const p = (x: number) => String(x).padStart(2, '0')
     lines.push(pair(`${p(n.getDate())}/${p(n.getMonth() + 1)}/${n.getFullYear()}`, `${p(n.getHours())}:${p(n.getMinutes())}`))
   }
-  return lines.map(l => l.trimEnd().slice(0, width)).filter(Boolean)
+  // The DP-150 prints '#' right after the text (protocol v2.15, cmd 54), so every line
+  // is padded to the same width, as Mistral does: otherwise the right '#' zigzags.
+  return lines.map(l => l.trimEnd().slice(0, width)).filter(Boolean).map(l => l.padEnd(width))
 }

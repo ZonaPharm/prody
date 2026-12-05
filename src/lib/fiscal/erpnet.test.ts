@@ -166,7 +166,7 @@ describe('buildReceiptRequest with the card slip', () => {
       payment: 'card',
       comments: ['ПЛАЩАНЕ С КАРТА', 'AC B2DUJV\tRRN 1', ''],
     })
-    expect(r.items.slice(1)).toEqual([{ type: 'footer-comment', text: '-'.repeat(34) }, { type: 'footer-comment', text: 'ПЛАЩАНЕ С КАРТА' }, { type: 'footer-comment', text: 'AC B2DUJV RRN 1' }])
+    expect(r.items.slice(1)).toEqual([{ type: 'footer-comment', text: '-'.repeat(34) }, { type: 'footer-comment', text: 'ПЛАЩАНЕ С КАРТА'.padEnd(34) }, { type: 'footer-comment', text: 'AC B2DUJV RRN 1'.padEnd(34) }])
     expect(r.payments).toEqual([{ amount: 0.5, paymentType: 'card' }])
   })
 })
