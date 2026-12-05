@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { BridgeError, deviceStatus, listPrinters } from '@/lib/fiscal/bridge'
 import { isDatecsX, type BridgePrinter } from '@/lib/fiscal/erpnet'
+import { TerminalLinkPanel } from '@/components/pos/fiscal/terminal-link'
 
 interface Store { id: string; name: string; is_active: boolean; is_transit?: boolean }
 interface Device {
@@ -238,8 +239,9 @@ export function FiscalDevicesManager() {
                   </label>
                   <p className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
                     <b>Терминалът е с кабел към компютъра (например BluePad на COM порт)?</b> Тогава не отмятайте горното.
-                    Портът се избира на самия компютър в магазина: Каса → „Касов апарат“ → „Свържи терминала“, веднъж за този компютър.
+                    Портът се избира на самия компютър в магазина, веднъж: оттук или от Каса → „Касов апарат“.
                   </p>
+                  {!form.card_terminal && <TerminalLinkPanel compact />}
                   <div className="flex gap-2">
                     <Button className="h-11" disabled={busy !== null || !form.printer_id || !form.serial_number} onClick={() => void save()}>
                       {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Запиши'}

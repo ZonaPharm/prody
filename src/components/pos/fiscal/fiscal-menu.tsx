@@ -11,7 +11,7 @@ import type { TillDevice } from '@/lib/fiscal/server'
 import { BridgeError, deviceStatus, runCommand, type DeviceCommand } from '@/lib/fiscal/bridge'
 import type { QueuedSale } from '@/lib/fiscal/queue'
 import { terminalOnDevice } from '@/lib/fiscal/erpnet'
-import { chooseTerminalPort, forgetTerminalPort, hasSavedTerminal, savedTerminalPort, serialSupported, terminalInfo, TerminalError } from './card-terminal'
+import { TerminalLinkPanel } from './terminal-link'
 
 /**
  * „Касов апарат“ in the till: whether sales are waiting for the internet, and the
@@ -99,24 +99,6 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
     }
   }
 
-  // Card terminal on this computer's COM port (card-terminal.ts): link it once, check it.
-  const [linked, setLinked] = useState(() => hasSavedTerminal())
-  async function terminal(kind: 'link' | 'check') {
-    setBusy(`terminal-${kind}`)
-    setResult(null)
-    try {
-      const port = kind === 'link' ? await chooseTerminalPort() : await savedTerminalPort()
-      if (!port) throw new TerminalError('Chrome не намира терминала. Свържете го пак.')
-      setLinked(true)
-      const info = await terminalInfo(port)
-      setResult({ ok: true, text: `Терминалът отговаря: ${info.name || 'терминал'}${info.serial ? ` № ${info.serial}` : ''}. „Карта“ ще праща сумата сама.` })
-    } catch (e) {
-      setResult({ ok: false, text: e instanceof TerminalError ? e.message : 'Няма връзка с терминала' })
-    } finally {
-      setBusy(null)
-    }
-  }
-
   const amount = money ? Number(money.amount.replace(',', '.')) : 0
   const disabled = busy !== null
 
@@ -158,25 +140,10 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void check()}>{busy === 'status' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери апарата'}</Button>
         </div>
 
-        {serialSupported() && !terminalOnDevice(device) && (
+        {!terminalOnDevice(device) && (
           <>
             <SectionTitle className="mt-2">Терминал за карти</SectionTitle>
-            <Hint small>За терминал с кабел към този компютър (Мистрал трябва да е затворен). Проверката не тегли пари.</Hint>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} data-testid="terminal-link" onClick={() => void terminal('link')}>
-                {busy === 'terminal-link' ? <Loader2 className="h-4 w-4 animate-spin" /> : linked ? 'Избери порта пак' : 'Свържи терминала'}
-              </Button>
-              {linked && (
-                <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void terminal('check')}>
-                  {busy === 'terminal-check' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери терминала'}
-                </Button>
-              )}
-              {linked && (
-                <Button variant="ghost" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => { forgetTerminalPort(); setLinked(false); setResult({ ok: true, text: 'Терминалът е откачен от касата. „Карта“ пак пита да платите на ръка.' }) }}>
-                  Откачи терминала
-                </Button>
-              )}
-            </div>
+            <TerminalLinkPanel />
           </>
         )}
 
