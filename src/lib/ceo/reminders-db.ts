@@ -12,9 +12,13 @@ import {
   taskTitle,
   type AssignKind,
   type NoteText,
+  sofiaDay,
+  worksInAdminArea,
   type OpenTask,
   type Person,
 } from './reminders'
+import { isOverdue, manualLateText, type ManualTask } from './manual-tasks'
+import { tasksHref } from '@/lib/deliveries/notify'
 
 /**
  * Reads and writes behind the reminders (service-role client, server only):
@@ -73,9 +77,27 @@ const deliveriesOn = (p: Person) => deliveriesEnabledFor(p.email)
 
 export type RemindResult = { tasks: number; notified: number; names: string[] }
 
+/** Open manual tasks (migration 20261212_manual_tasks); none before it runs. */
+async function openManual(admin: Admin): Promise<ManualTask[]> {
+  const { data, error } = await admin.from('manual_tasks')
+    .select('id, title, note, assignee_id, created_by, created_at, estimate_hours, due_at, status, done_at, done_by, done_note')
+    .eq('status', 'open').limit(1000)
+  if (error) {
+    if (isMissing(error)) return []
+    throw error
+  }
+  return data ?? []
+}
+
+const isMissing = (e: unknown) => {
+  const code = (e as { code?: unknown } | null)?.code
+  return code === '42P01' || code === 'PGRST205' || code === 'PGRST202' || code === '42883'
+}
+
 /**
  * Reminds about late tasks: whoever has each one, else its team.
- *  - the morning run (no `only`): every late task not reminded yet today;
+ *  - the morning run (no `only`): every late task not reminded yet today,
+ *    and every manual task past its deadline (to whom it was given);
  *  - „Напомни“ (`only`, `by` = the CEO): that one open task, now, late or not.
  */
 export async function runTaskReminders(
@@ -83,11 +105,19 @@ export async function runTaskReminders(
   opts: { now?: number; only?: { kind: string; ref: string }; by?: string | null } = {},
 ): Promise<RemindResult> {
   const now = opts.now ?? Date.now()
-  const [tasks, people, stores] = await Promise.all([readOpenTasks(admin, now), readPeople(admin), readStoreNames(admin)])
+  const onlyManual = opts.only?.kind === 'manual'
+  const [tasks, manual, people, stores] = await Promise.all([
+    onlyManual ? Promise.resolve([] as OpenTask[]) : readOpenTasks(admin, now),
+    opts.only && !onlyManual ? Promise.resolve([] as ManualTask[]) : openManual(admin),
+    readPeople(admin),
+    readStoreNames(admin),
+  ])
 
   let due: OpenTask[]
+  let dueManual: ManualTask[]
   if (opts.only) {
     due = tasks.filter(t => t.kind === opts.only!.kind && t.ref === opts.only!.ref)
+    dueManual = manual.filter(t => onlyManual && t.id === opts.only!.ref)
   } else {
     const { data, error } = await admin
       .from('task_reminders')
@@ -96,13 +126,17 @@ export async function runTaskReminders(
       .limit(5000)
     if (error) throw error
     due = dueToday(tasks, data ?? [], now)
+    const today = sofiaDay(now)
+    const done = new Set((data ?? []).filter((r: any) => r.kind === 'manual' && sofiaDay(r.reminded_at) === today).map((r: any) => r.ref_id))
+    dueManual = manual.filter(t => isOverdue(t, now) && !done.has(t.id))
   }
-  if (due.length === 0) return { tasks: 0, notified: 0, names: [] }
+  if (due.length === 0 && dueManual.length === 0) return { tasks: 0, notified: 0, names: [] }
 
   const storeName = (id: string) => stores[id] ?? 'магазин'
-  const notes: NoteRow[] = []
+  const notes: Record<string, unknown>[] = []
   const log: { kind: string; ref_id: string; by_user: string | null; recipients: number; reminded_at: string }[] = []
   const names = new Set<string>()
+  const at = new Date(now).toISOString()
   for (const t of due) {
     const to = recipients(t, people, deliveriesOn)
     const text = lateText(t, taskTitle(t, storeName))
@@ -110,7 +144,15 @@ export async function runTaskReminders(
       notes.push(noteRow(t, p, text))
       names.add(p.name)
     }
-    log.push({ kind: t.kind, ref_id: t.ref, by_user: opts.by ?? null, recipients: to.length, reminded_at: new Date(now).toISOString() })
+    log.push({ kind: t.kind, ref_id: t.ref, by_user: opts.by ?? null, recipients: to.length, reminded_at: at })
+  }
+  for (const t of dueManual) {
+    const p = people.find(x => x.id === t.assignee_id && x.active)
+    if (p) {
+      notes.push({ ...manualLateText(t, now), user_id: p.id, link: tasksHref(worksInAdminArea(p) ? 'admin' : 'seller') })
+      names.add(p.name)
+    }
+    log.push({ kind: 'manual', ref_id: t.id, by_user: opts.by ?? null, recipients: p ? 1 : 0, reminded_at: at })
   }
   if (notes.length) {
     const { error } = await admin.from('notifications').insert(notes)
@@ -118,7 +160,7 @@ export async function runTaskReminders(
   }
   const { error } = await admin.from('task_reminders').insert(log)
   if (error) throw error
-  return { tasks: due.length, notified: notes.length, names: [...names] }
+  return { tasks: due.length + dueManual.length, notified: notes.length, names: [...names] }
 }
 
 export type AssignResult = { result: 'ok' | 'closed'; name: string | null }
@@ -153,4 +195,17 @@ export async function assignTask(
     console.error('assign: notification failed:', e instanceof Error ? e.message : JSON.stringify(e))
   }
   return { result: 'ok', name: person?.name ?? null }
+}
+
+/**
+ * Moved on the board to „Никой“: the task leaves whoever had it and is free
+ * again (claim_task with p_take = false, in the name of who had it).
+ */
+export async function releaseTask(admin: Admin, args: { kind: AssignKind; ref: string }): Promise<'ok' | 'closed'> {
+  const { data, error } = await admin.from('task_claims').select('user_id').eq('kind', args.kind).eq('ref_id', args.ref).maybeSingle()
+  if (error) throw error
+  if (!data?.user_id) return 'ok'
+  const { data: r, error: e2 } = await admin.rpc('claim_task', { p_kind: args.kind, p_ref: args.ref, p_user: data.user_id, p_take: false })
+  if (e2) throw e2
+  return r === 'closed' ? 'closed' : 'ok'
 }

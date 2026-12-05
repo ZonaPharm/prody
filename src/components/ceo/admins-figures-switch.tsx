@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
-import { Meta, Note, SectionTitle } from '@/components/ui/text'
+import { Meta, Note } from '@/components/ui/text'
 
 /**
  * CEO switch: do admins see the computed sales figures (Табло charts, Днес and
@@ -36,9 +35,7 @@ export function AdminsFiguresSwitch({ initial }: { initial: boolean }) {
   }
 
   return (
-    <Card>
-      <CardContent className="space-y-3 p-3 sm:p-4">
-        <SectionTitle>Какво виждат админите</SectionTitle>
+    <div className="space-y-3">
         <label className="flex cursor-pointer items-start gap-3">
           <button type="button" role="switch" aria-checked={on} onClick={toggle} disabled={saving}
             className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${on ? 'bg-primary' : 'bg-slate-300'}`}>
@@ -58,7 +55,6 @@ export function AdminsFiguresSwitch({ initial }: { initial: boolean }) {
           </span>
         </label>
         {error && <Note tone="danger">{error}</Note>}
-      </CardContent>
-    </Card>
+    </div>
   )
 }

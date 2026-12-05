@@ -20,6 +20,7 @@ import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import { MarkRead } from './mark-read'
 import { ClaimControl } from './claim-control'
+import { ManualDone } from './manual-done'
 import { Empty, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 
 /**
@@ -128,6 +129,7 @@ export function TaskCard({ task, me }: { task: Task; me?: string }) {
           )}
         </div>
       </div>
+      {task.manual && me && <ManualDone id={task.manual.id} className="mt-3 sm:ml-14" />}
       {task.claim && me && <ClaimControl claim={task.claim} me={me} className="mt-3 sm:ml-14" />}
       {task.claim?.by && !me && (
         <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-800 sm:ml-14">

@@ -132,10 +132,10 @@ export function TurnoverSection({ withProfit = false, title = 'Как се дв�
   const lastIdx = view ? view.n - 2 : 0
 
   return (
-    <section className="space-y-3" aria-labelledby="turnover-title">
+    <section className="space-y-3" aria-labelledby={title ? 'turnover-title' : undefined} aria-label={title ? undefined : 'Оборот'}>
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
-          <SectionTitle><span id="turnover-title">{title}</span></SectionTitle>
+          {title && <SectionTitle><span id="turnover-title">{title}</span></SectionTitle>}
           <Meta>Оборот общо и по магазини. Натиснете стълб или магазин, за да видите продажбите.</Meta>
         </div>
         <div className="inline-flex rounded-lg border bg-white p-0.5" role="group" aria-label="Период">
