@@ -111,42 +111,50 @@ describe('card slip on the fiscal receipt', () => {
     receipt: '81040000001e8407a00000000410109a032612055f2002202f9f0607a00000000410109f160f3938383030313331363830303030309f1c0850383031303233339f21031848489f2608de14d776e08ea4279f410400001784df00104445424954204d415354455243415244df050400000000df060400000000df070c363333393131373730373536df0806524b5a4e4949df090400000000df0a102a2a2a2a2a2a2a2a2a2a2a2a35383035df100101df12020000df23020000df25020001df2703455552df28042b333539df290431303030df2e0fc7cecdc0d4c0d0cc20c7c0c8cccec2df2f15c1d3cb2e20dfcdd1cace20d1c0cadac7cec2203534df3005d1ced4c8dfdf310cc7cecdc0d4c0d0cc20cecec4df600400000002df61020147df62024331df79020003',
   }
 
-  it('prints the slip like Mistral, from a real payment', () => {
+  it('prints everything Mistral prints, without the stars, from a real payment', () => {
     const result = readPaymentResult(hex(REAL.result), 30)
     expect(result.approved).toBe(true)
     const lines = cardSlipLines(result, readReceiptData(hex(REAL.receipt)))
-    const stars = '*'.repeat(34)
-    expect(lines).toEqual([
-      stars,
+    expect(lines.some(l => l.includes('***') && !l.startsWith('Карта'))).toBe(false)
+    expect(lines.map(l => l.trimEnd())).toEqual([
       '           ЗОНАФАРМ ООД',
-      stars,
       'СОФИЯ',
       'БУЛ. ЯНСКО САКЪЗОВ 54',
       '1000',
       'ЗОНАФАРМ ЗАИМОВ',
       '+359',
-      stars, stars, stars,
+      '-'.repeat(34),
       'NO 001784       Терминал: P8010233',
       'DEBIT MASTERCARD',
       'Карта: ************5805',
       'PAYPASS Contactless',
+      'ПОКУПКА',
       'СУМА                      EUR 0.30',
       '      НЕ СЕ ИЗИСКВА ПОДПИС!',
       'AC RKZNII        RRN# 633911770756',
       '0327 / 988001316800000 / C1',
-      'A0000000041010',
+      'AID A0000000041010',
       'DE14D776E08EA427',
       '05/12/2026                18:48:48',
     ])
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(34)
+  })
+
+  it('pads every line to the same width, so the device\'s right # lines up', () => {
+    const result = readPaymentResult(hex(REAL.result), 30)
+    const lines = cardSlipLines(result, readReceiptData(hex(REAL.receipt)))
+    for (const l of lines) expect(l.length).toBe(34)
+    const bare = cardSlipLines(result, null, { now: new Date(2026, 11, 5, 17, 41) })
+    for (const l of bare) expect(l.length).toBe(34)
   })
 
   it('still prints the essentials without receipt data', () => {
     const result = readPaymentResult(decodeFrames(hex(CAP.result)).frames[0].data, 50)
     const lines = cardSlipLines(result, null, { now: new Date(2026, 11, 5, 17, 41) })
-    expect(lines[0]).toBe('ПЛАЩАНЕ С КАРТА')
-    expect(lines).toContain('AC B2DUJV        RRN# 633911693142')
-    expect(lines).toContain('NO 001780')
-    expect(lines.at(-1)).toBe('05/12/2026                   17:41')
+    const t = lines.map(l => l.trimEnd())
+    expect(t[0]).toBe('ПЛАЩАНЕ С КАРТА')
+    expect(t).toContain('ПОКУПКА')
+    expect(t).toContain('AC B2DUJV        RRN# 633911693142')
+    expect(t).toContain('NO 001780')
+    expect(t.at(-1)).toBe('05/12/2026                   17:41')
   })
 })

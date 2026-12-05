@@ -38,6 +38,15 @@ const POLL_FOR_MS = 60_000
 /** A card paid on the terminal wired to the device: the customer may take a while with the PIN. */
 const POLL_FOR_CARD_MS = 180_000
 
+/**
+ * Goes up whenever this page sends the device something that prints. Reading a
+ * document from the device's memory (./klen.ts) takes many small requests; a print in
+ * between loses its place, so such a read is thrown away and done again later.
+ */
+let printCount = 0
+export function printGeneration(): number { return printCount }
+function printing() { printCount++ }
+
 function base(url: string): string {
   return url.replace(/\/+$/, '')
 }
@@ -117,6 +126,7 @@ export async function printReceipt(
   taskId: string,
   opts: BridgeOptions & { reversal?: boolean; cardTerminal?: boolean } = {},
 ): Promise<DeviceResult> {
+  printing()
   const path = opts.reversal ? 'reversalreceipt' : 'receipt'
   const url = `${base(bridgeUrl)}/printers/${encodeURIComponent(printerId)}/${path}?asyncTimeout=${RECEIPT_WAIT_MS}&taskId=${encodeURIComponent(taskId)}`
   let json: any
@@ -162,6 +172,7 @@ export async function runCommand(
   body: { amount?: number } = {},
   opts: BridgeOptions = {},
 ): Promise<DeviceResult> {
+  printing()
   const url = `${base(bridgeUrl)}/printers/${encodeURIComponent(printerId)}/${command}`
   // A Z report prints a long strip; give it time.
   const json = await post(opts, url, body, command === 'zreport' ? 90_000 : 30_000)
@@ -183,6 +194,7 @@ export async function rawRequest(bridgeUrl: string, printerId: string, raw: stri
  * tried even when a line fails, so the device is not left with an open receipt.
  */
 export async function printServiceReceipt(bridgeUrl: string, printerId: string, lines: string[], opts: BridgeOptions = {}): Promise<DeviceResult> {
+  printing()
   const open = await rawRequest(bridgeUrl, printerId, String.fromCharCode(38), opts)
   if (!open.ok) return open
   let failed: DeviceResult | null = null

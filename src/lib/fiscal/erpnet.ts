@@ -60,10 +60,25 @@ export interface ErpNetItem {
   taxGroup: number
 }
 
-/** A text line on the receipt; the device prints it between '#' signs. */
+/**
+ * A text line on the receipt; the device prints it between '#' signs. 'comment'
+ * prints among the items, 'footer-comment' after the payment (the card slip:
+ * Владимир 05.12, the items and the total first, then the card data).
+ */
 export interface ErpNetComment {
-  type: 'comment'
+  type: 'comment' | 'footer-comment'
   text: string
+}
+
+/** Width of the card slip lines, as Mistral (ErpNet.FP allows 36 on the DP-150). */
+export const SLIP_WIDTH = 34
+
+/** Separates the paid bill from the card data printed under it. */
+export const SLIP_SEPARATOR = '-'.repeat(SLIP_WIDTH)
+
+export function isCommentItem(item: unknown): item is ErpNetComment {
+  const t = (item as { type?: unknown } | null)?.type
+  return t === 'comment' || t === 'footer-comment'
 }
 
 /** What ErpNet.FP is told; 'reserved1' only for a card paid on a terminal wired to an older Datecs register. */
@@ -172,17 +187,21 @@ export function buildReceiptRequest(args: {
   paymentType?: ErpNetPaymentType
   operator?: string | null
   operatorPassword?: string | null
-  /** Text lines after the items, e.g. the card terminal's slip. */
+  /** Text lines after the payment, e.g. the card terminal's slip. */
   comments?: string[]
 }): ErpNetReceipt {
   checkLines(args.lines)
   const comments = (args.comments ?? [])
     .map(t => t.replace(/[\r\n\t]+/g, ' ').trimEnd())
     .filter(Boolean)
-    .map((text): ErpNetComment => ({ type: 'comment', text }))
+    // The DP-150 prints the closing '#' right after the text (protocol v2.15, cmd 54):
+    // every line gets the same width, as Mistral sends them, so the '#' signs line up.
+    .map((text): ErpNetComment => ({ type: 'footer-comment', text: text.length < SLIP_WIDTH ? text.padEnd(SLIP_WIDTH) : text }))
+  // A line between the payment and the card data, so the bill's end is plain (Владимир 05.12).
+  const footer = comments.length ? [{ type: 'footer-comment', text: SLIP_SEPARATOR } as ErpNetComment, ...comments] : []
   return {
     uniqueSaleNumber: args.unp,
-    items: [...items(args.lines), ...comments],
+    items: [...items(args.lines), ...footer],
     // The whole sum in one payment type: the till takes cash or card, not both.
     payments: [{ amount: receiptTotal(args.lines), paymentType: args.paymentType ?? args.payment }],
     ...operatorFields(args.operator, args.operatorPassword),
