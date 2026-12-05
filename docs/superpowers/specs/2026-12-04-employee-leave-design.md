@@ -30,6 +30,6 @@
 - Един магазин работи и в събота и неделя (двама се редуват): проверката за заместник е за всички календарни дни, вкл. уикенда.
 
 ## База
-`supabase/migrations/20261213_employee_leave.sql`: `leave_substitutes`, `leave_requests`, `leave_allowances` (само за сървъра),
+`supabase/migrations/20261214_employee_leave.sql`: `leave_substitutes`, `leave_requests`, `leave_allowances` (само за сървъра),
 функции `request_leave`, `decide_leave`, `cancel_leave`, `set_leave_substitutes`, `set_leave_allowance` със същите правила.
 Тест: `supabase/tests/employee_leave.test.sql` (25 реда).

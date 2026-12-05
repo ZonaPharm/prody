@@ -4,7 +4,7 @@ import { addDays, visibleLeaves, type Allowance, type LeaveRow, type Person, typ
 
 /**
  * Reads behind „Отпуски“. The tables are server only (migration
- * 20261213_employee_leave), so everything is read with the service-role client
+ * 20261214_employee_leave), so everything is read with the service-role client
  * and cut down here: colleagues never get the kind, the note or the reason
  * (visibleLeaves), and only the CEO gets every list of substitutes.
  */

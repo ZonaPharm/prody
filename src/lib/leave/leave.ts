@@ -2,7 +2,7 @@
  * Отпуски (Владимир, 2026-12-04): employees ask for leave, the CEO approves it
  * with one tap and chooses who stands in, everybody sees who is off when.
  * Leave is refused when nobody from the person's list of substitutes is free
- * (his choice „Списък заместници“). Migration 20261213_employee_leave checks the
+ * (his choice „Списък заместници“). Migration 20261214_employee_leave checks the
  * same rules in the database; these pure functions show them on the screen
  * before anyone presses a button.
  *

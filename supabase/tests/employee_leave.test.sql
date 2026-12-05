@@ -1,4 +1,4 @@
--- Tests for migration 20261213_employee_leave (Отпуски). Run against STAGING first,
+-- Tests for migration 20261214_employee_leave (Отпуски). Run against STAGING first,
 -- after the migration, in the SQL Editor. Every made-up row is created inside a
 -- sub-transaction that is rolled back, so nothing stays; the dates are in 2099,
 -- far from any real leave.

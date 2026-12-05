@@ -8,6 +8,7 @@ import { countOpenProblems } from '@/lib/deliveries/work'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { taskBadge } from '@/lib/deliveries/tasks-data'
 import { isGranted } from '@/lib/assistant/access'
+import { meetingsEnabled } from '@/lib/meetings/jitsi'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,6 +31,8 @@ const TASKS_ITEM = { href: '/tasks', label: 'Задачи' }
 const AI_ITEM = { href: '/assistant', label: 'AI асистент' }
 // „Развитие“ right after „Табло“, only for the CEO.
 const CEO_ITEM = { href: '/ceo', label: 'Развитие' }
+// „Срещи“ (video, our own Jitsi): only once JITSI_DOMAIN and JITSI_APP_SECRET are set.
+const MEETINGS_ITEM = { href: '/meetings', label: 'Срещи' }
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAuth()
@@ -56,6 +59,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       { href: '/deliveries/labels', label: 'Етикетиране' },
       { href: '/deliveries/trips', label: 'Курсове' },
       { href: '/deliveries/low-stock', label: 'Ниски наличности' },
+      ...(meetingsEnabled() ? [MEETINGS_ITEM] : []),
       ...(canSell(user) ? [{ href: '/record-sale', label: 'Каса' }] : []),
       { href: '/leave', label: 'Отпуски' },
     ]
@@ -69,7 +73,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const ceo = isCeo(user)
   const base = navItems.flatMap(item =>
-    item.href === '/requests' && deliveries ? [{ ...DELIVERIES_ITEM, badge: problems }, item]
+    item.href === '/requests' && deliveries ? [{ ...DELIVERIES_ITEM, badge: problems }, item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
+    : item.href === '/requests' ? [item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
     : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [{ ...TASKS_ITEM, badge: tasks }] : [])]
     : [item])
   // "AI асистент" last, only for admins ticked in Настройки → AI.
