@@ -1,6 +1,8 @@
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-orders/tasks'
+import { readOpenTasks } from '@/lib/ceo/reminders-db'
+import { formatHours } from '@/lib/ceo/tasks-report'
 
 /** YYYY-MM-DD of a moment in Europe/Sofia. */
 const sofiaDayOf = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
@@ -26,6 +28,7 @@ import {
   driverTasks,
   sortTasks,
   storeTasks,
+  withOverdue,
   type AdminTrip,
   type ClaimRow,
   type CollectRow,
@@ -396,8 +399,18 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
     ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
   ])
-  const claims = await getClaims(admin, claimRefs(all)).catch(logEmpty<ClaimRow[]>('task claims', []))
-  return { tasks: withClaims(all, claims), notifications }
+  const refs = claimRefs(all)
+  const [claims, over] = await Promise.all([
+    getClaims(admin, refs).catch(logEmpty<ClaimRow[]>('task claims', [])),
+    refs.length ? overdueRefs(admin).catch(logEmpty('overdue', new Map<string, number>())) : new Map<string, number>(),
+  ])
+  return { tasks: withOverdue(withClaims(all, claims), over, formatHours), notifications }
+}
+
+/** Open tasks past the CEO's deadline: hours past it, by `${kind}:${ref}` (as on the cards). */
+async function overdueRefs(admin: Db): Promise<Map<string, number>> {
+  const open = await readOpenTasks(admin, Date.now())
+  return new Map(open.filter(t => t.over != null).map(t => [t.key, t.over!]))
 }
 
 /**
