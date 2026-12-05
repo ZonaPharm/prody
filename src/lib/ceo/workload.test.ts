@@ -65,3 +65,24 @@ describe('workload', () => {
     expect(doneText({ labels: 340, received: 1, sold: 1200 })).toBe('1200 продадени бройки, 1 приета доставка, 340 етикета')
   })
 })
+
+describe('workload: tasks the CEO gave', () => {
+  it('count as their own kind with the estimated hours; one with only an open task still shows', () => {
+    const out = buildWorkload({
+      people: [P('a', ['office']), P('b', ['office']), P('c', ['seller'], 's1')],
+      warehouseIds: WH,
+      done: { a: { labels: 10, manual: 2 }, b: { labels: 10 } },
+      saleDays: {},
+      openNow: { c: 1 },
+      lateNow: {},
+      manualHours: { a: 3.5 },
+      openHours: { c: 2 },
+    })
+    const by = Object.fromEntries(out.map(l => [l.id, l]))
+    expect(doneText(by.a.done)).toBe('10 етикета, 2 възложени задачи')
+    expect(by.a).toMatchObject({ manualHours: 3.5, openHours: 0 })
+    // labels: half each (weight 1); manual: all a's (weight ½) → a (0.5 + 0.5) / 1.5
+    expect(by.a.share).toBeCloseTo(0.667, 3)
+    expect(by.c).toMatchObject({ openNow: 1, openHours: 2, share: null })
+  })
+})

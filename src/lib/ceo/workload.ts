@@ -12,8 +12,8 @@
 
 import { hasRole } from '@/lib/roles'
 
-export type WorkKind = 'sold' | 'received' | 'labels' | 'packed' | 'sent' | 'accepted' | 'problems'
-export const WORK_KINDS: WorkKind[] = ['sold', 'received', 'labels', 'packed', 'sent', 'accepted', 'problems']
+export type WorkKind = 'sold' | 'received' | 'labels' | 'packed' | 'sent' | 'accepted' | 'problems' | 'manual'
+export const WORK_KINDS: WorkKind[] = ['sold', 'received', 'labels', 'packed', 'sent', 'accepted', 'problems', 'manual']
 
 const WORDS: Record<WorkKind, [string, string]> = {
   sold: ['продадена бройка', 'продадени бройки'],
@@ -23,13 +23,14 @@ const WORDS: Record<WorkKind, [string, string]> = {
   sent: ['изпратена пратка', 'изпратени пратки'],
   accepted: ['приета пратка', 'приети пратки'],
   problems: ['решен проблем', 'решени проблема'],
+  manual: ['възложена задача', 'възложени задачи'],
 }
 export const workWord = (k: WorkKind, n: number) => `${n.toLocaleString('bg-BG')} ${n === 1 ? WORDS[k][0] : WORDS[k][1]}`
 
 export type WorkGroup = 'office' | 'stores' | 'admins'
 export const GROUP_LABEL: Record<WorkGroup, string> = { office: 'Офис', stores: 'Магазини', admins: 'Администратори' }
 
-export type WorkPerson = { id: string; roles?: string[] | null; role?: string | null; store_id: string | null; active: boolean }
+export type WorkPerson = { id: string; roles?: string[] | null; role?: string | null; store_id?: string | null; active: boolean }
 
 /** Офис first (who has the role), then the store people, then the other admins. */
 export function groupOf(p: WorkPerson, warehouseIds: Set<string>): WorkGroup {
@@ -57,6 +58,9 @@ export type PersonLoad = {
   level: Level
   /** Too much on their name right now. */
   overloadedNow: boolean
+  /** Tasks the CEO gave (not counted from the work): estimated hours done in the period, and still open. */
+  manualHours: number
+  openHours: number
 }
 
 export type LoadInput = {
@@ -67,6 +71,9 @@ export type LoadInput = {
   saleDays: Record<string, number>
   openNow: Record<string, number>
   lateNow: Record<string, number>
+  /** Estimated hours of the manual tasks: done in the period, open now. */
+  manualHours?: Record<string, number>
+  openHours?: Record<string, number>
 }
 
 /** On one's name now: from this many, or with anything past the deadline and 3+. */
@@ -109,6 +116,8 @@ export function buildWorkload(input: LoadInput): PersonLoad[] {
         fair: Math.round(fair * 1000) / 1000,
         level: members.length < 2 ? 'normal' : ratio >= 1.5 ? 'high' : ratio <= 0.5 ? 'low' : 'normal',
         overloadedNow: openNow >= OVERLOAD_OPEN || (lateNow > 0 && openNow >= 3),
+        manualHours: Math.round((input.manualHours?.[m.id] || 0) * 10) / 10,
+        openHours: Math.round((input.openHours?.[m.id] || 0) * 10) / 10,
       })
     }
   }

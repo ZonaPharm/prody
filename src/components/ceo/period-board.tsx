@@ -18,6 +18,7 @@ import {
 import { formatDeliveryNumber, formatShipmentNumber } from '@/lib/deliveries/format'
 import { monthOf, type StorePlan } from '@/lib/ceo/plan'
 import { addDays } from '@/lib/ceo/period'
+import { hoursText } from '@/lib/ceo/manual-tasks'
 import { GROUP_LABEL, doneText, type PersonLoad, type WorkGroup } from '@/lib/ceo/workload'
 
 type Store = { id: string; name: string; slot: number; warehouse: boolean }
@@ -369,6 +370,10 @@ function WorkloadTab({ loads, name, sub }: { loads: PersonLoad[]; name: (id: str
         Какво е свършил всеки за периода и колко задачи е поел сега, спрямо колегите от същата група. „Претоварен сега“: 5 или повече поети задачи, или 3 и някоя след срока.
         Делът е средното от частта му във всеки вид работа на групата (продажби, етикети, пратки…).
       </Meta>
+      <Note>
+        Сами се броят: продажби, приети доставки, етикети, опаковани, изпратени и приети пратки, решени проблеми.
+        Всичко друго (работа по друг повод) се вижда тук само ако е дадено като задача с „Нова задача“ в брифа, с оценка колко часа ще отнеме.
+      </Note>
       {groups.length === 0 ? <Card><CardContent className="p-0"><Empty>Няма свършена работа за периода.</Empty></CardContent></Card> : groups.map(({ g, rows }) => (
         <Card key={g}><CardContent className="p-0">
           <div className="flex items-baseline justify-between gap-2 border-b px-3 py-2 sm:px-4">
@@ -406,6 +411,12 @@ function WorkloadTab({ loads, name, sub }: { loads: PersonLoad[]; name: (id: str
                     <p className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', l.lateNow ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900')}>
                       Поети задачи сега: {l.openNow}{l.lateNow ? `, ${l.lateNow} след срока` : ''}
                     </p>
+                  )}
+                  {(l.manualHours > 0 || l.openHours > 0) && (
+                    <Meta>
+                      Възложени задачи по оценка: {[l.manualHours > 0 ? `свършени около ${hoursText(l.manualHours)}` : '',
+                        l.openHours > 0 ? `предстоят около ${hoursText(l.openHours)}` : ''].filter(Boolean).join(', ')}
+                    </Meta>
                   )}
                 </div>
               )

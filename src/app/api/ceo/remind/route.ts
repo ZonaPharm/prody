@@ -10,7 +10,7 @@ import { runTaskReminders } from '@/lib/ceo/reminders-db'
  * a notification in „Задачи“, else its team (Офис, the store, the admins).
  */
 const schema = z.object({
-  kind: z.enum(['label', 'pack', 'send', 'store', 'problem']),
+  kind: z.enum(['label', 'pack', 'send', 'store', 'problem', 'manual']),
   ref: z.string().uuid('Невалидна задача'),
 })
 

@@ -14,6 +14,7 @@ import { adminsSeeFigures } from '@/lib/reports/figures-access'
 import { Meta, Note, PageHeader } from '@/components/ui/text'
 import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
+import { PeopleBoard } from '@/components/ceo/people-board'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,6 +64,8 @@ export default async function CeoPage() {
           </>
         )}
       </section>
+
+      {brief && !brief.tasksError && <PeopleBoard data={brief} />}
 
       {waiting && rest.length > 0 && (
         <details className="group rounded-xl border bg-white">
