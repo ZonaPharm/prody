@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LABEL_OPTIONS, GAP_RANGE, hasSections, importerLine, importerSuggestions, labelBodyText, labelOptionsOf, labelOptionsToStore, mmText, ptText, sheetIdOfLayout, sheetShortName, textScale } from './options'
+import { moreSettingsChanged, DEFAULT_LABEL_OPTIONS, GAP_RANGE, hasSections, importerLine, importerSuggestions, labelBodyText, labelOptionsOf, labelOptionsToStore, mmText, ptText, sheetIdOfLayout, sheetShortName, textScale } from './options'
 
 describe('labelOptionsOf', () => {
   it('gives the defaults for {}, null and junk', () => {
@@ -117,5 +117,16 @@ describe('importer', () => {
     ]
     expect(importerSuggestions(rows)).toEqual(['Арома ЕООД', 'Билка', 'Панацея'])
     expect(importerSuggestions(rows, 1)).toEqual(['Арома ЕООД'])
+  })
+})
+
+describe('„Още настройки“', () => {
+  it('counts only what is under it, not the main choices', () => {
+    expect(moreSettingsChanged(DEFAULT_LABEL_OPTIONS)).toBe(0)
+    expect(moreSettingsChanged({ ...DEFAULT_LABEL_OPTIONS, sheet: '3x7', barcode: false, nameLines: 3 })).toBe(0)
+    expect(moreSettingsChanged({ ...DEFAULT_LABEL_OPTIONS, extra: 'Само външно', rotate: 90, namePt: 9 })).toBe(3)
+    // where the importer goes counts only while the importer is on
+    expect(moreSettingsChanged({ ...DEFAULT_LABEL_OPTIONS, importerPos: 'bottom' })).toBe(0)
+    expect(moreSettingsChanged({ ...DEFAULT_LABEL_OPTIONS, importer: true, importerPos: 'bottom' })).toBe(2)
   })
 })
