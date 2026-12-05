@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAll } from '@/lib/fetch-all'
 import { orderCategoriesByUse } from '@/lib/pos/categories'
 import { POSClient } from '@/components/pos/pos-client'
+import { coverStoreToday } from '@/lib/leave/data'
 import { Product } from '@/components/pos/cart-types'
 import { AlertTriangle } from 'lucide-react'
 import { tillDevice } from '@/lib/fiscal/server'
@@ -68,6 +69,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     { data: categories },
     images,
     { data: recentSales },
+    coverStoreId,
   ] = await Promise.all([
     storesRead,
     // Products with stock in THIS store from stock_batches (admin bypasses RLS)
@@ -122,6 +124,9 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
       .eq('voided', false)
       .order('created_at', { ascending: false })
       .limit(20),
+    // Отпуски: standing in for a colleague today (approved leave) opens the till on
+    // their store without asking. Never in the way of selling: a failure is "no".
+    coverStoreToday(admin, user.id).catch(() => null),
   ])
 
   if (!stores || stores.length === 0) {
@@ -243,6 +248,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
       homeStoreId={user.store_id}
       userId={user.id}
       fiscalDevice={fiscalDevice}
+      assignedCoverStoreId={coverStoreId}
       outOfStock={outOfStockFinal as Product[]}
     />
   )

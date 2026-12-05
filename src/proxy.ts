@@ -8,7 +8,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 // CRON_SECRET itself and refuses without it.
 // '/till-sw.js' is the till's offline worker (public/till-sw.js): a plain file,
 // fetched by the browser to check for updates.
-const PUBLIC_PATHS = ['/login', '/auth', '/api/auth', '/api/cron', '/till-sw.js', '/']
+// '/api/hooks' is the same for calls from our own servers (the Jitsi server says
+// a recording is ready): each hook checks its own secret.
+const PUBLIC_PATHS = ['/login', '/auth', '/api/auth', '/api/cron', '/api/hooks', '/till-sw.js', '/']
 const AUTH_COOKIE_PREFIX = 'sb-'
 
 function hasAuthCookie(request: NextRequest): boolean {

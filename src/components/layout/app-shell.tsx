@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   BarChart3,
+  CalendarDays,
   Bell,
   ClipboardList,
   LayoutDashboard,
@@ -22,6 +23,7 @@ import {
   ListChecks,
   Sparkles,
   TrendingUp,
+  Video,
 } from 'lucide-react'
 import { SwitchRoleButton } from '@/components/admin/switch-role-button'
 
@@ -53,6 +55,10 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/my-tasks': ListChecks,
   '/assistant': Sparkles,
   '/ceo': TrendingUp,
+  '/leave': CalendarDays,
+  '/my-leave': CalendarDays,
+  '/meetings': Video,
+  '/my-meetings': Video,
 }
 
 export interface ShellNavItem {

@@ -60,3 +60,13 @@ export function remindedText(r: { at: string; auto: boolean; count: number } | n
   const times = r.count > 1 ? ` · ${r.count} пъти досега` : ''
   return `Напомнено ${when} в ${timeOf(r.at)}${r.auto ? ', сутрешното' : ', ръчно'}${times}`
 }
+
+/**
+ * „Свободни сега“: active people with nothing on their name — no task taken
+ * with „Поемам“, no trip to drive, no task the CEO gave. The CEO is left out.
+ */
+export function freePeople<P extends { id: string; active: boolean; roles?: string[] | null; role?: string | null }>(
+  people: P[], busy: Set<string>,
+): P[] {
+  return people.filter(p => p.active && !busy.has(p.id) && !(p.roles ?? []).includes('ceo'))
+}

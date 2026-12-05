@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   profile: null as null | Record<string, unknown>,
   remind: vi.fn(),
   assign: vi.fn(),
+  release: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -23,6 +24,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }))
 vi.mock('@/lib/ceo/reminders-db', () => ({
   runTaskReminders: (_a: unknown, opts: unknown) => mocks.remind(opts),
   assignTask: (_a: unknown, args: unknown) => mocks.assign(args),
+  releaseTask: (_a: unknown, args: unknown) => mocks.release(args),
 }))
 
 import { POST as remind } from './remind/route'
@@ -34,7 +36,7 @@ const USER = '00000000-0000-4000-8000-000000000002'
 const req = (body: unknown) => new Request('http://x', { method: 'POST', body: JSON.stringify(body) })
 
 describe('brief actions', () => {
-  beforeEach(() => { mocks.remind.mockReset(); mocks.assign.mockReset(); mocks.profile = CEO })
+  beforeEach(() => { mocks.remind.mockReset(); mocks.assign.mockReset(); mocks.release.mockReset(); mocks.profile = CEO })
 
   it('an admin who is not the CEO gets nothing and nothing is sent', async () => {
     mocks.profile = { role: 'admin', roles: ['admin'] }
@@ -78,5 +80,15 @@ describe('brief actions', () => {
 
     mocks.assign.mockResolvedValue({ result: 'closed', name: null })
     expect((await assign(req({ kind: 'label', ref: REF, userId: USER }))).status).toBe(409)
+  })
+
+  it('moved to „Никой“ on the board (userId null): freed, not given to anyone', async () => {
+    mocks.release.mockResolvedValue('ok')
+    const res = await assign(req({ kind: 'pack', ref: REF, userId: null }))
+    expect(res.status).toBe(200)
+    expect(mocks.release).toHaveBeenCalledWith({ kind: 'pack', ref: REF })
+    expect(mocks.assign).not.toHaveBeenCalled()
+    mocks.release.mockResolvedValue('closed')
+    expect((await assign(req({ kind: 'pack', ref: REF, userId: null }))).status).toBe(409)
   })
 })

@@ -16,7 +16,7 @@ import { boxesWord, isLate, listText, shortTime, unitsText, whenText } from './n
 import { CARRIER_NAME, isCarrier } from './carriers'
 
 export type TaskTone = 'do' | 'late' | 'problem' | 'coming'
-export type TaskIcon = 'truck' | 'package' | 'tag' | 'inbox' | 'alert' | 'route' | 'user' | 'store'
+export type TaskIcon = 'truck' | 'package' | 'tag' | 'inbox' | 'alert' | 'route' | 'user' | 'store' | 'calendar' | 'video'
 
 export type Task = {
   key: string
@@ -36,6 +36,8 @@ export type Task = {
   claim?: TaskClaim
   /** Past the CEO's deadline: „След срока с 5 ч.“ in red (reminded every morning). */
   overdue?: string
+  /** A task the CEO gave directly (manual_tasks): the card has „Готово“. */
+  manual?: { id: string }
 }
 
 /** label = delivery, pack = trip, store = shipment, problem = signal. */
