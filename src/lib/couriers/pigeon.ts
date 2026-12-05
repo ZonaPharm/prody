@@ -98,7 +98,13 @@ export function pigeonClient(keys: PigeonKeys, fetchImpl: Fetch = fetch, env: Re
     } catch {
       // not JSON
     }
-    if (res.status === 401) throw new CourierError('Пиджън не прие ключа. Проверете PIGEON_API_KEY и PIGEON_API_SECRET.')
+    if (res.status === 401) {
+      // As their plugin does: say which environment the keys were tried against.
+      const demo = keys.baseUrl.includes('api-demo.')
+      throw new CourierError(demo
+        ? 'Пиджън не прие ключа в тестовата среда (PIGEON_DEMO=1). Ако ключовете са за реалната, махнете PIGEON_DEMO; иначе проверете PIGEON_API_KEY и PIGEON_API_SECRET.'
+        : 'Пиджън не прие ключа в реалната среда. Ако ключовете са тестови, добавете PIGEON_DEMO=1; иначе проверете PIGEON_API_KEY и PIGEON_API_SECRET.')
+    }
     if (res.status === 409) throw new CourierError('Пиджън още обработва същата заявка. Изчакайте няколко секунди и опитайте пак.')
     if (res.status === 429) throw new CourierError('Пиджън: твърде много заявки. Опитайте след минута.')
     throw new CourierError(`Пиджън: ${json ? pigeonErrorText(json) : `грешка ${res.status}`}`)
