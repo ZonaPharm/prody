@@ -3,7 +3,8 @@
 import { useState, type DragEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AlarmClock, ArrowRightLeft, ChevronRight, GripVertical, Loader2, UserX } from 'lucide-react'
+import { AlarmClock, ArrowRightLeft, ChevronRight, GripVertical, Loader2, Plus, UserX } from 'lucide-react'
+import { ManualTaskDialog } from './manual-task-dialog'
 import type { BriefData, BriefPerson } from '@/lib/ceo/brief-data'
 import { GROUP_LABEL, type WorkGroup } from '@/lib/ceo/workload'
 import { TASK_LABEL, formatHours } from '@/lib/ceo/tasks-report'
@@ -31,6 +32,7 @@ export function PeopleBoard({ data }: { data: BriefData }) {
   const [over, setOver] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [giving, setGiving] = useState<string | null>(null)
 
   const byOwner = new Map<string, BoardCard[]>()
   for (const c of cards) byOwner.set(c.owner, [...(byOwner.get(c.owner) ?? []), c])
@@ -103,11 +105,7 @@ export function PeopleBoard({ data }: { data: BriefData }) {
   )
 
   return (
-    <section className="space-y-3" aria-labelledby="ceo-board">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id="ceo-board" className="text-xl font-semibold text-slate-900">Табло по хора</h2>
-        <Meta as="span">{cards.length} {cards.length === 1 ? 'задача' : 'задачи'} в работата</Meta>
-      </div>
+    <div className="space-y-3">
       <Meta>
         Плъзнете задача при друг човек, за да му я дадете (на телефона: „Премести“). Задачите от доставките отиват само при хора с подходяща роля:
         етикети и опаковане при Офис, приемане на пратка при продавачите от този магазин, проблем при администратор. Дадените с „Нова задача“ — при всеки.
@@ -122,7 +120,7 @@ export function PeopleBoard({ data }: { data: BriefData }) {
         <section aria-label="Свободни" className="flex min-w-0 flex-col rounded-xl border border-dashed bg-white">
           <header className="border-b px-3 py-2">
             <span className="block font-semibold text-slate-900">Свободни</span>
-            <span className="block text-xs text-slate-500">Нищо на тяхно име. Пуснете задача върху човек.</span>
+            <span className="block text-xs text-slate-500">Нищо на тяхно име. Пуснете задача върху човек или дайте нова.</span>
           </header>
           {idle.length === 0 ? <p className="px-3 py-2 text-sm text-slate-600">Всеки има нещо на свое име.</p> : (
             <div className="space-y-2 p-2">
@@ -139,6 +137,11 @@ export function PeopleBoard({ data }: { data: BriefData }) {
                             <span className="block truncate text-sm font-medium text-slate-900">{p.name}</span>
                             {p.place !== GROUP_LABEL[g] && <span className="block truncate text-xs text-slate-500">{p.place}</span>}
                           </span>
+                          {!data.manualError && (
+                            <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 gap-1 px-2" onClick={() => setGiving(p.id)} aria-label={`Дай задача на ${p.name}`}>
+                              <Plus className="h-3.5 w-3.5" />Задача
+                            </Button>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -149,7 +152,10 @@ export function PeopleBoard({ data }: { data: BriefData }) {
           )}
         </section>
       </div>
-    </section>
+
+      <ManualTaskDialog open={giving !== null} onOpenChange={o => { if (!o) setGiving(null) }}
+        people={data.people} personId={giving ?? undefined} today={data.today} />
+    </div>
   )
 }
 

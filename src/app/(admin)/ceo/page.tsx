@@ -15,6 +15,7 @@ import { Meta, Note, PageHeader } from '@/components/ui/text'
 import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
+import { Fold } from '@/components/ui/fold'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,7 +50,7 @@ export default async function CeoPage() {
   const day = new Date().toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', weekday: 'long', day: 'numeric', month: 'long' })
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader title="Развитие" intro="С един поглед: какво чака, какво закъснява и кой какво прави, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
 
       <section className="space-y-3" aria-labelledby="ceo-brief">
@@ -65,7 +66,12 @@ export default async function CeoPage() {
         )}
       </section>
 
-      {brief && !brief.tasksError && <PeopleBoard data={brief} />}
+      {brief && !brief.tasksError && (
+        <Fold id="ceo-board" defaultOpen title="Табло по хора" count={`${brief.board.length + brief.manual.length} задачи · ${brief.free.length} свободни`}
+          hint="Кой какво има на свое име и кой е свободен. Местенето дава задачата.">
+          <PeopleBoard data={brief} />
+        </Fold>
+      )}
 
       {waiting && rest.length > 0 && (
         <details className="group rounded-xl border bg-white">
@@ -79,9 +85,13 @@ export default async function CeoPage() {
 
       <PeriodBoard today={sofiaToday()} />
 
-      <TurnoverSection withProfit title="Как се движат обектите" />
+      <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
+        <TurnoverSection withProfit title="" />
+      </Fold>
 
-      <AdminsFiguresSwitch initial={adminsSee} />
+      <Fold id="ceo-admins" title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>
+        <AdminsFiguresSwitch initial={adminsSee} />
+      </Fold>
     </div>
   )
 }

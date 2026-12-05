@@ -15,13 +15,11 @@ import {
   PackageX,
   Plus,
   Truck,
-  UserCheck,
   X,
   UserPlus,
   Users,
 } from 'lucide-react'
 import type { BriefData, BriefManual, BriefTask } from '@/lib/ceo/brief-data'
-import { GROUP_LABEL, type WorkGroup } from '@/lib/ceo/workload'
 import { dueText, hoursText } from '@/lib/ceo/manual-tasks'
 import { ManualTaskDialog } from './manual-task-dialog'
 import type { Task } from '@/lib/deliveries/tasks'
@@ -45,6 +43,10 @@ type IconT = React.ComponentType<{ className?: string }>
 
 export function MorningBrief({ data, waiting }: { data: BriefData; waiting: Task[] }) {
   const stuck = data.noDriver.length + data.requests.length + data.stale.length
+  // Tasks the CEO gave count in „Закъснява“ too once past their deadline (QA 05.12).
+  const lateManual = data.manual.filter(m => m.overdue)
+  const givenOpen = data.manual.filter(m => !m.overdue)
+  const lateCount = data.late.length + lateManual.length
   const [giving, setGiving] = useState<{ personId?: string } | null>(null)
   const give = (personId?: string) => setGiving({ personId })
 
@@ -52,7 +54,7 @@ export function MorningBrief({ data, waiting }: { data: BriefData; waiting: Task
     <div className="space-y-4">
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Накратко">
         <Stat href="#brief-you" icon={Inbox} label="Чака Вас" n={waiting.length} tone={waiting.length ? 'amber' : 'ok'} />
-        <Stat href="#brief-late" icon={AlarmClock} label="Закъснява" n={data.late.length} tone={data.late.length ? 'red' : 'ok'} />
+        <Stat href="#brief-late" icon={AlarmClock} label="Закъснява" n={lateCount} tone={lateCount ? 'red' : 'ok'} />
         <Stat href="#brief-free" icon={UserPlus} label="Непоети" n={data.unowned.length} tone={data.unowned.length ? 'amber' : 'ok'} />
         <Stat href="#brief-stuck" icon={Hourglass} label="Застоява" n={stuck} tone={stuck ? 'amber' : 'ok'} />
       </ul>
@@ -64,10 +66,14 @@ export function MorningBrief({ data, waiting }: { data: BriefData; waiting: Task
             <ul className="divide-y">{waiting.map(t => <ForYouRow key={t.key} t={t} />)}</ul>
           </Card>
 
-          <Card id="brief-late" icon={AlarmClock} title="Закъснява" count={data.late.length} tone="red"
+          <Card id="brief-late" icon={AlarmClock} title="Закъснява" count={lateCount} tone="red"
             hint="Всяка сутрин в 7:00 който я има получава напомняне. Ако никой не я е поел — целият екип."
-            error={data.tasksError} empty={data.late.length === 0 ? 'Всичко е в срок.' : undefined}>
-            <ul className="divide-y">{data.late.map(t => <TaskRow key={t.key} t={t} data={data} />)}</ul>
+            error={lateManual.length ? null : data.tasksError} empty={lateCount === 0 ? 'Всичко е в срок.' : undefined}>
+            <ul className="divide-y">
+              {data.late.map(t => <TaskRow key={t.key} t={t} data={data} />)}
+              {lateManual.map(m => <ManualRow key={m.id} m={m} data={data} />)}
+            </ul>
+            {data.tasksError && <p className="border-t px-4 py-3 text-sm text-amber-800">{data.tasksError}</p>}
           </Card>
 
           <Card id="brief-free" icon={UserPlus} title="Непоети" count={data.unowned.length} tone="amber"
@@ -76,25 +82,18 @@ export function MorningBrief({ data, waiting }: { data: BriefData; waiting: Task
             <ul className="divide-y">{data.unowned.map(t => <TaskRow key={t.key} t={t} data={data} />)}</ul>
           </Card>
 
-          <Card id="brief-given" icon={ClipboardList} title="Възложени задачи" count={data.manual.length} tone="slate"
-            hint="Работа, която приложението не брои само. Минат ли срока, в 7:00 човекът получава напомняне."
+          <Card id="brief-given" icon={ClipboardList} title="Възложени задачи" count={givenOpen.length} tone="slate"
+            hint="Работа, която приложението не брои само. Минат ли срока, отива в „Закъснява“ и в 7:00 човекът получава напомняне."
             error={data.manualError}
-            empty={data.manual.length === 0 ? 'Няма дадени задачи. „Нова задача“ дава работа по друг повод, с оценка на времето.' : undefined}
+            empty={givenOpen.length === 0 ? (lateManual.length ? 'Другите дадени задачи са в „Закъснява“ по-горе.' : 'Няма дадени задачи. „Нова задача“ дава работа по друг повод, с оценка на времето.') : undefined}
             action={!data.manualError && (
               <Button type="button" size="sm" className="h-9 gap-1.5" onClick={() => give()}><Plus className="h-4 w-4" />Нова задача</Button>
             )}>
-            <ul className="divide-y">{data.manual.map(m => <ManualRow key={m.id} m={m} data={data} />)}</ul>
+            <ul className="divide-y">{givenOpen.map(m => <ManualRow key={m.id} m={m} data={data} />)}</ul>
           </Card>
         </div>
 
         <div className="space-y-4 lg:col-span-2">
-          <Card id="brief-idle" icon={UserCheck} title="Свободни сега" count={data.free.length} tone="slate"
-            hint="Нищо не е на тяхно име: нито поета задача, нито курс, нито дадена задача."
-            error={data.tasksError}
-            empty={data.free.length === 0 ? 'Всеки има нещо на свое име.' : undefined}>
-            <FreeList data={data} onGive={data.manualError ? undefined : give} />
-          </Card>
-
           <Card id="brief-stuck" icon={Hourglass} title="Застоява" count={stuck} tone="amber"
             empty={stuck === 0 ? 'Нищо не стои без ход.' : undefined}>
             <ul className="divide-y">
@@ -149,35 +148,6 @@ export function MorningBrief({ data, waiting }: { data: BriefData; waiting: Task
   )
 }
 
-function FreeList({ data, onGive }: { data: BriefData; onGive?: (id: string) => void }) {
-  const groups = (['office', 'stores', 'admins'] as WorkGroup[]).map(g => ({ g, rows: data.free.filter(p => p.group === g) })).filter(x => x.rows.length)
-  return (
-    <div className="divide-y">
-      {groups.map(({ g, rows }) => (
-        <div key={g} className="px-4 py-2.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{GROUP_LABEL[g]}</p>
-          <ul className="mt-1">
-            {rows.map(p => (
-              <li key={p.id} className="flex items-center gap-3 py-1.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800" aria-hidden>{initials(p.name)}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-slate-900">{p.name}</span>
-                  {p.place !== GROUP_LABEL[g] && <span className="block truncate text-xs text-slate-500">{p.place}</span>}
-                </span>
-                {onGive && (
-                  <Button type="button" variant="outline" size="sm" className="h-9 shrink-0 gap-1" onClick={() => onGive(p.id)} aria-label={`Дай задача на ${p.name}`}>
-                    <Plus className="h-4 w-4" />Задача
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function ManualRow({ m, data }: { m: BriefManual; data: BriefData }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -204,7 +174,7 @@ function ManualRow({ m, data }: { m: BriefManual; data: BriefData }) {
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{m.assignee}</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Дадена задача · {m.assignee}</span>
         {m.dueAt && (
           <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
             m.overdue ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700')}>

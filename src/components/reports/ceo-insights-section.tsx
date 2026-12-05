@@ -59,7 +59,6 @@ export function CeoInsightsSection({ range }: { range: Range }) {
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
-          <SectionTitle>Какво се продава, от кого и какво стои</SectionTitle>
           <Meta>Продажбите за {rangeLabel(range)}. Застоялата стока е тази, която е в обекта поне {data?.staleDays ?? 60} дни и не е продавана там през това време (не зависи от периода).</Meta>
         </div>
       </div>

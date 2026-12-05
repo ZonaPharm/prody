@@ -6,6 +6,7 @@ import { Loader2, Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Empty, Meta, Note, SectionTitle } from '@/components/ui/text'
+import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/utils'
 import { PeriodBar } from './period-bar'
 import { CeoInsightsSection } from '@/components/reports/ceo-insights-section'
@@ -171,7 +172,7 @@ export function PeriodBoard({ today }: { today: string }) {
       )}
 
       {data && (
-        <div className={cn('space-y-8', loading && 'opacity-60')}>
+        <div className={cn('space-y-3', loading && 'opacity-60')}>
           {/* The whole chain for the period */}
           <section className="space-y-3">
             <SectionTitle count={rangeLabel(data.range)}>Общо за периода</SectionTitle>
@@ -188,8 +189,7 @@ export function PeriodBoard({ today }: { today: string }) {
           <PlanSection data={data} today={today} dot={dot} onSaved={() => setRange(r => ({ ...r }))} />
 
           {/* Stores */}
-          <section className="space-y-3">
-            <SectionTitle>Обекти</SectionTitle>
+          <Fold id="ceo-stores" title="Обекти" hint="Оборот, печалба и марж по обект за периода.">
             <Card><CardContent className="divide-y p-0">
               {data.stores.filter(s => data.byStore.rows[s.id]).length === 0 ? <Empty>Няма продажби за периода.</Empty> :
                 data.stores.filter(s => data.byStore.rows[s.id])
@@ -211,13 +211,15 @@ export function PeriodBoard({ today }: { today: string }) {
                     )
                   })}
             </CardContent></Card>
-          </section>
+          </Fold>
 
           <PeopleSection data={data} prevLabel={prevLabel} storeName={storeName} />
 
           <TasksSection data={data} personName={personName} storeName={storeName} onDeadlines={reloadDeadlines} />
 
-          <CeoInsightsSection range={data.range} />
+          <Fold id="ceo-insights" title="Какво се продава, от кого и какво стои" hint="Топ продукти, кой продава повече, застояла стока.">
+            <CeoInsightsSection range={data.range} />
+          </Fold>
         </div>
       )}
     </div>
@@ -250,8 +252,7 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
   const noDeadlines = Object.keys(data.deadlines).length === 0
 
   return (
-    <section className="space-y-3">
-      <SectionTitle>Служители</SectionTitle>
+    <Fold id="ceo-people" title="Служители" hint="Продажби, задачи и натоварване на всеки.">
       <div className="inline-flex rounded-lg border bg-white p-0.5" role="tablist">
         {([['sales', 'Продажби'], ['tasks', 'Задачи'], ['load', 'Натоварване']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
@@ -346,7 +347,7 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
           </CardContent></Card>
         </>
       )}
-    </section>
+    </Fold>
   )
 }
 
@@ -439,10 +440,9 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
   const [editing, setEditing] = useState(false)
   if (data.tasksError) {
     return (
-      <section className="space-y-3">
-        <SectionTitle>Срокове и закъснения</SectionTitle>
+      <Fold id="ceo-deadlines" title="Срокове и закъснения">
         <Note tone="warn">{data.tasksError}</Note>
-      </section>
+      </Fold>
     )
   }
   const t = data.tasks!
@@ -453,12 +453,13 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
     : x.kind === 'send' ? 'чака: Офис, няма шофьор' : `никой не я е поел (${TASK_TEAM[x.kind]})`
 
   return (
-    <section className="space-y-3">
-      <SectionTitle count={noDeadlines ? undefined : t.late.length ? `${t.late.length} след срока сега` : 'нищо след срока'}
-        action={<Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Сроковете'}</Button>}>
-        Срокове и закъснения
-      </SectionTitle>
-      <Meta>Закъснелите се напомнят сами всяка сутрин в 7:00 на поелия, а ако никой не ги е поел — на екипа.</Meta>
+    <Fold id="ceo-deadlines" title="Срокове и закъснения"
+      count={noDeadlines ? undefined : t.late.length ? `${t.late.length} след срока сега` : 'нищо след срока'}
+      hint="Колко може да чака всяка стъпка и какво е след срока.">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <Meta className="min-w-0 flex-1">Закъснелите се напомнят сами всяка сутрин в 7:00 на поелия, а ако никой не ги е поел — на екипа.</Meta>
+        <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Сроковете'}</Button>
+      </div>
 
       {editing && <DeadlinesForm deadlines={data.deadlines} onSaved={d => { onDeadlines(d); setEditing(false) }} />}
       {noDeadlines && !editing && <Note>Още няма срокове. Натиснете „Сроковете“ и задайте в часове колко може да чака всяка стъпка.</Note>}
@@ -509,7 +510,7 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
           )
         })}
       </CardContent></Card>
-    </section>
+    </Fold>
   )
 }
 
@@ -612,10 +613,12 @@ function PlanSection({ data, today, dot, onSaved }: { data: Data; today: string;
   const none = !plan || (plan.total.plan == null && plan.total.monthPlan == null)
   const ids = plan ? data.stores.filter(s => plan.stores[s.id] && (plan.stores[s.id].plan != null || plan.stores[s.id].monthPlan != null)) : []
   return (
-    <section className="space-y-3">
-      <SectionTitle action={!data.planError && <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Планът'}</Button>}>
-        План и изпълнение
-      </SectionTitle>
+    <Fold id="ceo-plan" title="План и изпълнение" hint="Колко оборот очаквате от всеки обект и докъде е стигнал.">
+      {!data.planError && (
+        <div className="flex justify-end">
+          <Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Планът'}</Button>
+        </div>
+      )}
       {data.planError && <Note tone="warn">{data.planError}</Note>}
       {editing && <TargetsForm stores={data.stores} today={today} onSaved={() => { setEditing(false); onSaved() }} />}
       {!data.planError && none && !editing && <Note>Още няма план. Натиснете „Планът“ и задайте колко оборот очаквате от всеки обект за месеца.</Note>}
@@ -625,7 +628,7 @@ function PlanSection({ data, today, dot, onSaved }: { data: Data; today: string;
           {ids.map(s => <PlanRow key={s.id} name={s.name} color={dot(s.id)} p={plan.stores[s.id]} />)}
         </CardContent></Card>
       )}
-    </section>
+    </Fold>
   )
 }
 
