@@ -60,12 +60,18 @@ export interface ErpNetItem {
   taxGroup: number
 }
 
+/** A text line on the receipt; the device prints it between '#' signs. */
+export interface ErpNetComment {
+  type: 'comment'
+  text: string
+}
+
 /** What ErpNet.FP is told; 'reserved1' only for a card paid on a terminal wired to an older Datecs register. */
 export type ErpNetPaymentType = PaymentMethod | 'reserved1'
 
 export interface ErpNetReceipt {
   uniqueSaleNumber: string
-  items: ErpNetItem[]
+  items: (ErpNetItem | ErpNetComment)[]
   payments: { amount: number; paymentType: ErpNetPaymentType }[]
   operator?: string
   operatorPassword?: string
@@ -130,20 +136,32 @@ export function isDatecsX(model?: string | null): boolean {
 }
 
 /**
+ * The card terminal really is driven by the касов апарат: ticked in the settings AND a
+ * Datecs X device. An older register (DP-150 …) cannot start the terminal through
+ * ErpNet.FP, so a tick there must not skip the card payment (it printed a card
+ * receipt with no payment, 05.12.2026).
+ */
+export function terminalOnDevice(device: { card_terminal?: boolean | null; model?: string | null } | null | undefined): boolean {
+  return !!device?.card_terminal && isDatecsX(device.model)
+}
+
+/**
  * The payment type that makes the device itself send the sum to the card terminal
  * wired to it (Datecs: the terminal is connected to the cash register, which prints
  * the card slip). Without such a terminal, or for cash, the payment as it is.
  * - Datecs X devices: 'card'; ErpNet.FP then starts the terminal when its option
  *   „Automatically Activate Payment Terminal“ is on for the device.
- * - Older Datecs registers (DP-150, DP-25 …): the pinpad payment is 'D' in the
- *   device's protocol, which ErpNet.FP sends for 'reserved1'.
+ * - Older Datecs registers (DP-150, DP-25 …): also 'card'. In their protocol (v2.15,
+ *   command 53) 'D' is НЗОК, not the pinpad, so 'reserved1' must never be sent for a
+ *   card. Their pinpad needs 'C' with a pinpad type, which ErpNet.FP does not send:
+ *   until Prody drives it, the receipt is a plain card payment.
  */
 export function devicePaymentType(
   payment: PaymentMethod,
   device: { card_terminal?: boolean | null; model?: string | null },
 ): ErpNetPaymentType {
   if (payment !== 'card' || !device.card_terminal) return payment
-  return isDatecsX(device.model) ? 'card' : 'reserved1'
+  return 'card'
 }
 
 export function buildReceiptRequest(args: {
@@ -154,11 +172,17 @@ export function buildReceiptRequest(args: {
   paymentType?: ErpNetPaymentType
   operator?: string | null
   operatorPassword?: string | null
+  /** Text lines after the items, e.g. the card terminal's slip. */
+  comments?: string[]
 }): ErpNetReceipt {
   checkLines(args.lines)
+  const comments = (args.comments ?? [])
+    .map(t => t.replace(/[\r\n\t]+/g, ' ').trimEnd())
+    .filter(Boolean)
+    .map((text): ErpNetComment => ({ type: 'comment', text }))
   return {
     uniqueSaleNumber: args.unp,
-    items: items(args.lines),
+    items: [...items(args.lines), ...comments],
     // The whole sum in one payment type: the till takes cash or card, not both.
     payments: [{ amount: receiptTotal(args.lines), paymentType: args.paymentType ?? args.payment }],
     ...operatorFields(args.operator, args.operatorPassword),

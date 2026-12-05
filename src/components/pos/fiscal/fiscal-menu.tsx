@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { BridgeError, deviceStatus, runCommand, type DeviceCommand } from '@/lib/fiscal/bridge'
 import type { QueuedSale } from '@/lib/fiscal/queue'
+import { terminalOnDevice } from '@/lib/fiscal/erpnet'
+import { TerminalLinkPanel } from './terminal-link'
 
 /**
  * „Касов апарат“ in the till: whether sales are waiting for the internet, and the
@@ -137,6 +139,13 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('duplicate')}>{busy === 'duplicate' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Дубликат на последния бон'}</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void check()}>{busy === 'status' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери апарата'}</Button>
         </div>
+
+        {!terminalOnDevice(device) && (
+          <>
+            <SectionTitle className="mt-2">Терминал за карти</SectionTitle>
+            <TerminalLinkPanel />
+          </>
+        )}
 
         {confirmZ && (
           <div className="space-y-2 rounded-md border p-3">

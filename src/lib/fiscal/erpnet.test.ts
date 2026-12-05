@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed } from './erpnet'
+import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed, terminalOnDevice } from './erpnet'
 
 const UNP = 'DT279013-0001-0000042'
 
@@ -117,9 +117,9 @@ describe('devicePaymentType (card terminal wired to the device)', () => {
     expect(devicePaymentType('card', { card_terminal: false, model: 'DP-150' })).toBe('card')
     expect(devicePaymentType('card', {})).toBe('card')
   })
-  it('older Datecs registers (DP-150, DP-25) pay on the pinpad with reserved1', () => {
-    expect(devicePaymentType('card', { card_terminal: true, model: 'DP-150' })).toBe('reserved1')
-    expect(devicePaymentType('card', { card_terminal: true, model: null })).toBe('reserved1')
+  it('older Datecs registers (DP-150, DP-25): card, never reserved1 (that is НЗОК there)', () => {
+    expect(devicePaymentType('card', { card_terminal: true, model: 'DP-150' })).toBe('card')
+    expect(devicePaymentType('card', { card_terminal: true, model: null })).toBe('card')
   })
   it('Datecs X devices keep card (ErpNet.FP starts the terminal itself)', () => {
     for (const model of ['DP-150MX', 'FP-700X', 'DP-25X', 'FP-700XE', 'WP-500XR', ' dp-150x ']) {
@@ -133,7 +133,7 @@ describe('devicePaymentType (card terminal wired to the device)', () => {
       payment: 'card',
       paymentType: devicePaymentType('card', { card_terminal: true, model: 'DP-150' }),
     })
-    expect(r.payments).toEqual([{ amount: 8.18, paymentType: 'reserved1' }])
+    expect(r.payments).toEqual([{ amount: 8.18, paymentType: 'card' }])
   })
 })
 
@@ -142,5 +142,31 @@ describe('operatorErrorAllowed (Н-18 чл. 31 ал. 4)', () => {
     expect(operatorErrorAllowed('2026-12-05T15:15:12', '2027-01-07')).toBe(true)
     expect(operatorErrorAllowed('2026-12-05T15:15:12', '2027-01-08')).toBe(false)
     expect(operatorErrorAllowed('2026-11-30T23:00:00', '2026-12-07')).toBe(true)
+  })
+})
+
+describe('terminalOnDevice (the register itself starts the card terminal)', () => {
+  it('only for a Datecs X device with the tick', () => {
+    expect(terminalOnDevice({ card_terminal: true, model: 'FP-700X' })).toBe(true)
+    expect(terminalOnDevice({ card_terminal: true, model: 'DP-150MX' })).toBe(true)
+    expect(terminalOnDevice({ card_terminal: false, model: 'FP-700X' })).toBe(false)
+  })
+  it('never for a DP-150 or an unknown model, even ticked (printed a card receipt with no payment)', () => {
+    expect(terminalOnDevice({ card_terminal: true, model: 'DP-150' })).toBe(false)
+    expect(terminalOnDevice({ card_terminal: true, model: null })).toBe(false)
+    expect(terminalOnDevice(null)).toBe(false)
+  })
+})
+
+describe('buildReceiptRequest with the card slip', () => {
+  it('puts the slip after the items as comment lines', () => {
+    const r = buildReceiptRequest({
+      unp: 'DA028030-0001-0000001',
+      lines: [{ name: 'Маска', quantity: 1, unitPrice: 0.5, vatGroup: 'Б' }],
+      payment: 'card',
+      comments: ['ПЛАЩАНЕ С КАРТА', 'AC B2DUJV\tRRN 1', ''],
+    })
+    expect(r.items.slice(1)).toEqual([{ type: 'comment', text: 'ПЛАЩАНЕ С КАРТА' }, { type: 'comment', text: 'AC B2DUJV RRN 1' }])
+    expect(r.payments).toEqual([{ amount: 0.5, paymentType: 'card' }])
   })
 })

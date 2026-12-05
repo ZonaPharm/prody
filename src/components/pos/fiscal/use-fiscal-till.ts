@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TillDevice } from '@/lib/fiscal/server'
-import { BridgeError, printReceipt } from '@/lib/fiscal/bridge'
-import { buildReceiptRequest, devicePaymentType, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
+import { BridgeError, printReceipt, printServiceReceipt } from '@/lib/fiscal/bridge'
+import { buildReceiptRequest, devicePaymentType, terminalOnDevice, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
 import { addBlock, BLOCK_SIZE, EMPTY_POOL, poolLeft, REFILL_BELOW, takeUnp, type UnpBlock, type UnpPool } from '@/lib/fiscal/unp'
 import {
   enqueue, isRetryable, markAttempt, readQueue, removeFromQueue, syncBody, writeQueue,
@@ -17,6 +17,9 @@ import type { CartItem } from '../cart-types'
  * browser and on to Prody, now or when the internet is back. Sale numbers (УНП)
  * come in blocks while online, so there are always some for the offline hours.
  */
+
+/** Pause between the customer's receipt and the store's copy of the card slip (Владимир: 5 s). */
+export const SLIP_COPY_DELAY_MS = 5000
 
 export type SellOutcome =
   /** Printed; the sale is queued (and probably already sent). */
@@ -175,7 +178,7 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
   }, [userId, reloadQueue, sync])
 
   /** Prints the receipt for the cart and, when it came out, queues the sale. */
-  const sell = useCallback(async (items: CartItem[], payment: PaymentMethod): Promise<SellOutcome> => {
+  const sell = useCallback(async (items: CartItem[], payment: PaymentMethod, extra: { slip?: string[] } = {}): Promise<SellOutcome> => {
     if (!device) throw new Error('no fiscal device')
     const lines = cartLines(items)
 
@@ -193,8 +196,8 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
 
     const paymentType = devicePaymentType(payment, device)
     // The device sends the sum to the card terminal and waits for the customer.
-    const onTerminal = payment === 'card' && !!device.card_terminal
-    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password })
+    const onTerminal = payment === 'card' && terminalOnDevice(device)
+    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password, comments: extra.slip })
     const receiptId = crypto.randomUUID()
     const soldAt = new Date().toISOString()
     const base: Omit<QueuedFiscal, 'receipt_number' | 'receipt_datetime' | 'fiscal_memory_serial' | 'confirmed_by_hand'> = {
@@ -228,7 +231,19 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
         confirmed_by_hand: !result.receiptNumber,
       })
       await keep(queued)
-      return { status: 'printed', warnings: result.warnings, queued }
+      const warnings = [...result.warnings]
+      // The store's copy of the card slip, as Mistral prints it (the terminal has no printer).
+      if (extra.slip?.length) {
+        try {
+          // Time to tear off the customer's receipt before the store's copy prints.
+          await new Promise(r => setTimeout(r, SLIP_COPY_DELAY_MS))
+          const copy = await printServiceReceipt(device.bridge_url, device.printer_id, extra.slip)
+          if (!copy.ok) warnings.push(`Копието на бележката от терминала не излезе: ${copy.error ?? 'грешка'}`)
+        } catch {
+          warnings.push('Копието на бележката от терминала не излезе')
+        }
+      }
+      return { status: 'printed', warnings, queued }
     } catch (e) {
       if (e instanceof BridgeError && e.kind === 'unknown') {
         return {
