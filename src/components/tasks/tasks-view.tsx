@@ -12,6 +12,7 @@ import {
   Truck,
   UserCheck,
   UserRound,
+  Video,
 } from 'lucide-react'
 import type { Task, TaskIcon, TaskTone } from '@/lib/deliveries/tasks'
 import type { NotificationRow } from '@/lib/deliveries/tasks-data'
@@ -37,6 +38,7 @@ const ICON: Record<TaskIcon, React.ComponentType<{ className?: string }>> = {
   route: Route,
   user: UserRound,
   store: Store,
+  video: Video,
 }
 
 const TONE: Record<TaskTone, { card: string; icon: string; button: string; label: string }> = {
