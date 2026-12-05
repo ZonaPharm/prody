@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TillDevice } from '@/lib/fiscal/server'
-import { BridgeError, printReceipt } from '@/lib/fiscal/bridge'
+import { BridgeError, printReceipt, printServiceReceipt } from '@/lib/fiscal/bridge'
 import { buildReceiptRequest, devicePaymentType, terminalOnDevice, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
 import { addBlock, BLOCK_SIZE, EMPTY_POOL, poolLeft, REFILL_BELOW, takeUnp, type UnpBlock, type UnpPool } from '@/lib/fiscal/unp'
 import {
@@ -228,7 +228,17 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
         confirmed_by_hand: !result.receiptNumber,
       })
       await keep(queued)
-      return { status: 'printed', warnings: result.warnings, queued }
+      const warnings = [...result.warnings]
+      // The store's copy of the card slip, as Mistral prints it (the terminal has no printer).
+      if (extra.slip?.length) {
+        try {
+          const copy = await printServiceReceipt(device.bridge_url, device.printer_id, extra.slip)
+          if (!copy.ok) warnings.push(`Копието на бележката от терминала не излезе: ${copy.error ?? 'грешка'}`)
+        } catch {
+          warnings.push('Копието на бележката от терминала не излезе')
+        }
+      }
+      return { status: 'printed', warnings, queued }
     } catch (e) {
       if (e instanceof BridgeError && e.kind === 'unknown') {
         return {

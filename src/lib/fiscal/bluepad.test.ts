@@ -113,7 +113,7 @@ describe('card slip on the fiscal receipt', () => {
       ['9A', hex('261205')],
       ['9F21', hex('174146')],
     ])
-    const lines = cardSlipLines(result, tags)
+    const lines = cardSlipLines(result, tags, { width: 30 })
     expect(lines).toEqual([
       'ПЛАЩАНЕ С КАРТА',
       'No 001780       Терм. P8010233',
@@ -127,7 +127,7 @@ describe('card slip on the fiscal receipt', () => {
 
   it('still prints the essentials without receipt data', () => {
     const result = readPaymentResult(decodeFrames(hex(CAP.result)).frames[0].data, 50)
-    const lines = cardSlipLines(result, null, { now: new Date(2026, 11, 5, 17, 41) })
+    const lines = cardSlipLines(result, null, { width: 30, now: new Date(2026, 11, 5, 17, 41) })
     expect(lines).toContain('AC B2DUJV     RRN 633911693142')
     expect(lines[1]).toBe('No 001780')
     expect(lines.at(-1)).toBe('05/12/2026 17:41')

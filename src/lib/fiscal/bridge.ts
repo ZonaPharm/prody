@@ -168,6 +168,32 @@ export async function runCommand(
   return readDeviceResult(json)
 }
 
+/**
+ * One command straight to the device (POST /printers/{id}/rawrequest): the first
+ * character is the command byte, the rest its data, as in the Datecs protocol.
+ */
+export async function rawRequest(bridgeUrl: string, printerId: string, raw: string, opts: BridgeOptions = {}): Promise<DeviceResult & { rawResponse?: string }> {
+  const json = await post(opts, `${base(bridgeUrl)}/printers/${encodeURIComponent(printerId)}/rawrequest`, { rawRequest: raw }, 30_000) as { rawResponse?: unknown }
+  return { ...readDeviceResult(json), rawResponse: json?.rawResponse != null ? String(json.rawResponse) : undefined }
+}
+
+/**
+ * „Служебен бон“ with these lines (Datecs DP-150 protocol v2.15: 38 open, 42 text,
+ * 39 close): the store's copy of the card slip, as Mistral prints it. The close is
+ * tried even when a line fails, so the device is not left with an open receipt.
+ */
+export async function printServiceReceipt(bridgeUrl: string, printerId: string, lines: string[], opts: BridgeOptions = {}): Promise<DeviceResult> {
+  const open = await rawRequest(bridgeUrl, printerId, String.fromCharCode(38), opts)
+  if (!open.ok) return open
+  let failed: DeviceResult | null = null
+  for (const line of lines) {
+    const r = await rawRequest(bridgeUrl, printerId, String.fromCharCode(42) + line.replace(/[\r\n\t]+/g, ' ').slice(0, 40), opts)
+    if (!r.ok) { failed = r; break }
+  }
+  const close = await rawRequest(bridgeUrl, printerId, String.fromCharCode(39), opts)
+  return failed ?? close
+}
+
 /** Is the device there and ready? (GET /printers/{id}/status) */
 export async function deviceStatus(bridgeUrl: string, printerId: string, opts: BridgeOptions = {}): Promise<DeviceResult & { deviceDateTime?: string }> {
   const json = await call(opts, `${base(bridgeUrl)}/printers/${encodeURIComponent(printerId)}/status`, { method: 'GET', timeoutMs: 10_000 }) as any

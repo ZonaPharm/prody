@@ -239,7 +239,8 @@ export function cardSlipLines(
   receipt: Map<string, Uint8Array> | null,
   opts: { width?: number; now?: Date } = {},
 ): string[] {
-  const width = opts.width ?? 30
+  // ErpNet.FP cuts DP-150 comment lines at 36 characters (CommentTextMaxLength).
+  const width = opts.width ?? 36
   const tags = receipt ?? new Map<string, Uint8Array>()
   const fit = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, width)
   const pair = (a: string, b: string) => {

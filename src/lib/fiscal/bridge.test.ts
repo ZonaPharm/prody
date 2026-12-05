@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BridgeError, listPrinters, printReceipt, runCommand } from './bridge'
+import { BridgeError, listPrinters, printReceipt, printServiceReceipt, runCommand } from './bridge'
 import type { ErpNetReceipt } from './erpnet'
 
 const REQ: ErpNetReceipt = { uniqueSaleNumber: 'DT279013-0001-0000001', items: [{ text: 'Чай', quantity: 1, unitPrice: 2, taxGroup: 2 }], payments: [{ amount: 2, paymentType: 'cash' }] }
@@ -85,5 +85,36 @@ describe('other commands', () => {
   it('lists printers', async () => {
     const { f } = fakeFetch(() => ({ dt279013: { serialNumber: 'DT279013', model: 'FP-700X' } }))
     expect(await listPrinters('http://localhost:8001', { fetch: f })).toEqual([{ id: 'dt279013', serialNumber: 'DT279013', model: 'FP-700X', fiscalMemorySerialNumber: undefined, uri: undefined }])
+  })
+})
+
+describe('printServiceReceipt (служебен бон: 38, 42…, 39)', () => {
+  const sent = (calls: { url: string; body: string }[]) => calls.map(c => JSON.parse(c.body).rawRequest)
+  function rec(answer: (raw: string) => unknown) {
+    const calls: { url: string; body: string }[] = []
+    const f = async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: String(init?.body) })
+      return new Response(JSON.stringify(answer(JSON.parse(String(init?.body)).rawRequest)), { status: 200 })
+    }
+    return { f, calls }
+  }
+  it('opens, prints each line, closes', async () => {
+    const { f, calls } = rec(() => ({ ok: true }))
+    const r = await printServiceReceipt('http://localhost:8001', 'da028030', ['ПЛАЩАНЕ С КАРТА', 'AC B2DUJV\tRRN 1'], { fetch: f })
+    expect(r.ok).toBe(true)
+    expect(calls[0].url).toBe('http://localhost:8001/printers/da028030/rawrequest')
+    expect(sent(calls)).toEqual(['&', '*ПЛАЩАНЕ С КАРТА', '*AC B2DUJV RRN 1', "'"])
+  })
+  it('still closes the receipt when a line fails', async () => {
+    const { f, calls } = rec(raw => raw.startsWith('*') ? { ok: false, messages: [{ type: 'error', text: 'Грешка' }] } : { ok: true })
+    const r = await printServiceReceipt('http://localhost:8001', 'da028030', ['a', 'b'], { fetch: f })
+    expect(r.ok).toBe(false)
+    expect(sent(calls)).toEqual(['&', '*a', "'"])
+  })
+  it('prints nothing more when it cannot open', async () => {
+    const { f, calls } = rec(() => ({ ok: false, messages: [{ type: 'error', text: 'Отворен бон' }] }))
+    const r = await printServiceReceipt('http://localhost:8001', 'da028030', ['a'], { fetch: f })
+    expect(r.ok).toBe(false)
+    expect(sent(calls)).toEqual(['&'])
   })
 })
