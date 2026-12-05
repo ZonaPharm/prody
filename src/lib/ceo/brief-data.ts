@@ -2,7 +2,10 @@ import { fetchAll } from '@/lib/fetch-all'
 import { staleByStore, type StaleRow } from '@/lib/reports/ceo-insights'
 import { readOpenTasks, readPeople, readStoreNames } from './reminders-db'
 import { lastReminders, mayTake, sofiaDay, taskLink, taskTitle, waitsFor, type OpenTask, type Person } from './reminders'
-import { actTotals, whoDidWhat, type Act, type ActKind } from './brief'
+import { actTotals, freePeople, whoDidWhat, type Act, type ActKind } from './brief'
+import { GROUP_LABEL, groupOf, type WorkGroup } from './workload'
+import { estimateOf, isOverdue, type ManualTask } from './manual-tasks'
+import { readOpenManual } from './manual-tasks-db'
 import type { TaskKind } from './tasks-report'
 
 /**
@@ -43,9 +46,32 @@ export type BriefData = {
   requests: { storeId: string; name: string; count: number; oldest: string }[]
   acts: { userId: string; name: string; text: string }[]
   actTotals: Partial<Record<ActKind, number>>
+  /** Tasks the CEO gave directly, still open (migration 20261212_manual_tasks). */
+  manual: BriefManual[]
+  manualError: string | null
+  /** Nothing on their name now, by group. */
+  free: BriefPerson[]
+  /** Everyone a task can be given to (active accounts, not the CEO), by group. */
+  people: BriefPerson[]
+  /** „Табло по хора“: every open task from the work, owned or not. */
+  board: BriefTask[]
   /** Sofia days: today and yesterday (the start of „Вчера и днес“). */
   today: string
   since: string
+}
+
+export type BriefPerson = { id: string; name: string; group: WorkGroup; place: string }
+
+export type BriefManual = {
+  id: string
+  title: string
+  note: string | null
+  assigneeId: string
+  assignee: string
+  estimate: number | null
+  dueAt: string | null
+  overdue: boolean
+  reminded: { at: string; auto: boolean; count: number } | null
 }
 
 const CEO_VIEW: Person = { id: '', name: '', roles: ['admin'], active: true }
@@ -129,10 +155,20 @@ export async function loadBrief(admin: Admin, now = Date.now()): Promise<BriefDa
   y.setUTCDate(y.getUTCDate() - 1)
   const since = y.toISOString().slice(0, 10)
 
-  const [people, stores] = await Promise.all([
+  const [people, stores, warehouses] = await Promise.all([
     readPeople(admin).catch(log<Person[]>('people', [])),
     readStoreNames(admin).catch(log<Record<string, string>>('stores', {})),
+    admin.from('stores').select('id').eq('is_warehouse', true)
+      .then(({ data }: any) => new Set<string>((data ?? []).map((x: any) => x.id)), () => new Set<string>()),
   ])
+  let manualRows: ManualTask[] = []
+  let manualError: string | null = null
+  try {
+    manualRows = await readOpenManual(admin)
+  } catch (e) {
+    manualError = (e as any)?.code === '42P01' || (e as any)?.code === 'PGRST205'
+      ? 'Ръчните задачи още не са в базата: пуснете миграцията 20261212_manual_tasks.sql' : ((e as any)?.message || 'Грешка')
+  }
 
   let tasks: OpenTask[] = []
   let tasksError: string | null = null
@@ -171,6 +207,14 @@ export async function loadBrief(admin: Admin, now = Date.now()): Promise<BriefDa
     reqBy.set(r.store_id, cur)
   }
   const nameOf = (id: string) => people.find(p => p.id === id)?.name ?? '—'
+  const place = (p: Person) => (p.store_id && stores[p.store_id]) || GROUP_LABEL[groupOf(p, warehouses)]
+  const busy = new Set<string>([
+    ...tasks.map(t => t.ownerId).filter(Boolean) as string[],
+    ...manualRows.map(m => m.assignee_id),
+  ])
+  const order: WorkGroup[] = ['office', 'stores', 'admins']
+  const person = (p: Person): BriefPerson => ({ id: p.id, name: p.name, group: groupOf(p, warehouses), place: place(p) })
+  const byGroup = (a: BriefPerson, b: BriefPerson) => order.indexOf(a.group) - order.indexOf(b.group) || a.name.localeCompare(b.name, 'bg')
 
   return {
     late: tasks.filter(t => t.over != null).map(bt),
@@ -182,6 +226,15 @@ export async function loadBrief(admin: Admin, now = Date.now()): Promise<BriefDa
     requests: [...reqBy].map(([storeId, v]) => ({ storeId, name: stores[storeId] ?? '—', ...v })).sort((a, b) => b.count - a.count),
     acts: whoDidWhat(acts).map(p => ({ userId: p.userId, name: nameOf(p.userId), text: p.text })),
     actTotals: actTotals(acts),
+    manual: manualRows.map(m => ({
+      id: m.id, title: m.title, note: m.note, assigneeId: m.assignee_id, assignee: nameOf(m.assignee_id),
+      estimate: estimateOf(m), dueAt: m.due_at, overdue: isOverdue(m, now), reminded: reminded[`manual:${m.id}`] ?? null,
+    })).sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.dueAt ?? '9').localeCompare(b.dueAt ?? '9')),
+    manualError,
+    free: tasksError ? [] : freePeople(people, busy).map(person).sort(byGroup),
+    // The CEO only when something is on their name.
+    people: people.filter(p => p.active && (!(p.roles ?? []).includes('ceo') || busy.has(p.id))).map(person).sort(byGroup),
+    board: tasks.map(bt),
     today,
     since,
   }
