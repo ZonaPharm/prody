@@ -32,7 +32,7 @@ export function FiscalChip({ fiscal, onClick, className }: { fiscal: Fiscal; onC
   const waiting = fiscal.waiting > 0 || !fiscal.online
   return (
     <button type="button" onClick={onClick} data-testid="fiscal-chip"
-      className={cn('inline-flex h-10 items-center gap-2 rounded-full border px-3 text-sm font-medium',
+      className={cn('inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-sm font-medium',
         problem ? 'border-red-300 bg-red-50 text-red-800' : waiting ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-emerald-300 bg-emerald-50 text-emerald-800',
         className)}>
       {fiscal.online ? <Printer className="h-4 w-4" /> : <CloudOff className="h-4 w-4" />}
@@ -130,12 +130,12 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal }: {
 
         <SectionTitle className="mt-2">Отчети и пари</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" className="h-12" disabled={disabled} onClick={() => void run('xreport')}>{busy === 'xreport' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'X отчет'}</Button>
-          <Button variant="outline" className="h-12" disabled={disabled} onClick={() => setConfirmZ(true)}>Z отчет (край на деня)</Button>
-          <Button variant="outline" className="h-12" disabled={disabled} onClick={() => setMoney({ kind: 'deposit', amount: '' })}>Внеси пари</Button>
-          <Button variant="outline" className="h-12" disabled={disabled} onClick={() => setMoney({ kind: 'withdraw', amount: '' })}>Изнеси пари</Button>
-          <Button variant="outline" className="h-12" disabled={disabled} onClick={() => void run('duplicate')}>{busy === 'duplicate' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Дубликат на последния бон'}</Button>
-          <Button variant="outline" className="h-12" disabled={disabled} onClick={() => void check()}>{busy === 'status' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери апарата'}</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('xreport')}>{busy === 'xreport' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'X отчет'}</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setConfirmZ(true)}>Z отчет (край на деня)</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'deposit', amount: '' })}>Внеси пари</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'withdraw', amount: '' })}>Изнеси пари</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('duplicate')}>{busy === 'duplicate' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Дубликат на последния бон'}</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void check()}>{busy === 'status' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери апарата'}</Button>
         </div>
 
         {confirmZ && (

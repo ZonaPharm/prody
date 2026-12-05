@@ -54,7 +54,7 @@ function writePool(userId: string, deviceId: string, pool: UnpPool) {
 
 /** One tab at a time takes a number or changes the queue (two tabs of the till must not take the same УНП). */
 async function exclusive<T>(name: string, fn: () => T | Promise<T>): Promise<T> {
-  const locks = typeof navigator !== 'undefined' ? (navigator as any).locks : undefined
+  const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined
   if (locks?.request) return locks.request(name, fn)
   return fn()
 }

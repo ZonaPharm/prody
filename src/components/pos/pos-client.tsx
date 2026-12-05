@@ -26,6 +26,7 @@ import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
 import { PrintDialog, type PrintState } from './fiscal/fiscal-dialogs'
 import { FiscalChip, FiscalMenu } from './fiscal/fiscal-menu'
 import { receiptTotal } from '@/lib/fiscal/erpnet'
+import { useTillOffline } from './fiscal/use-till-offline'
 
 interface POSClientProps {
   products: Product[]
@@ -81,6 +82,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const inCart = cartCounts(cart.items)
   const dailyHints = useDailyHints(selectedStoreId, userId)
   const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId })
+  // With a касов апарат the till must also open without internet.
+  useTillOffline(!!fiscalDevice)
   const [printState, setPrintState] = useState<PrintState>({ phase: 'idle' })
   const [fiscalMenuOpen, setFiscalMenuOpen] = useState(false)
   // The payment of the sale being printed, for „Опитай пак“.
@@ -108,8 +111,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       } else {
         setPrintState({ phase: out.status, error: out.error })
       }
-    } catch (err: any) {
-      setPrintState({ phase: 'refused', error: err?.message || 'Бонът не можа да се подготви' })
+    } catch (err) {
+      setPrintState({ phase: 'refused', error: (err instanceof Error && err.message) || 'Бонът не можа да се подготви' })
     }
   }
 
