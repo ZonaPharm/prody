@@ -25,6 +25,16 @@ type Step =
   | { s: 'unknown'; p: Prepared; fiscal: Record<string, unknown> }
 
 /**
+ * How the money goes back: a card paid on a terminal next to the till is given back in
+ * cash (that is how the stores refund, 05.12.2026), so the сторно is a cash one and
+ * the device counts it out of the drawer. Only an X register that drives its own
+ * terminal refunds to the card.
+ */
+export function refundPayment(p: { payment: PaymentMethod; device: { card_terminal?: boolean | null; model?: string | null } }): PaymentMethod {
+  return p.payment === 'card' && !terminalOnDevice(p.device) ? 'cash' : p.payment
+}
+
+/**
  * Сторно of a sale that has a касов бон: printed on the store's device (from this
  * computer, through ErpNet.FP), then sent to Prody, which voids the sale and returns
  * the stock. Without the printed сторно the sale stays.
@@ -73,7 +83,7 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
   async function print(p: Prepared) {
     setStep({ s: 'printing', p })
     const line: ReceiptLine = { name: p.line.name, quantity: p.line.quantity, unitPrice: p.line.unitPrice, vatGroup: p.line.vatGroup }
-    const request = buildReversalRequest({ original: p.original, lines: [line], payment: p.payment, reason, operator: p.device.operator, operatorPassword: p.device.operator_password })
+    const request = buildReversalRequest({ original: p.original, lines: [line], payment: refundPayment(p), reason, operator: p.device.operator, operatorPassword: p.device.operator_password })
     const receiptId = crypto.randomUUID()
     const base = { receipt_id: receiptId, device_id: p.device.id, unp: p.original.unp, request, printed_at: new Date().toISOString() }
     try {
@@ -115,6 +125,9 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
               })}
             </fieldset>
             <Hint small>Сторно бонът се печата на касовия апарат на магазина. После продажбата се сторнира и бройките се връщат.</Hint>
+            {step.p.payment === 'card' && !terminalOnDevice(step.p.device) && (
+              <Note tone="info" small>Платено е с карта. Парите се връщат <b>в брой</b> и сторно бонът излиза „в брой“. В касата трябва да има достатъчно пари.</Note>
+            )}
             {step.p.payment === 'card' && terminalOnDevice(step.p.device) && (
               <Note tone="warn" small>Платено е с карта на терминала. Парите по картата се връщат отделно: на касовия апарат, меню „Пинпад“ → „Анулиране“ (трябва ви служебният бон от плащането).</Note>
             )}
