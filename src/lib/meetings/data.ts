@@ -286,22 +286,32 @@ export async function getRecording(admin: Db, id: string): Promise<Recording | n
  */
 export async function saveRecording(
   admin: Db,
-  input: { room: string; file: string; size: number | null },
+  input: { room: string; path: string; size: number | null },
   readyText: (title: string) => { kind: string; title: string; body: string | null },
 ): Promise<{ id: string; meeting: Meeting | null; duplicate: boolean }> {
   const { data: found, error: e1 } = await admin.from('meetings').select(SELECT).eq('room', input.room).maybeSingle()
   if (e1) throw e1
   const meeting = found ? toMeeting(found) : null
 
-  const { data: existing } = await admin.from('meeting_recordings').select('id').eq('file_path', input.file).maybeSingle()
-  if (existing) return { id: existing.id, meeting, duplicate: true }
+  // The server may send the same file again: one row per path.
+  const again = async () => {
+    const { data: existing } = await admin.from('meeting_recordings').select('id').eq('file_path', input.path).maybeSingle()
+    return existing ? { id: existing.id as string, meeting, duplicate: true } : null
+  }
+  const before = await again()
+  if (before) return before
 
   const { data, error } = await admin
     .from('meeting_recordings')
-    .insert({ meeting_id: meeting?.id ?? null, room: input.room, file_path: input.file, size_bytes: input.size })
+    .insert({ meeting_id: meeting?.id ?? null, room: input.room, file_path: input.path, size_bytes: input.size })
     .select('id')
     .single()
-  if (error) throw error
+  if (error) {
+    // Two calls at the same moment: the other one saved it.
+    const raced = error.code === '23505' ? await again() : null
+    if (raced) return raced
+    throw error
+  }
 
   if (meeting) {
     const { data: inv } = await admin.from('meeting_invitees').select('user_id').eq('meeting_id', meeting.id)

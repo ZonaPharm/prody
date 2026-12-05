@@ -109,6 +109,11 @@ export function MeetingRoom({ ticket, onClose, tip }: { ticket: RoomTicket; onCl
         </Button>
       </div>
       {tip && <p className="bg-amber-100 px-3 py-2 text-sm text-amber-950">{tip}</p>}
+      {ticket.record && ticket.moderator && (
+        <p className="bg-red-50 px-3 py-2 text-sm text-red-900">
+          Тази среща се записва: записът тръгва сам, щом влезеш. Ако не тръгне — „…“ → „Запиши“ → „Започни“.
+        </p>
+      )}
       <div className="relative min-h-0 flex-1">
         <div ref={box} className="absolute inset-0" />
         {state === 'loading' && (

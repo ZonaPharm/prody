@@ -13,7 +13,6 @@ import type { Task } from '@/lib/deliveries/tasks'
 import type { NotificationText } from '@/lib/deliveries/notify-text'
 import { whenText } from '@/lib/deliveries/notify-text'
 
-export const COMMON_ROOM = 'zonapharm-staya'
 export const COMMON_ROOM_NAME = 'Стая Зона Фарма'
 
 export const JOIN_EARLY_MIN = 15
@@ -105,11 +104,14 @@ export function sofiaToIso(date: string, time: string): string {
   return new Date(utc).toISOString()
 }
 
-/** A room name nobody can guess: prody-<12 letters and digits>. */
+/**
+ * A room name nobody can guess: prody-<16 letters and digits> (server spec 05.12:
+ * 16+ of [a-z0-9]; never "_", which splits the recording file names).
+ */
 export function newRoomName(random: () => number = Math.random): string {
   const chars = 'abcdefghijkmnpqrstuvwxyz23456789'
   let s = ''
-  for (let i = 0; i < 12; i++) s += chars[Math.floor(random() * chars.length)]
+  for (let i = 0; i < 16; i++) s += chars[Math.floor(random() * chars.length)]
   return `prody-${s}`
 }
 

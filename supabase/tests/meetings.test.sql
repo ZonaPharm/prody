@@ -66,8 +66,8 @@ select * from (values
    pg_temp.mt_probe(format($s$insert into public.meetings (title, starts_at, duration_min, room, created_by)
        values ('X', now(), 600, 'prody-long9972', %L);$s$, pg_temp.mt_admin()), 'select 1') like 'ERR 23514%'),
   ('M7 a press of „Влез“ in the room that is always open needs no meeting',
-   pg_temp.mt_probe(format($s$insert into public.meeting_joins (room, user_id) values ('zonapharm-staya', %L);$s$, pg_temp.mt_admin()),
-     $q$select count(*)::text from public.meeting_joins where room = 'zonapharm-staya' and meeting_id is null$q$) <> '0'),
+   pg_temp.mt_probe(format($s$insert into public.meeting_joins (room, user_id) values ('zonapharm-0123456789abcdef', %L);$s$, pg_temp.mt_admin()),
+     $q$select count(*)::text from public.meeting_joins where room = 'zonapharm-0123456789abcdef' and meeting_id is null$q$) <> '0'),
   ('M8 an unknown notification kind is still refused',
    pg_temp.mt_probe(format($s$insert into public.notifications (user_id, kind, title) values (%L, 'nonsense', 'X');$s$, pg_temp.mt_admin()),
      'select 1') like 'ERR 23514%')

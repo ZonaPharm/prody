@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { meetingsConfig, meetingsEnabled, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from './jitsi'
-import { canWatch, hookAuthorized, isSafePath, recordingHookSchema, recordingsConfig, signedRecordingUrl, sizeText } from './recordings'
+import { commonRoom, meetingsConfig, meetingsEnabled, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from './jitsi'
+import { canWatch, hookAuthorized, hookSecretOf, isSafePath, recordingHookSchema, recordingsConfig, signedRecordingUrl, sizeText } from './recordings'
 import {
   canCancel,
   canJoin,
@@ -182,7 +182,7 @@ describe('scheduleSchema', () => {
 describe('the rest', () => {
   it('room names are long, lowercase and fit the database check', () => {
     const name = newRoomName()
-    expect(name).toMatch(/^prody-[a-z0-9]{12}$/)
+    expect(name).toMatch(/^prody-[a-z0-9]{16}$/)
     expect(name).toMatch(/^[a-z0-9-]{6,64}$/)
   })
   it('the invitation says when, who invites and how to enter', () => {
@@ -243,17 +243,29 @@ describe('recordings', () => {
     expect(isSafePath('a b.mp4')).toBe(false)
     expect(() => signedRecordingUrl(recordingsConfig(env)!, '../x', 1)).toThrow()
   })
-  it('the server call needs the exact secret', () => {
+  it('the server call needs the exact secret, in X-Hook-Secret or as Bearer', () => {
     const e = { MEETINGS_HOOK_SECRET: 'hook-secret-1234567890' }
-    expect(hookAuthorized('Bearer hook-secret-1234567890', e)).toBe(true)
-    expect(hookAuthorized('Bearer hook-secret-123456789', e)).toBe(false)
-    expect(hookAuthorized(null, e)).toBe(false)
-    expect(hookAuthorized('Bearer x', {})).toBe(false)
+    const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null })
+    expect(hookAuthorized(hookSecretOf(h({ 'x-hook-secret': 'hook-secret-1234567890' })), e)).toBe(true)
+    expect(hookAuthorized(hookSecretOf(h({ authorization: 'Bearer hook-secret-1234567890' })), e)).toBe(true)
+    expect(hookAuthorized(hookSecretOf(h({ 'x-hook-secret': 'hook-secret-123456789' })), e)).toBe(false)
+    expect(hookAuthorized(hookSecretOf(h({})), e)).toBe(false)
+    expect(hookAuthorized('hook-secret-1234567890', {})).toBe(false)
   })
-  it('the server call carries a room and a safe file path', () => {
-    expect(recordingHookSchema.safeParse({ room: 'prody-abc', file: 'x/prody-abc_1.mp4', size: 10 }).success).toBe(true)
-    expect(recordingHookSchema.safeParse({ room: 'prody abc', file: 'x.mp4' }).success).toBe(false)
-    expect(recordingHookSchema.safeParse({ room: 'prody-abc', file: '../x.mp4' }).success).toBe(false)
+  it('the server call carries a room and a safe path under /rec/', () => {
+    const ok = recordingHookSchema.safeParse({ room: 'prody-x7f2k9q1', path: 'test-uuid/prody-x7f2k9q1_2026-12-05-11-57-12.mp4', size: 1024 })
+    expect(ok.success && ok.data).toEqual({ room: 'prody-x7f2k9q1', path: 'test-uuid/prody-x7f2k9q1_2026-12-05-11-57-12.mp4', size: 1024 })
+    const old = recordingHookSchema.safeParse({ room: 'prody-abc', file: 'x/prody-abc_1.mp4' })
+    expect(old.success && old.data.path).toBe('x/prody-abc_1.mp4')
+    expect(recordingHookSchema.safeParse({ room: 'prody abc', path: 'x.mp4' }).success).toBe(false)
+    expect(recordingHookSchema.safeParse({ room: 'prody-abc', path: '../x.mp4' }).success).toBe(false)
+    expect(recordingHookSchema.safeParse({ room: 'prody-abc' }).success).toBe(false)
+  })
+  it('the open room has a name nobody can guess, without "_"', () => {
+    const cfg = meetingsConfig({ JITSI_DOMAIN: 'meet.blv.bg', JITSI_APP_SECRET: SECRET })!
+    expect(commonRoom(cfg)).toMatch(/^zonapharm-[a-f0-9]{16}$/)
+    expect(commonRoom(cfg)).toBe(commonRoom(cfg))
+    expect(commonRoom({ ...cfg, secret: SECRET + 'x' })).not.toBe(commonRoom(cfg))
   })
   it('only the invited and admins watch; the open room is for admins', () => {
     expect(canWatch({ meeting_id: 'm' }, { admin: false, invited: true })).toBe(true)

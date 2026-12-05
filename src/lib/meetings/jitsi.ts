@@ -41,6 +41,15 @@ export function meetingsEnabled(env: MeetingsEnv = process.env): boolean {
   return meetingsConfig(env) !== null
 }
 
+/**
+ * The room that is always open („Стая Зона Фарма“). Its name is made from the
+ * secret, so nobody can guess it even if the server lets guests in (needed for
+ * Jibri recordings): zonapharm-<16 letters and digits>, never "_".
+ */
+export function commonRoom(cfg: JitsiConfig): string {
+  return `zonapharm-${createHmac('sha256', cfg.secret).update('prody-common-room').digest('hex').slice(0, 16)}`
+}
+
 /** Longest a token may live (the server allows at most 2 hours). */
 export const TOKEN_TTL_SEC = 2 * 3600
 

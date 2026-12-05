@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { sofiaToday } from '@/lib/date-utils'
-import { meetingsConfig, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from '@/lib/meetings/jitsi'
-import { canJoin, COMMON_ROOM, COMMON_ROOM_NAME } from '@/lib/meetings/meetings'
+import { commonRoom, meetingsConfig, meetingUrl, signJitsiToken, TOKEN_TTL_SEC } from '@/lib/meetings/jitsi'
+import { canJoin, COMMON_ROOM_NAME } from '@/lib/meetings/meetings'
 import { getMeeting, isInvited, recordJoin } from '@/lib/meetings/data'
 import { meetingsUser } from '@/lib/meetings/api-user'
 
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   const isAdmin = me.role === 'admin'
   const admin = createAdminClient()
 
-  let room = COMMON_ROOM
+  let room = commonRoom(cfg)
   let subject = COMMON_ROOM_NAME
   let meetingId: string | null = null
   let record = false

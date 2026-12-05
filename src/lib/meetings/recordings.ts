@@ -53,19 +53,40 @@ export function signedRecordingUrl(cfg: RecordingsConfig, filePath: string, nowS
 }
 
 /** Bearer check for the server's „the recording is ready“ call. */
-export function hookAuthorized(header: string | null, env: RecordingsEnv = process.env): boolean {
+/**
+ * The secret the Jitsi server sends with a finished recording: the header
+ * X-Hook-Secret (server spec 05.12), or „Authorization: Bearer …“. Compared in
+ * constant time; without MEETINGS_HOOK_SECRET nothing gets in.
+ */
+export function hookSecretOf(headers: { get(name: string): string | null }): string | null {
+  const direct = headers.get('x-hook-secret')
+  if (direct) return direct.trim()
+  const auth = headers.get('authorization')?.trim() ?? ''
+  return auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null
+}
+
+export function hookAuthorized(given: string | null, env: RecordingsEnv = process.env): boolean {
   const secret = (env.MEETINGS_HOOK_SECRET ?? '').trim()
-  if (secret.length < 16 || !header) return false
-  const want = Buffer.from(`Bearer ${secret}`)
-  const got = Buffer.from(header.trim())
+  if (secret.length < 16 || !given) return false
+  const want = Buffer.from(secret)
+  const got = Buffer.from(given.trim())
   return want.length === got.length && timingSafeEqual(want, got)
 }
 
-export const recordingHookSchema = z.object({
-  room: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
-  file: z.string().trim().refine(isSafePath, 'bad path'),
-  size: z.number().int().nonnegative().optional().nullable(),
-})
+/**
+ * What the Jitsi server sends when a recording is ready (server spec 05.12):
+ * { room, path, size }. path is relative to /rec/ ("<session>/<room>_<time>.mp4").
+ * Older name of path: file.
+ */
+export const recordingHookSchema = z
+  .object({
+    room: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
+    path: z.string().trim().optional(),
+    file: z.string().trim().optional(),
+    size: z.number().int().nonnegative().optional().nullable(),
+  })
+  .transform(v => ({ room: v.room, path: (v.path || v.file || '').replace(/^\/+/, ''), size: v.size ?? null }))
+  .refine(v => isSafePath(v.path), { message: 'bad path', path: ['path'] })
 
 /** Who may watch: admins always; everyone else only what they were invited to. */
 export function canWatch(rec: { meeting_id: string | null }, who: { admin: boolean; invited: boolean }): boolean {
