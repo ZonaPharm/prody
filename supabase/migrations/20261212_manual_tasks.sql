@@ -36,20 +36,41 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.manual_tasks TO service_role;
 COMMENT ON TABLE public.manual_tasks IS
   'Задачи, възложени направо от CEO (не идват от доставките): какво, на кого, оценка в часове, срок. Само за сървъра.';
 
--- Напомнянията: и ръчните задачи (ref_id = manual_tasks.id).
-ALTER TABLE public.task_reminders DROP CONSTRAINT IF EXISTS task_reminders_kind_check;
-ALTER TABLE public.task_reminders ADD CONSTRAINT task_reminders_kind_check
-  CHECK (kind IN ('label', 'pack', 'send', 'store', 'problem', 'manual'));
+-- Напомнянията и известията: ограниченията се четат каквито са сега и само се
+-- добавя новото. Другите клонове (срещи, отпуски…) също добавят видове, затова
+-- тук няма фиксиран списък: редът на сливане и пускане няма значение.
+CREATE OR REPLACE FUNCTION pg_temp.add_kinds(p_table regclass, p_name text, p_column text, p_base text[], p_add text[])
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  v_def text;
+  v_kinds text[];
+BEGIN
+  SELECT pg_get_constraintdef(c.oid) INTO v_def
+  FROM pg_constraint c WHERE c.conrelid = p_table AND c.conname = p_name;
 
--- Известия: ЦЕЛИЯТ списък (20261211_task_reminders.sql + task_done).
+  -- Every quoted string, split on { , }: covers both IN ('a', 'b') and = ANY ('{a,b}').
+  SELECT coalesce(array_agg(DISTINCT k), '{}') INTO v_kinds
+  FROM regexp_matches(coalesce(v_def, ''), '''([^'']*)''', 'g') AS m,
+       regexp_split_to_table(m[1], '[{},[:space:]]+') AS k
+  WHERE k ~ '^[a-z_]+$';
+
+  v_kinds := ARRAY(SELECT DISTINCT unnest(v_kinds || p_base || p_add) ORDER BY 1);
+  EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', p_table, p_name);
+  EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I = ANY (%L::text[]))', p_table, p_name, p_column, v_kinds);
+END $$;
+
+-- Напомнянията: и ръчните задачи (ref_id = manual_tasks.id).
+SELECT pg_temp.add_kinds('public.task_reminders', 'task_reminders_kind_check', 'kind',
+  ARRAY['label', 'pack', 'send', 'store', 'problem'], ARRAY['manual']);
+
+-- Известия: всичко, което вече е там (срещи и др.), старите видове и task_done.
 DO $$
 BEGIN
   IF to_regclass('public.notifications') IS NOT NULL THEN
-    ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_kind_check;
-    ALTER TABLE public.notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN (
-      'trip_assigned', 'trip_unassigned', 'trip_changed', 'trip_cancelled',
-      'shipment_coming', 'shipment_sent', 'shipment_removed',
-      'shipment_issue', 'label_waiting',
-      'task_late', 'task_assigned', 'task_done'));
+    PERFORM pg_temp.add_kinds('public.notifications', 'notifications_kind_check', 'kind',
+      ARRAY['trip_assigned', 'trip_unassigned', 'trip_changed', 'trip_cancelled',
+            'shipment_coming', 'shipment_sent', 'shipment_removed',
+            'shipment_issue', 'label_waiting', 'task_late', 'task_assigned'],
+      ARRAY['task_done']);
   END IF;
 END $$;
