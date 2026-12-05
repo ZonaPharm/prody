@@ -18,6 +18,7 @@ import {
 import { formatDeliveryNumber, formatShipmentNumber } from '@/lib/deliveries/format'
 import { monthOf, type StorePlan } from '@/lib/ceo/plan'
 import { addDays } from '@/lib/ceo/period'
+import { GROUP_LABEL, doneText, type PersonLoad, type WorkGroup } from '@/lib/ceo/workload'
 
 type Store = { id: string; name: string; slot: number; warehouse: boolean }
 type Person = { id: string; name: string; roles: string[]; store_id: string | null; active: boolean }
@@ -28,6 +29,8 @@ type Data = {
   people: Person[]
   byStore: { total: Sum; rows: Record<string, Sum> }
   bySeller: { total: Sum; rows: Record<string, Sum> }
+  /** Missing on an old server response. */
+  workload?: PersonLoad[]
   deadlines: Deadlines
   tasks: TaskReport | null
   tasksError: string | null
@@ -226,7 +229,7 @@ export function PeriodBoard({ today }: { today: string }) {
  * how many of them on time. One number per person, a bar, one line in words.
  */
 function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: string; storeName: (id: string | null) => string }) {
-  const [tab, setTab] = useState<'sales' | 'tasks'>('sales')
+  const [tab, setTab] = useState<'sales' | 'tasks' | 'load'>('sales')
   const byId = new Map(data.people.map(p => [p.id, p]))
   const sub = (id: string) => {
     const p = byId.get(id)
@@ -249,7 +252,7 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
     <section className="space-y-3">
       <SectionTitle>Служители</SectionTitle>
       <div className="inline-flex rounded-lg border bg-white p-0.5" role="tablist">
-        {([['sales', 'Продажби'], ['tasks', 'Задачи']] as const).map(([k, label]) => (
+        {([['sales', 'Продажби'], ['tasks', 'Задачи'], ['load', 'Натоварване']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={cn('h-9 rounded-md px-4 text-sm font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
             {label}
@@ -257,7 +260,9 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
         ))}
       </div>
 
-      {tab === 'sales' ? (
+      {tab === 'load' ? (
+        <WorkloadTab loads={data.workload || []} name={name} sub={sub} />
+      ) : tab === 'sales' ? (
         <>
           <Meta>Колко е продал всеки за периода. Стрелката е промяната {prevLabel}.</Meta>
           <Card><CardContent className="divide-y p-0">
@@ -344,7 +349,75 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
   )
 }
 
-/** What is late now (quietly: nobody else is told), per kind, and the deadlines. */
+const LEVEL = {
+  high: { text: 'Поема много', cls: 'bg-amber-100 text-amber-900' },
+  normal: { text: 'Нормално', cls: 'bg-slate-100 text-slate-700' },
+  low: { text: 'Поема малко', cls: 'bg-sky-50 text-sky-800' },
+}
+
+/**
+ * „Натоварване“ (Владимир, 2026-12-05): what each did in the period and what is
+ * on their name now, against the colleagues of the same group (lib/ceo/workload).
+ */
+function WorkloadTab({ loads, name, sub }: { loads: PersonLoad[]; name: (id: string) => string; sub: (id: string) => string }) {
+  const groups = (['office', 'stores', 'admins'] as WorkGroup[])
+    .map(g => ({ g, rows: loads.filter(l => l.group === g) }))
+    .filter(x => x.rows.length > 0)
+  return (
+    <>
+      <Meta>
+        Какво е свършил всеки за периода и колко задачи е поел сега, спрямо колегите от същата група. „Претоварен сега“: 5 или повече поети задачи, или 3 и някоя след срока.
+        Делът е средното от частта му във всеки вид работа на групата (продажби, етикети, пратки…).
+      </Meta>
+      {groups.length === 0 ? <Card><CardContent className="p-0"><Empty>Няма свършена работа за периода.</Empty></CardContent></Card> : groups.map(({ g, rows }) => (
+        <Card key={g}><CardContent className="p-0">
+          <div className="flex items-baseline justify-between gap-2 border-b px-3 py-2 sm:px-4">
+            <span className="font-semibold text-slate-900">{GROUP_LABEL[g]}</span>
+            <Meta as="span">{rows.length} {rows.length === 1 ? 'човек' : 'души'} · равен дял {pct(Math.round((rows[0].fair) * 1000) / 10)}</Meta>
+          </div>
+          <div className="divide-y">
+            {rows.map(l => {
+              const share = l.share == null ? null : Math.round(l.share * 1000) / 10
+              const lv = LEVEL[l.level]
+              return (
+                <div key={l.id} className="space-y-2 px-3 py-3 sm:px-4">
+                  <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-slate-900">{name(l.id)}</div>
+                      {sub(l.id) && <Meta>{sub(l.id)}</Meta>}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                      {l.overloadedNow && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Претоварен сега</span>}
+                      {rows.length > 1 && <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold', lv.cls)}>{lv.text}</span>}
+                    </div>
+                  </div>
+                  {share != null && rows.length > 1 && (
+                    <div className="space-y-1">
+                      <div className="relative h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                        <div className={cn('h-full rounded-full', l.level === 'high' ? 'bg-amber-500' : l.level === 'low' ? 'bg-sky-400' : 'bg-primary')}
+                          style={{ width: `${Math.min(100, Math.max(2, share))}%` }} />
+                        <div className="absolute inset-y-0 w-0.5 bg-slate-500" style={{ left: `${Math.min(100, l.fair * 100)}%` }} title="равен дял" />
+                      </div>
+                      <Meta>Дял от работата на групата: {pct(share)}</Meta>
+                    </div>
+                  )}
+                  <p className="text-sm text-slate-700">{doneText(l.done) || 'Нищо свършено за периода.'}{l.saleDays > 0 && <span className="text-slate-500"> · {l.saleDays} {l.saleDays === 1 ? 'ден' : 'дни'} с продажби</span>}</p>
+                  {l.openNow > 0 && (
+                    <p className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', l.lateNow ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900')}>
+                      Поети задачи сега: {l.openNow}{l.lateNow ? `, ${l.lateNow} след срока` : ''}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </CardContent></Card>
+      ))}
+    </>
+  )
+}
+
+/** What is late now, per kind, and the deadlines. Late tasks are reminded every morning (lib/ceo/reminders.ts). */
 function TasksSection({ data, personName, storeName, onDeadlines }: {
   data: Data
   personName: (id: string | null) => string
@@ -374,7 +447,7 @@ function TasksSection({ data, personName, storeName, onDeadlines }: {
         action={<Button variant="outline" size="sm" onClick={() => setEditing(e => !e)}>{editing ? 'Затвори' : 'Сроковете'}</Button>}>
         Срокове и закъснения
       </SectionTitle>
-      <Meta>Вижда го само CEO. Никой не получава известие.</Meta>
+      <Meta>Закъснелите се напомнят сами всяка сутрин в 7:00 на поелия, а ако никой не ги е поел — на екипа.</Meta>
 
       {editing && <DeadlinesForm deadlines={data.deadlines} onSaved={d => { onDeadlines(d); setEditing(false) }} />}
       {noDeadlines && !editing && <Note>Още няма срокове. Натиснете „Сроковете“ и задайте в часове колко може да чака всяка стъпка.</Note>}
