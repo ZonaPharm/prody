@@ -135,15 +135,17 @@ export function isDatecsX(model?: string | null): boolean {
  * the card slip). Without such a terminal, or for cash, the payment as it is.
  * - Datecs X devices: 'card'; ErpNet.FP then starts the terminal when its option
  *   „Automatically Activate Payment Terminal“ is on for the device.
- * - Older Datecs registers (DP-150, DP-25 …): the pinpad payment is 'D' in the
- *   device's protocol, which ErpNet.FP sends for 'reserved1'.
+ * - Older Datecs registers (DP-150, DP-25 …): also 'card'. In their protocol (v2.15,
+ *   command 53) 'D' is НЗОК, not the pinpad, so 'reserved1' must never be sent for a
+ *   card. Their pinpad needs 'C' with a pinpad type, which ErpNet.FP does not send:
+ *   until Prody drives it, the receipt is a plain card payment.
  */
 export function devicePaymentType(
   payment: PaymentMethod,
   device: { card_terminal?: boolean | null; model?: string | null },
 ): ErpNetPaymentType {
   if (payment !== 'card' || !device.card_terminal) return payment
-  return isDatecsX(device.model) ? 'card' : 'reserved1'
+  return 'card'
 }
 
 export function buildReceiptRequest(args: {

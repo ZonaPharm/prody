@@ -117,9 +117,9 @@ describe('devicePaymentType (card terminal wired to the device)', () => {
     expect(devicePaymentType('card', { card_terminal: false, model: 'DP-150' })).toBe('card')
     expect(devicePaymentType('card', {})).toBe('card')
   })
-  it('older Datecs registers (DP-150, DP-25) pay on the pinpad with reserved1', () => {
-    expect(devicePaymentType('card', { card_terminal: true, model: 'DP-150' })).toBe('reserved1')
-    expect(devicePaymentType('card', { card_terminal: true, model: null })).toBe('reserved1')
+  it('older Datecs registers (DP-150, DP-25): card, never reserved1 (that is НЗОК there)', () => {
+    expect(devicePaymentType('card', { card_terminal: true, model: 'DP-150' })).toBe('card')
+    expect(devicePaymentType('card', { card_terminal: true, model: null })).toBe('card')
   })
   it('Datecs X devices keep card (ErpNet.FP starts the terminal itself)', () => {
     for (const model of ['DP-150MX', 'FP-700X', 'DP-25X', 'FP-700XE', 'WP-500XR', ' dp-150x ']) {
@@ -133,7 +133,7 @@ describe('devicePaymentType (card terminal wired to the device)', () => {
       payment: 'card',
       paymentType: devicePaymentType('card', { card_terminal: true, model: 'DP-150' }),
     })
-    expect(r.payments).toEqual([{ amount: 8.18, paymentType: 'reserved1' }])
+    expect(r.payments).toEqual([{ amount: 8.18, paymentType: 'card' }])
   })
 })
 
