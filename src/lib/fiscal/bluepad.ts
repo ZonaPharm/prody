@@ -262,17 +262,16 @@ export function cardSlipLines(
     const t = cut(x)
     return ' '.repeat(Math.floor((width - t.length) / 2)) + t
   }
-  const stars = '*'.repeat(width)
   const lines: string[] = []
 
+  // Mistral framed the header with lines of stars; Владимир (05.12): no stars, less paper.
   const merchant = text('DF31')
-  if (merchant) lines.push(stars, center(merchant), stars)
+  if (merchant) lines.push(center(merchant))
   for (const tag of ['DF30', 'DF2F', 'DF29', 'DF2E', 'DF28']) {
     const v = text(tag)
     if (v) lines.push(cut(v))
   }
-  if (lines.length) lines.push(stars, stars, stars)
-  else lines.push('ПЛАЩАНЕ С КАРТА')
+  if (!lines.length) lines.push('ПЛАЩАНЕ С КАРТА')
 
   const seqTag = tags.get('9F41')
   const seq = seqTag ? slipSeq(seqTag) : result.seqText
