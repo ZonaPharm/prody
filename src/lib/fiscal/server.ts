@@ -58,15 +58,21 @@ const DEVICE_COLUMNS = 'id, store_id, printer_id, serial_number, bridge_url, ope
 
 /** The store's active fiscal device, or null: then the till sells as before, without a receipt. */
 export async function tillDevice(storeId: string): Promise<TillDevice | null> {
-  const admin = createAdminClient()
-  const { data, error } = await (admin.from('fiscal_devices') as any)
-    .select(DEVICE_COLUMNS)
-    .eq('store_id', storeId)
-    .eq('is_active', true)
-    .maybeSingle()
-  // Before the migration the table is not there: no device anywhere.
-  if (error) return null
-  return data ?? null
+  try {
+    const admin = createAdminClient()
+    const { data, error } = await (admin.from('fiscal_devices') as any)
+      .select(DEVICE_COLUMNS)
+      .eq('store_id', storeId)
+      .eq('is_active', true)
+      .maybeSingle()
+    // Before the migration the table is not there: no device anywhere.
+    if (error) return null
+    return data ?? null
+  } catch (err) {
+    // The till must open whatever happens here; it then sells without a receipt.
+    console.error('tillDevice failed:', err)
+    return null
+  }
 }
 
 export async function deviceById(id: string): Promise<(TillDevice & { is_active: boolean }) | null> {
