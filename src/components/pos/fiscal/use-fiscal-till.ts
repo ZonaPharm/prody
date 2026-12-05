@@ -175,7 +175,7 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
   }, [userId, reloadQueue, sync])
 
   /** Prints the receipt for the cart and, when it came out, queues the sale. */
-  const sell = useCallback(async (items: CartItem[], payment: PaymentMethod): Promise<SellOutcome> => {
+  const sell = useCallback(async (items: CartItem[], payment: PaymentMethod, extra: { slip?: string[] } = {}): Promise<SellOutcome> => {
     if (!device) throw new Error('no fiscal device')
     const lines = cartLines(items)
 
@@ -194,7 +194,7 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
     const paymentType = devicePaymentType(payment, device)
     // The device sends the sum to the card terminal and waits for the customer.
     const onTerminal = payment === 'card' && terminalOnDevice(device)
-    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password })
+    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password, comments: extra.slip })
     const receiptId = crypto.randomUUID()
     const soldAt = new Date().toISOString()
     const base: Omit<QueuedFiscal, 'receipt_number' | 'receipt_datetime' | 'fiscal_memory_serial' | 'confirmed_by_hand'> = {

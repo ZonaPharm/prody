@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Hint, Note } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
+import { cardSlipLines } from '@/lib/fiscal/bluepad'
 import {
   chooseTerminalPort, payOnTerminal, savedTerminalPort, serialSupported, TerminalError,
   type SerialPortLike,
@@ -35,8 +36,8 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
   /** € to charge; null = closed. */
   amount: number | null
   onClose: () => void
-  /** The money is taken: print the receipt and record the sale. */
-  onPaid: () => void
+  /** The money is taken: print the receipt (with the terminal's slip, when the till charged it) and record the sale. */
+  onPaid: (slip?: string[]) => void
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'looking' })
   const port = useRef<SerialPortLike | null>(null)
@@ -49,7 +50,7 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
     setPhase({ kind: 'paying' })
     try {
       const out = await payOnTerminal(p, amount, { date: today() })
-      if (out.status === 'approved') { onPaid(); return }
+      if (out.status === 'approved') { onPaid(cardSlipLines(out.result, out.receipt, { now: new Date() })); return }
       if (out.status === 'declined') {
         setPhase({ kind: 'declined', text: out.result.code ? `Терминалът върна код ${out.result.code}.` : 'Терминалът не одобри плащането.' })
       } else {
@@ -109,7 +110,7 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
             </Note>
             {phase.note && <Note tone="warn" small>{phase.note}</Note>}
             <div className="flex flex-col gap-2 pt-2 sm:flex-row-reverse">
-              <Button className="h-11 sm:flex-1" data-testid="card-paid" onClick={onPaid}>Платено, печатай бон</Button>
+              <Button className="h-11 sm:flex-1" data-testid="card-paid" onClick={() => onPaid()}>Платено, печатай бон</Button>
               {cancel}
             </div>
             {serialSupported() && (
@@ -142,7 +143,7 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
               {cancel}
             </div>
             <Hint small>Ако терминалът все пак е отпечатал бележка за успешно плащане: {' '}
-              <button type="button" className="font-medium underline" onClick={onPaid}>печатай бона</button>.
+              <button type="button" className="font-medium underline" onClick={() => onPaid()}>печатай бона</button>.
             </Hint>
           </>
         )}
@@ -151,7 +152,7 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
           <>
             <Note tone="warn">{phase.text} Погледнете терминала: мина ли плащането на {money}?</Note>
             <div className="flex flex-col gap-2 pt-2 sm:flex-row-reverse">
-              <Button className="h-11 sm:flex-1" onClick={onPaid}>Мина, печатай бон</Button>
+              <Button className="h-11 sm:flex-1" onClick={() => onPaid()}>Мина, печатай бон</Button>
               <Button variant="outline" className="h-11 sm:flex-1" onClick={onClose}>Не мина</Button>
             </div>
             <Hint small>Не пускайте плащането пак, докато не сте сигурни, че първото не е минало.</Hint>

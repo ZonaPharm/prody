@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Hint, Note } from '@/components/ui/text'
-import { chooseTerminalPort, forgetTerminalPort, hasSavedTerminal, savedTerminalPort, serialSupported, terminalInfo, TerminalError } from './card-terminal'
+import { chooseTerminalPort, forgetTerminalPort, hasSavedTerminal, lastPayments, savedTerminalPort, serialSupported, terminalInfo, TerminalError, type RememberedPayment } from './card-terminal'
 
 /**
  * Link the card terminal on this computer's COM port (Web Serial) and check it:
@@ -17,12 +17,15 @@ export function TerminalLinkPanel({ compact = false }: { compact?: boolean }) {
   const [linked, setLinked] = useState(false)
   const [busy, setBusy] = useState<'link' | 'check' | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [last, setLast] = useState<RememberedPayment[]>([])
+  const [copied, setCopied] = useState(false)
 
   // Browser-only facts: read after mount.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSupported(serialSupported())
     setLinked(hasSavedTerminal())
+    setLast(lastPayments())
     setReady(true)
   }, [])
 
@@ -71,6 +74,16 @@ export function TerminalLinkPanel({ compact = false }: { compact?: boolean }) {
         )}
       </div>
       {result && <Note tone={result.ok ? 'success' : 'danger'} small>{result.text}</Note>}
+      {last.length > 0 && (
+        <Hint small>
+          Данни от терминала за последните {last.length} плащания (за поддръжка, без номер на карта):{' '}
+          <button type="button" className="font-medium underline" onClick={() => {
+            void navigator.clipboard?.writeText(JSON.stringify(last)).then(() => setCopied(true), () => setCopied(false))
+          }}>
+            {copied ? 'копирани' : 'копирай'}
+          </button>
+        </Hint>
+      )}
     </div>
   )
 }

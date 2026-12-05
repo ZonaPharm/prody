@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CMD, RECEIPT_TAGS, decodeFrames, encodeFrame, purchaseData, readEvent, readInfo, readPaymentResult, toCents, toHex } from './bluepad'
+import { CMD, RECEIPT_TAGS, cardSlipLines, readReceiptData, tlvText, decodeFrames, encodeFrame, purchaseData, readEvent, readInfo, readPaymentResult, toCents, toHex } from './bluepad'
 
 // Bytes from the USB capture of Mistral paying 0,50 € on the BluePad-50 Plus (05.12.2026).
 const hex = (s: string) => Uint8Array.from(s.match(/../g)!.map(b => parseInt(b, 16)))
@@ -62,7 +62,7 @@ describe('BluePad data', () => {
 
   it('reads the approved 0,50 € payment', () => {
     const f = decodeFrames(hex(CAP.result)).frames[0]
-    expect(readPaymentResult(f.data, 50)).toEqual({ approved: true, amount: 50, code: 0, rrn: '633911693142', authCode: 'B2DUJV', seq: 0x1780 })
+    expect(readPaymentResult(f.data, 50)).toEqual({ approved: true, amount: 50, code: 0, rrn: '633911693142', authCode: 'B2DUJV', seq: 0x1780, seqText: '001780' })
   })
 
   it('is not approved when the amount differs from what was asked', () => {
@@ -87,5 +87,49 @@ describe('BluePad data', () => {
     expect(() => toCents(0)).toThrow()
     expect(() => toCents(-1)).toThrow()
     expect(() => toCents(NaN)).toThrow()
+  })
+})
+
+describe('card slip on the fiscal receipt', () => {
+  // The tail of the terminal's receipt data from the capture (cp1251 text tags).
+  const tail = hex('df3005d1ced4c8df' + 'df310cc7cecdc0d4c0d0cc20cecec4' + 'df600400000002' + 'df61020147' + 'df62024331')
+  it('reads cp1251 text from the terminal', () => {
+    const tags = readReceiptData(tail)
+    expect(tlvText(tags.get('DF30'))).toBe('СОФИЯ')
+    expect(tlvText(tags.get('DF31'))).toBe('ЗОНАФАРМ ООД')
+    expect(tlvText(tags.get('DF60'))).toBeNull()
+  })
+
+  it('also reads it after a status byte', () => {
+    const tags = readReceiptData(Uint8Array.from([0x01, ...tail]))
+    expect(tlvText(tags.get('DF31'))).toBe('ЗОНАФАРМ ООД')
+  })
+
+  it('prints what the 0,50 € payment proved, each line fitting the device', () => {
+    const result = readPaymentResult(decodeFrames(hex(CAP.result)).frames[0].data, 50)
+    const tags = new Map<string, Uint8Array>([
+      ['9F1C', hex('5038303130323333')],
+      ['9F06', hex('a0000000041010')],
+      ['9A', hex('261205')],
+      ['9F21', hex('174146')],
+    ])
+    const lines = cardSlipLines(result, tags)
+    expect(lines).toEqual([
+      'ПЛАЩАНЕ С КАРТА',
+      'No 001780       Терм. P8010233',
+      'Сума                  EUR 0.50',
+      'AC B2DUJV     RRN 633911693142',
+      'AID A0000000041010',
+      '05/12/2026 17:41:46',
+    ])
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(30)
+  })
+
+  it('still prints the essentials without receipt data', () => {
+    const result = readPaymentResult(decodeFrames(hex(CAP.result)).frames[0].data, 50)
+    const lines = cardSlipLines(result, null, { now: new Date(2026, 11, 5, 17, 41) })
+    expect(lines).toContain('AC B2DUJV     RRN 633911693142')
+    expect(lines[1]).toBe('No 001780')
+    expect(lines.at(-1)).toBe('05/12/2026 17:41')
   })
 })

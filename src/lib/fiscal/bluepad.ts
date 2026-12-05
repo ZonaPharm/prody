@@ -131,6 +131,15 @@ export const RECEIPT_TAGS = Uint8Array.from([
   0xdf, 0x79, 0xdf, 0x7d, 0xdf, 0x7e, 0xdf, 0x7f,
 ])
 
+function bcdDigits(b: Uint8Array): string {
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
+}
+
+/** 00 00 17 80 → "001780": the last six digits, as on the terminal's slip. */
+function slipSeq(b: Uint8Array): string {
+  return bcdDigits(b).slice(-6)
+}
+
 export type TerminalInfo = { name: string; serial: string }
 
 function ascii(b: Uint8Array): string {
@@ -155,6 +164,8 @@ export type PaymentResult = {
   rrn: string
   authCode: string
   seq: number | null
+  /** The transaction number as the slip prints it (BCD, e.g. "001780"). */
+  seqText: string | null
 }
 
 /**
@@ -169,9 +180,11 @@ export function readPaymentResult(data: Uint8Array, askedCents: number): Payment
   const amount = readU32(tlv.get('81'))
   const rrn = ascii(tlv.get('DF07') ?? new Uint8Array())
   const authCode = ascii(tlv.get('DF08') ?? new Uint8Array())
-  const seq = readU32(tlv.get('9F41'))
+  const seqTag = tlv.get('9F41')
+  const seq = readU32(seqTag)
+  const seqText = seqTag ? slipSeq(seqTag) : null
   const approved = data[0] === 0x01 && code === 0 && authCode.length > 0 && amount === askedCents
-  return { approved, amount, code, rrn, authCode, seq }
+  return { approved, amount, code, rrn, authCode, seq, seqText }
 }
 
 /** The status number in a T 0B frame (82 00 C1 02 00 xx), for the record. */
@@ -184,4 +197,76 @@ export function readEvent(data: Uint8Array): number | null {
 
 export function toHex(b: Uint8Array): string {
   return Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * The terminal's receipt data (reply to RECEIPT_TAGS): TLV, maybe after one status
+ * byte. The reading that uses up the whole reply wins.
+ */
+export function readReceiptData(data: Uint8Array): Map<string, Uint8Array> {
+  let best = new Map<string, Uint8Array>()
+  let bestUsed = -1
+  for (const from of [0, 1]) {
+    const tlv = readTlv(data, from)
+    let used = from
+    for (const [tag, v] of tlv) used += tag.length / 2 + 1 + (v.length >= 0x80 ? 1 : 0) + v.length
+    if (used === data.length) return tlv
+    if (used > bestUsed) { best = tlv; bestUsed = used }
+  }
+  return best
+}
+
+const CP1251_HIGH = 'ЂЃ‚ѓ„…†‡€‰Љ‹ЊЌЋЏђ‘’“”•–—\u0098™љ›њќћџ ЎўЈ¤Ґ¦§Ё©Є«¬­®Ї°±Ііґµ¶·ё№є»јЅѕїАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя'
+
+/** Text the terminal sends (cp1251), or null when the bytes are not printable text. */
+export function tlvText(b: Uint8Array | undefined): string | null {
+  if (!b || b.length === 0) return null
+  let s = ''
+  for (const c of b) {
+    if (c === 0) continue
+    if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c)
+    else if (c >= 0x80) s += CP1251_HIGH[c - 0x80]
+    else return null
+  }
+  s = s.trim()
+  return s || null
+}
+
+
+/** Lines of the card slip printed on the fiscal receipt (like Mistral does), at most `width` characters each. */
+export function cardSlipLines(
+  result: PaymentResult,
+  receipt: Map<string, Uint8Array> | null,
+  opts: { width?: number; now?: Date } = {},
+): string[] {
+  const width = opts.width ?? 30
+  const tags = receipt ?? new Map<string, Uint8Array>()
+  const fit = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, width)
+  const pair = (a: string, b: string) => {
+    if (!a || !b) return fit(a || b)
+    const gap = width - a.length - b.length
+    return gap >= 1 ? a + ' '.repeat(gap) + b : fit(`${a} ${b}`)
+  }
+  const lines: string[] = ['ПЛАЩАНЕ С КАРТА']
+  const tid = tlvText(tags.get('9F1C'))
+  const seqTag = tags.get('9F41')
+  const seq = seqTag ? slipSeq(seqTag) : result.seqText
+  if (seq || tid) lines.push(pair(seq ? `No ${seq}` : '', tid ? `Терм. ${tid}` : ''))
+  const amount = result.amount ?? 0
+  lines.push(pair('Сума', `EUR ${(amount / 100).toFixed(2)}`))
+  if (result.authCode || result.rrn) lines.push(pair(result.authCode ? `AC ${result.authCode}` : '', result.rrn ? `RRN ${result.rrn}` : ''))
+  const aid = tags.get('9F06')
+  if (aid && aid.length >= 5) lines.push(fit(`AID ${bcdDigits(aid).toUpperCase()}`))
+  const date = tags.get('9A')
+  const time = tags.get('9F21')
+  if (date?.length === 3) {
+    const d = bcdDigits(date)
+    const t = time?.length === 3 ? bcdDigits(time) : null
+    lines.push(fit(`${d.slice(4, 6)}/${d.slice(2, 4)}/20${d.slice(0, 2)}${t ? ` ${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}` : ''}`))
+  } else if (opts.now) {
+    const n = opts.now
+    const p = (x: number) => String(x).padStart(2, '0')
+    lines.push(`${p(n.getDate())}/${p(n.getMonth() + 1)}/${n.getFullYear()} ${p(n.getHours())}:${p(n.getMinutes())}`)
+  }
+  return lines.map(l => l.trimEnd().slice(0, width)).filter(Boolean)
 }

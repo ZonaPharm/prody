@@ -7,7 +7,7 @@
  * Frames: src/lib/fiscal/bluepad.ts.
  */
 import {
-  CMD, RECEIPT_TAGS, decodeFrames, encodeFrame, purchaseData, readEvent, readInfo, readPaymentResult, toCents,
+  CMD, RECEIPT_TAGS, decodeFrames, encodeFrame, purchaseData, readEvent, readInfo, readPaymentResult, readReceiptData, toCents, toHex,
   type Frame, type PaymentResult, type TerminalInfo,
 } from '@/lib/fiscal/bluepad'
 
@@ -125,7 +125,7 @@ export async function terminalInfo(port: SerialPortLike): Promise<TerminalInfo> 
 
 export type PayOutcome =
   /** The terminal took the money. */
-  | { status: 'approved'; result: PaymentResult }
+  | { status: 'approved'; result: PaymentResult; receipt: Map<string, Uint8Array> | null }
   /** The terminal answered, but not with an approval. */
   | { status: 'declined'; result: PaymentResult }
   /** The amount went to the terminal but no answer came back: look at the terminal. */
@@ -157,12 +157,20 @@ export async function payOnTerminal(
     if (!result) return { status: 'unknown', error: 'Терминалът не каза дали плащането е минало.' }
 
     const read = readPaymentResult(result.data, cents)
-    // Mistral then asks for the receipt data and closes the transaction; do the same.
+    // Mistral then asks for the receipt data (it prints the card slip from it) and
+    // closes the transaction; do the same.
+    let receipt: Map<string, Uint8Array> | null = null
     try {
-      await link.request(CMD.transaction, RECEIPT_TAGS, 5000)
+      const data = await link.request(CMD.transaction, RECEIPT_TAGS, 5000)
+      if (data) {
+        receipt = readReceiptData(data.data)
+        rememberPayment(toHex(result.data), toHex(data.data))
+      } else {
+        rememberPayment(toHex(result.data), null)
+      }
       await link.request(CMD.transaction, [0x03])
     } catch { /* the payment itself is already decided */ }
-    return read.approved ? { status: 'approved', result: read } : { status: 'declined', result: read }
+    return read.approved ? { status: 'approved', result: read, receipt } : { status: 'declined', result: read }
   } catch (e) {
     if (sent) return { status: 'unknown', error: 'Връзката с терминала прекъсна.' }
     if (e instanceof TerminalError) throw e
@@ -170,6 +178,28 @@ export async function payOnTerminal(
   } finally {
     await link.close()
   }
+}
+
+/* ---------- the last payments' raw data, to finish reading the slip ---------- */
+
+const LAST_KEY = 'prody_card_last'
+
+export type RememberedPayment = { at: string; result: string; receipt: string | null }
+
+function rememberPayment(result: string, receipt: string | null) {
+  try {
+    const list = lastPayments()
+    list.unshift({ at: new Date().toISOString(), result, receipt })
+    window.localStorage.setItem(LAST_KEY, JSON.stringify(list.slice(0, 5)))
+  } catch { /* no storage: only the diagnostics are lost */ }
+}
+
+/** The terminal's raw answers for the last few payments on this computer (no card number: it is masked by the terminal). */
+export function lastPayments(): RememberedPayment[] {
+  try {
+    const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(LAST_KEY)
+    return raw ? (JSON.parse(raw) as RememberedPayment[]) : []
+  } catch { return [] }
 }
 
 /* ---------- which port is the terminal, on this computer ---------- */

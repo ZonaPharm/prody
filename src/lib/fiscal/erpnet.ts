@@ -60,12 +60,18 @@ export interface ErpNetItem {
   taxGroup: number
 }
 
+/** A text line on the receipt; the device prints it between '#' signs. */
+export interface ErpNetComment {
+  type: 'comment'
+  text: string
+}
+
 /** What ErpNet.FP is told; 'reserved1' only for a card paid on a terminal wired to an older Datecs register. */
 export type ErpNetPaymentType = PaymentMethod | 'reserved1'
 
 export interface ErpNetReceipt {
   uniqueSaleNumber: string
-  items: ErpNetItem[]
+  items: (ErpNetItem | ErpNetComment)[]
   payments: { amount: number; paymentType: ErpNetPaymentType }[]
   operator?: string
   operatorPassword?: string
@@ -166,11 +172,17 @@ export function buildReceiptRequest(args: {
   paymentType?: ErpNetPaymentType
   operator?: string | null
   operatorPassword?: string | null
+  /** Text lines after the items, e.g. the card terminal's slip. */
+  comments?: string[]
 }): ErpNetReceipt {
   checkLines(args.lines)
+  const comments = (args.comments ?? [])
+    .map(t => t.replace(/[\r\n\t]+/g, ' ').trimEnd())
+    .filter(Boolean)
+    .map((text): ErpNetComment => ({ type: 'comment', text }))
   return {
     uniqueSaleNumber: args.unp,
-    items: items(args.lines),
+    items: [...items(args.lines), ...comments],
     // The whole sum in one payment type: the till takes cash or card, not both.
     payments: [{ amount: receiptTotal(args.lines), paymentType: args.paymentType ?? args.payment }],
     ...operatorFields(args.operator, args.operatorPassword),

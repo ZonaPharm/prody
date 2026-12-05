@@ -157,3 +157,16 @@ describe('terminalOnDevice (the register itself starts the card terminal)', () =
     expect(terminalOnDevice(null)).toBe(false)
   })
 })
+
+describe('buildReceiptRequest with the card slip', () => {
+  it('puts the slip after the items as comment lines', () => {
+    const r = buildReceiptRequest({
+      unp: 'DA028030-0001-0000001',
+      lines: [{ name: 'Маска', quantity: 1, unitPrice: 0.5, vatGroup: 'Б' }],
+      payment: 'card',
+      comments: ['ПЛАЩАНЕ С КАРТА', 'AC B2DUJV\tRRN 1', ''],
+    })
+    expect(r.items.slice(1)).toEqual([{ type: 'comment', text: 'ПЛАЩАНЕ С КАРТА' }, { type: 'comment', text: 'AC B2DUJV RRN 1' }])
+    expect(r.payments).toEqual([{ amount: 0.5, paymentType: 'card' }])
+  })
+})

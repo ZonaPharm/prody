@@ -94,6 +94,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const [fiscalMenuOpen, setFiscalMenuOpen] = useState(false)
   // The payment of the sale being printed, for „Опитай пак“.
   const [printMethod, setPrintMethod] = useState<'cash' | 'card'>('cash')
+  // The card terminal's slip for that sale, printed on the receipt again on „Опитай пак“.
+  const [printSlip, setPrintSlip] = useState<string[] | undefined>(undefined)
 
   /** The sale went through (recorded, or printed and queued): empty the cart. */
   const saleDone = () => {
@@ -103,11 +105,12 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   }
 
   /** With a касов апарат: print first, then record (now, or when the internet is back). */
-  const printAndRecord = async (method: 'cash' | 'card') => {
+  const printAndRecord = async (method: 'cash' | 'card', slip?: string[]) => {
     setPrintMethod(method)
+    setPrintSlip(slip)
     setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && terminalOnDevice(fiscalDevice) })
     try {
-      const out = await fiscal.sell(cart.items, method)
+      const out = await fiscal.sell(cart.items, method, { slip })
       if (out.status === 'printed') {
         setPrintState({ phase: 'idle' })
         toast({ title: 'Бонът е отпечатан', description: out.warnings.length ? out.warnings.join('; ') : undefined })
@@ -284,7 +287,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
       <PrintDialog
         state={printState}
-        onRetry={() => void printAndRecord(printMethod)}
+        onRetry={() => void printAndRecord(printMethod, printSlip)}
         onCancel={() => setPrintState({ phase: 'idle' })}
         onPrinted={async pending => {
           await fiscal.confirmPrinted(pending)
@@ -338,10 +341,10 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       <CardPaymentDialog
         amount={cardAsk}
         onClose={() => setCardAsk(null)}
-        onPaid={async () => {
+        onPaid={async (slip?: string[]) => {
           setCardAsk(null)
           setSubmitting(true)
-          try { await printAndRecord('card') } finally { setSubmitting(false) }
+          try { await printAndRecord('card', slip) } finally { setSubmitting(false) }
         }}
       />
 
