@@ -15,6 +15,7 @@ import { AuditLogs } from './audit-logs'
 import { BackupSettings } from './backup-settings'
 import { ExternalImages } from './external-images'
 import { SuppliersManager } from './suppliers-manager'
+import { FiscalDevicesManager } from './fiscal-devices-manager'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 
 export const dynamic = 'force-dynamic'
@@ -28,6 +29,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const tabs: SettingsTab[] = [
     { value: 'categories', label: 'Категории' },
     { value: 'stores', label: 'Магазини' },
+    { value: 'fiscal', label: 'Касови апарати' },
     ...(deliveries ? [{ value: 'suppliers', label: 'Доставчици' }] : []),
     { value: 'min-qty', label: 'Мин. количества' },
     { value: 'ai', label: 'AI' },
@@ -55,6 +57,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </TabsContent>
         <TabsContent value="stores">
           <StoresManager />
+        </TabsContent>
+        <TabsContent value="fiscal">
+          <FiscalDevicesManager />
         </TabsContent>
         {deliveries && (
           <TabsContent value="suppliers">
