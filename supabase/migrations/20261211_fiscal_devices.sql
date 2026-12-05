@@ -72,6 +72,9 @@ CREATE TABLE IF NOT EXISTS public.fiscal_devices (
   operator          text CONSTRAINT fiscal_devices_operator_check CHECK (operator IS NULL OR char_length(operator) <= 10),
   operator_password text CONSTRAINT fiscal_devices_operator_password_check CHECK (operator_password IS NULL OR char_length(operator_password) <= 20),
   model             text,
+  -- The card terminal is wired to the device (Datecs: pinpad on the cash register).
+  -- A card payment then makes the device send the sum to the terminal and print the slip.
+  card_terminal     boolean NOT NULL DEFAULT false,
   is_active         boolean NOT NULL DEFAULT true,
   -- The first sequence number (inside the УНП) not yet handed out in a block.
   next_sale_seq     bigint NOT NULL DEFAULT 1 CONSTRAINT fiscal_devices_seq_check CHECK (next_sale_seq BETWEEN 1 AND 9999999),

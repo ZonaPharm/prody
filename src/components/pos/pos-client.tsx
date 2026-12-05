@@ -99,7 +99,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   /** With a касов апарат: print first, then record (now, or when the internet is back). */
   const printAndRecord = async (method: 'cash' | 'card') => {
     setPrintMethod(method)
-    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)) })
+    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && !!fiscalDevice?.card_terminal })
     try {
       const out = await fiscal.sell(cart.items, method)
       if (out.status === 'printed') {

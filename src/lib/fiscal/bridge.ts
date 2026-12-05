@@ -35,6 +35,8 @@ export interface BridgeOptions {
 const RECEIPT_WAIT_MS = 20_000
 const POLL_EVERY_MS = 1_000
 const POLL_FOR_MS = 60_000
+/** A card paid on the terminal wired to the device: the customer may take a while with the PIN. */
+const POLL_FOR_CARD_MS = 180_000
 
 function base(url: string): string {
   return url.replace(/\/+$/, '')
@@ -86,9 +88,10 @@ export async function taskInfo(bridgeUrl: string, taskId: string, opts: BridgeOp
 }
 
 /** Waits for a task that ErpNet.FP is still doing (the device is slow or busy). */
-async function waitForTask(bridgeUrl: string, taskId: string, opts: BridgeOptions): Promise<DeviceResult | null> {
+async function waitForTask(bridgeUrl: string, taskId: string, opts: BridgeOptions & { cardTerminal?: boolean }): Promise<DeviceResult | null> {
   const sleep = opts.sleep ?? defaultSleep
-  for (let waited = 0; waited < POLL_FOR_MS; waited += POLL_EVERY_MS) {
+  const limit = opts.cardTerminal ? POLL_FOR_CARD_MS : POLL_FOR_MS
+  for (let waited = 0; waited < limit; waited += POLL_EVERY_MS) {
     let info: TaskState
     try {
       info = await taskInfo(bridgeUrl, taskId, opts)
@@ -112,7 +115,7 @@ export async function printReceipt(
   printerId: string,
   request: ErpNetReceipt | ErpNetReversal,
   taskId: string,
-  opts: BridgeOptions & { reversal?: boolean } = {},
+  opts: BridgeOptions & { reversal?: boolean; cardTerminal?: boolean } = {},
 ): Promise<DeviceResult> {
   const path = opts.reversal ? 'reversalreceipt' : 'receipt'
   const url = `${base(bridgeUrl)}/printers/${encodeURIComponent(printerId)}/${path}?asyncTimeout=${RECEIPT_WAIT_MS}&taskId=${encodeURIComponent(taskId)}`

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { BridgeError, deviceStatus, listPrinters } from '@/lib/fiscal/bridge'
-import type { BridgePrinter } from '@/lib/fiscal/erpnet'
+import { isDatecsX, type BridgePrinter } from '@/lib/fiscal/erpnet'
 
 interface Store { id: string; name: string; is_active: boolean; is_transit?: boolean }
 interface Device {
@@ -20,11 +20,12 @@ interface Device {
   operator: string | null
   operator_password: string | null
   model: string | null
+  card_terminal: boolean
   is_active: boolean
 }
 
-type Form = { bridge_url: string; printer_id: string; serial_number: string; model: string; operator: string; operator_password: string }
-const emptyForm = (): Form => ({ bridge_url: 'http://localhost:8001', printer_id: '', serial_number: '', model: '', operator: '', operator_password: '' })
+type Form = { bridge_url: string; printer_id: string; serial_number: string; model: string; operator: string; operator_password: string; card_terminal: boolean }
+const emptyForm = (): Form => ({ bridge_url: 'http://localhost:8001', printer_id: '', serial_number: '', model: '', operator: '', operator_password: '', card_terminal: false })
 
 /**
  * Настройки → Касови апарати: which store prints receipts on which device. A store
@@ -61,6 +62,7 @@ export function FiscalDevicesManager() {
     setForm(device ? {
       bridge_url: device.bridge_url, printer_id: device.printer_id, serial_number: device.serial_number,
       model: device.model ?? '', operator: device.operator ?? '', operator_password: device.operator_password ?? '',
+      card_terminal: !!device.card_terminal,
     } : emptyForm())
   }
 
@@ -96,6 +98,7 @@ export function FiscalDevicesManager() {
       model: form.model.trim() || null,
       operator: form.operator.trim() || null,
       operator_password: form.operator_password.trim() || null,
+      card_terminal: form.card_terminal,
     }
     const res = await fetch(editing.deviceId ? `/api/fiscal/devices/${editing.deviceId}` : '/api/fiscal/devices', {
       method: editing.deviceId ? 'PATCH' : 'POST',
@@ -162,6 +165,7 @@ export function FiscalDevicesManager() {
                     <Meta>
                       <Printer className="mr-1 inline h-3.5 w-3.5" />
                       {device.model || 'Касов апарат'} · № {device.serial_number} · {device.printer_id}
+                      {device.card_terminal && ' · терминал за карти към апарата'}
                     </Meta>
                   ) : <Meta>Няма касов апарат</Meta>}
                 </div>
@@ -213,6 +217,23 @@ export function FiscalDevicesManager() {
                     <Field label="Оператор (само ако апаратът иска)" value={form.operator} onChange={v => setForm({ ...form, operator: v })} placeholder="1" />
                     <Field label="Парола на оператора" value={form.operator_password} onChange={v => setForm({ ...form, operator_password: v })} placeholder="0000" />
                   </div>
+                  <label className="flex items-start gap-3 rounded-md border bg-white p-3 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-5 w-5 shrink-0"
+                      checked={form.card_terminal}
+                      onChange={e => setForm({ ...form, card_terminal: e.target.checked })}
+                      data-testid="fiscal-card-terminal"
+                    />
+                    <span>
+                      <span className="font-medium">Терминалът за карти е свързан към касовия апарат</span>
+                      <span className="block text-muted-foreground">
+                        При „Карта“ апаратът сам подава сумата на терминала и печата бона, щом плащането мине.
+                        Проверка: на служебния бон от плащане с карта има номера на апарата.
+                        {isDatecsX(form.model) && <> За този модел в ErpNet.FP включете и „Automatically Activate Payment Terminal“.</>}
+                      </span>
+                    </span>
+                  </label>
                   <div className="flex gap-2">
                     <Button className="h-11" disabled={busy !== null || !form.printer_id || !form.serial_number} onClick={() => void save()}>
                       {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Запиши'}

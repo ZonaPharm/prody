@@ -13,7 +13,7 @@ import type { QueuedSale } from '@/lib/fiscal/queue'
 
 export type PrintState =
   | { phase: 'idle' }
-  | { phase: 'printing'; total: number }
+  | { phase: 'printing'; total: number; onTerminal?: boolean }
   | { phase: 'refused'; error: string }
   | { phase: 'unreachable'; error: string }
   | { phase: 'no-numbers'; error: string }
@@ -37,10 +37,12 @@ export function PrintDialog({ state, onRetry, onCancel, onPrinted, onNotPrinted 
         onInteractOutside={e => { if (state.phase === 'printing' || state.phase === 'unknown') e.preventDefault() }}>
         {state.phase === 'printing' && (
           <>
-            <DialogHeader><DialogTitle>Печата бона…</DialogTitle></DialogHeader>
-            <div className="flex items-center gap-3 py-4 text-slate-700">
+            <DialogHeader><DialogTitle>{state.onTerminal ? 'Плащане на терминала…' : 'Печата бона…'}</DialogTitle></DialogHeader>
+            <div className="flex items-center gap-3 py-4 text-slate-700" data-testid={state.onTerminal ? 'fiscal-on-terminal' : undefined}>
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <span>Сума <b className="tabular-nums">{state.total.toFixed(2)} €</b>. Изчакайте касовия апарат.</span>
+              {state.onTerminal
+                ? <span>Сума <b className="tabular-nums">{state.total.toFixed(2)} €</b> е на терминала. Клиентът да плати с картата; бонът излиза, щом плащането мине.</span>
+                : <span>Сума <b className="tabular-nums">{state.total.toFixed(2)} €</b>. Изчакайте касовия апарат.</span>}
             </div>
           </>
         )}
@@ -49,7 +51,7 @@ export function PrintDialog({ state, onRetry, onCancel, onPrinted, onNotPrinted 
           <>
             <DialogHeader><DialogTitle>Касовият апарат не отпечата бона</DialogTitle></DialogHeader>
             <Note tone="danger">{state.error}</Note>
-            <Hint>Проверете хартията и капака на апарата, после натиснете „Опитай пак“. Продажбата не е записана.</Hint>
+            <Hint>Проверете хартията и капака на апарата, после натиснете „Опитай пак“. Ако не мина плащането с карта, клиентът може да опита пак или да плати в брой. Продажбата не е записана.</Hint>
             <Buttons onRetry={onRetry} onCancel={onCancel} />
           </>
         )}

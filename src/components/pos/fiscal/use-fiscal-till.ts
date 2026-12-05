@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { BridgeError, printReceipt } from '@/lib/fiscal/bridge'
-import { buildReceiptRequest, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
+import { buildReceiptRequest, devicePaymentType, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
 import { addBlock, BLOCK_SIZE, EMPTY_POOL, poolLeft, REFILL_BELOW, takeUnp, type UnpBlock, type UnpPool } from '@/lib/fiscal/unp'
 import {
   enqueue, isRetryable, markAttempt, readQueue, removeFromQueue, syncBody, writeQueue,
@@ -191,7 +191,10 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
     setNumbersLeft(poolLeft(readPool(userId, device.id)))
     if (poolLeft(readPool(userId, device.id)) < REFILL_BELOW) void refill()
 
-    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, operator: device.operator, operatorPassword: device.operator_password })
+    const paymentType = devicePaymentType(payment, device)
+    // The device sends the sum to the card terminal and waits for the customer.
+    const onTerminal = payment === 'card' && !!device.card_terminal
+    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password })
     const receiptId = crypto.randomUUID()
     const soldAt = new Date().toISOString()
     const base: Omit<QueuedFiscal, 'receipt_number' | 'receipt_datetime' | 'fiscal_memory_serial' | 'confirmed_by_hand'> = {
@@ -214,7 +217,7 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
     })
 
     try {
-      const result = await printReceipt(device.bridge_url, device.printer_id, request, receiptId.replace(/-/g, ''))
+      const result = await printReceipt(device.bridge_url, device.printer_id, request, receiptId.replace(/-/g, ''), { cardTerminal: onTerminal })
       if (!result.ok) return { status: 'refused', error: result.error || 'Касовият апарат не отпечата бона' }
       const queued = sale({
         ...base,

@@ -84,6 +84,7 @@ export const deviceSchema = z.object({
   operator: z.string().trim().max(10).nullable().optional(),
   operator_password: z.string().trim().max(20).nullable().optional(),
   model: z.string().trim().max(60).nullable().optional(),
+  card_terminal: z.boolean().default(false),
   is_active: z.boolean().default(true),
 })
 

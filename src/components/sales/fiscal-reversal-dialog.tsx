@@ -109,6 +109,9 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
               ))}
             </fieldset>
             <Hint small>Сторно бонът се печата на касовия апарат на магазина. После продажбата се сторнира и бройките се връщат.</Hint>
+            {step.p.payment === 'card' && step.p.device.card_terminal && (
+              <Note tone="warn" small>Платено е с карта на терминала. Парите по картата се връщат отделно: на касовия апарат, меню „Пинпад“ → „Анулиране“ (трябва ви служебният бон от плащането).</Note>
+            )}
             <div className="flex flex-col gap-2 sm:flex-row-reverse">
               <Button className="h-12 sm:flex-1" disabled={step.s === 'printing'} onClick={() => void print(step.p)}>
                 {step.s === 'printing' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Печатай сторно'}

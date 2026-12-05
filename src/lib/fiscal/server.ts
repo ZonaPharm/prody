@@ -52,9 +52,11 @@ export interface TillDevice {
   operator: string | null
   operator_password: string | null
   model: string | null
+  /** The card terminal is wired to the device: a card payment makes the device send the sum to it. */
+  card_terminal: boolean
 }
 
-const DEVICE_COLUMNS = 'id, store_id, printer_id, serial_number, bridge_url, operator, operator_password, model'
+const DEVICE_COLUMNS = 'id, store_id, printer_id, serial_number, bridge_url, operator, operator_password, model, card_terminal'
 
 /** The store's active fiscal device, or null: then the till sells as before, without a receipt. */
 export async function tillDevice(storeId: string): Promise<TillDevice | null> {

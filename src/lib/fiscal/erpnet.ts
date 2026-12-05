@@ -43,10 +43,13 @@ export interface ErpNetItem {
   taxGroup: number
 }
 
+/** What ErpNet.FP is told; 'reserved1' only for a card paid on a terminal wired to an older Datecs register. */
+export type ErpNetPaymentType = PaymentMethod | 'reserved1'
+
 export interface ErpNetReceipt {
   uniqueSaleNumber: string
   items: ErpNetItem[]
-  payments: { amount: number; paymentType: PaymentMethod }[]
+  payments: { amount: number; paymentType: ErpNetPaymentType }[]
   operator?: string
   operatorPassword?: string
 }
@@ -104,10 +107,34 @@ function operatorFields(operator?: string | null, operatorPassword?: string | nu
   return out
 }
 
+/** Datecs „X“ devices (FP-700X, DP-150MX, DP-25X …) by the model name ErpNet.FP reports. */
+export function isDatecsX(model?: string | null): boolean {
+  return /X[RE]?$/i.test((model || '').trim())
+}
+
+/**
+ * The payment type that makes the device itself send the sum to the card terminal
+ * wired to it (Datecs: the terminal is connected to the cash register, which prints
+ * the card slip). Without such a terminal, or for cash, the payment as it is.
+ * - Datecs X devices: 'card'; ErpNet.FP then starts the terminal when its option
+ *   „Automatically Activate Payment Terminal“ is on for the device.
+ * - Older Datecs registers (DP-150, DP-25 …): the pinpad payment is 'D' in the
+ *   device's protocol, which ErpNet.FP sends for 'reserved1'.
+ */
+export function devicePaymentType(
+  payment: PaymentMethod,
+  device: { card_terminal?: boolean | null; model?: string | null },
+): ErpNetPaymentType {
+  if (payment !== 'card' || !device.card_terminal) return payment
+  return isDatecsX(device.model) ? 'card' : 'reserved1'
+}
+
 export function buildReceiptRequest(args: {
   unp: string
   lines: ReceiptLine[]
   payment: PaymentMethod
+  /** What ErpNet.FP gets for the payment, when not the payment itself (devicePaymentType). */
+  paymentType?: ErpNetPaymentType
   operator?: string | null
   operatorPassword?: string | null
 }): ErpNetReceipt {
@@ -116,7 +143,7 @@ export function buildReceiptRequest(args: {
     uniqueSaleNumber: args.unp,
     items: items(args.lines),
     // The whole sum in one payment type: the till takes cash or card, not both.
-    payments: [{ amount: receiptTotal(args.lines), paymentType: args.payment }],
+    payments: [{ amount: receiptTotal(args.lines), paymentType: args.paymentType ?? args.payment }],
     ...operatorFields(args.operator, args.operatorPassword),
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX } from './erpnet'
+import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType } from './erpnet'
 
 const UNP = 'DT279013-0001-0000042'
 
@@ -104,5 +104,31 @@ describe('readPrinters', () => {
   it('GET /printers: id → info', () => {
     expect(readPrinters({ dt279013: { uri: 'bg.dt.p.isl.com://COM5', serialNumber: 'dt279013', fiscalMemorySerialNumber: '02279013', model: 'FP-700X' } }))
       .toEqual([{ id: 'dt279013', serialNumber: 'DT279013', fiscalMemorySerialNumber: '02279013', model: 'FP-700X', uri: 'bg.dt.p.isl.com://COM5' }])
+  })
+})
+
+describe('devicePaymentType (card terminal wired to the device)', () => {
+  it('leaves cash, and card without a terminal, as they are', () => {
+    expect(devicePaymentType('cash', { card_terminal: true, model: 'DP-150' })).toBe('cash')
+    expect(devicePaymentType('card', { card_terminal: false, model: 'DP-150' })).toBe('card')
+    expect(devicePaymentType('card', {})).toBe('card')
+  })
+  it('older Datecs registers (DP-150, DP-25) pay on the pinpad with reserved1', () => {
+    expect(devicePaymentType('card', { card_terminal: true, model: 'DP-150' })).toBe('reserved1')
+    expect(devicePaymentType('card', { card_terminal: true, model: null })).toBe('reserved1')
+  })
+  it('Datecs X devices keep card (ErpNet.FP starts the terminal itself)', () => {
+    for (const model of ['DP-150MX', 'FP-700X', 'DP-25X', 'FP-700XE', 'WP-500XR', ' dp-150x ']) {
+      expect(devicePaymentType('card', { card_terminal: true, model })).toBe('card')
+    }
+  })
+  it('the receipt carries the device payment type, the sum stays the same', () => {
+    const r = buildReceiptRequest({
+      unp: 'DA028030-0001-0000001',
+      lines: [{ name: 'Ментолзон', quantity: 1, unitPrice: 8.18, vatGroup: 'Б' }],
+      payment: 'card',
+      paymentType: devicePaymentType('card', { card_terminal: true, model: 'DP-150' }),
+    })
+    expect(r.payments).toEqual([{ amount: 8.18, paymentType: 'reserved1' }])
   })
 })
