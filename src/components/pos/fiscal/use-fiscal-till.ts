@@ -18,6 +18,9 @@ import type { CartItem } from '../cart-types'
  * come in blocks while online, so there are always some for the offline hours.
  */
 
+/** Pause between the customer's receipt and the store's copy of the card slip (Владимир: 5 s). */
+export const SLIP_COPY_DELAY_MS = 5000
+
 export type SellOutcome =
   /** Printed; the sale is queued (and probably already sent). */
   | { status: 'printed'; warnings: string[]; queued: QueuedSale }
@@ -232,6 +235,8 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
       // The store's copy of the card slip, as Mistral prints it (the terminal has no printer).
       if (extra.slip?.length) {
         try {
+          // Time to tear off the customer's receipt before the store's copy prints.
+          await new Promise(r => setTimeout(r, SLIP_COPY_DELAY_MS))
           const copy = await printServiceReceipt(device.bridge_url, device.printer_id, extra.slip)
           if (!copy.ok) warnings.push(`Копието на бележката от терминала не излезе: ${copy.error ?? 'грешка'}`)
         } catch {
