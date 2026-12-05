@@ -11,7 +11,7 @@ import { PeriodBoard } from '@/components/ceo/period-board'
 import { sofiaToday } from '@/lib/date-utils'
 import { AdminsFiguresSwitch } from '@/components/ceo/admins-figures-switch'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
-import { Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
+import { Meta, Note, PageHeader } from '@/components/ui/text'
 import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 
@@ -47,30 +47,19 @@ export default async function CeoPage() {
   const rest = waiting?.filter(t => !forYou.includes(t)) ?? []
   const day = new Date().toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', weekday: 'long', day: 'numeric', month: 'long' })
 
-  const forYouBlock = (
-    <section className="space-y-2" aria-labelledby="ceo-for-you">
-      <SectionTitle count={forYou.length ? `${forYou.length}` : undefined}><span id="ceo-for-you">Чака Вас</span></SectionTitle>
-      {forYou.length === 0 ? (
-        <Note tone="success">Нищо не чака Вашето решение.</Note>
-      ) : (
-        <ul className="grid gap-3 lg:grid-cols-2">{forYou.map(t => <TaskCard key={t.key} task={t} />)}</ul>
-      )}
-    </section>
-  )
-
   return (
     <div className="space-y-8">
       <PageHeader title="Развитие" intro="С един поглед: какво чака, какво закъснява и кой какво прави, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
 
-      <section className="space-y-4 rounded-2xl border bg-slate-50/60 p-3 sm:p-5" aria-labelledby="ceo-brief">
-        <div>
+      <section className="space-y-3" aria-labelledby="ceo-brief">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h2 id="ceo-brief" className="text-xl font-semibold text-slate-900">Сутрешен бриф</h2>
           <Meta className="first-letter:uppercase">{day}</Meta>
         </div>
-        {brief ? <MorningBrief data={brief} waiting={forYouBlock} /> : (
+        {brief ? <MorningBrief data={brief} waiting={forYou} /> : (
           <>
-            {forYouBlock}
-            <Note tone="warn">Останалата част от брифа не се зареди. Опреснете страницата.</Note>
+            {forYou.length > 0 && <ul className="grid gap-3 lg:grid-cols-2">{forYou.map(t => <TaskCard key={t.key} task={t} />)}</ul>}
+            <Note tone="warn">Брифът не се зареди. Опреснете страницата.</Note>
           </>
         )}
       </section>
