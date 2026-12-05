@@ -70,6 +70,9 @@ export interface ErpNetComment {
   text: string
 }
 
+/** Separates the paid bill from the card data printed under it. */
+export const SLIP_SEPARATOR = '-'.repeat(34)
+
 export function isCommentItem(item: unknown): item is ErpNetComment {
   const t = (item as { type?: unknown } | null)?.type
   return t === 'comment' || t === 'footer-comment'
@@ -189,9 +192,11 @@ export function buildReceiptRequest(args: {
     .map(t => t.replace(/[\r\n\t]+/g, ' ').trimEnd())
     .filter(Boolean)
     .map((text): ErpNetComment => ({ type: 'footer-comment', text }))
+  // A line between the payment and the card data, so the bill's end is plain (Владимир 05.12).
+  const footer = comments.length ? [{ type: 'footer-comment', text: SLIP_SEPARATOR } as ErpNetComment, ...comments] : []
   return {
     uniqueSaleNumber: args.unp,
-    items: [...items(args.lines), ...comments],
+    items: [...items(args.lines), ...footer],
     // The whole sum in one payment type: the till takes cash or card, not both.
     payments: [{ amount: receiptTotal(args.lines), paymentType: args.paymentType ?? args.payment }],
     ...operatorFields(args.operator, args.operatorPassword),
