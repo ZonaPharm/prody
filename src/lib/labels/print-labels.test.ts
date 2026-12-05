@@ -9,7 +9,7 @@ describe('productLabel', () => {
       barcode: null, internal_barcode: '2000000000015', sku: 'K-1',
     })).toEqual({
       key: 'p1', name: 'Крем', description: 'Нощен крем', price: 12.5,
-      code: '2000000000015', source: '', count: 1, priceOnly: false, options: DEFAULT_LABEL_OPTIONS,
+      code: '2000000000015', source: '', count: 1, priceOnly: false, importer: '', options: DEFAULT_LABEL_OPTIONS,
     })
   })
 
@@ -64,5 +64,14 @@ describe('labelMeta', () => {
   })
   it('keeps the delivery and says when there is no barcode', () => {
     expect(labelMeta({ source: 'Д-000029', code: '' }, '1,00 €')).toBe('Д-000029 · без баркод · 1,00 €')
+  })
+})
+
+describe('the importer on the label', () => {
+  it('is printed only when the product is set to, as „Вносител: …“', () => {
+    const p = { id: 'p9', name: 'Крем', price: 1, importer: ' Арома  ЕООД ' }
+    expect(productLabel(p).importer).toBe('')
+    expect(productLabel({ ...p, label_options: { importer: true } }).importer).toBe('Вносител: Арома ЕООД')
+    expect(productLabel({ id: 'p10', name: 'Крем', price: 1, label_options: { importer: true } }).importer).toBe('')
   })
 })

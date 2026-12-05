@@ -34,6 +34,8 @@ export type Task = {
   cta?: string
   /** „Поемам“: this task can be taken on one's own name (migration 20261209_task_claims). */
   claim?: TaskClaim
+  /** Past the CEO's deadline: „След срока с 5 ч.“ in red (reminded every morning). */
+  overdue?: string
 }
 
 /** label = delivery, pack = trip, store = shipment, problem = signal. */
@@ -62,6 +64,19 @@ export function withClaims(tasks: Task[], rows: ClaimRow[]): Task[] {
     const r = by.get(`${t.claim.kind}:${t.claim.ref}`)
     return { ...t, claim: { ...t.claim, by: r?.user_id ?? null, byName: r ? r.name ?? '—' : null } }
   })
+}
+
+/**
+ * Marks the cards past the CEO's deadline (`over`: hours past it, by
+ * `${claim.kind}:${claim.ref}`): late, to the top, with how much.
+ */
+export function withOverdue(tasks: Task[], over: Map<string, number>, hours: (h: number) => string): Task[] {
+  if (over.size === 0) return tasks
+  return sortTasks(tasks.map(t => {
+    const h = t.claim ? over.get(`${t.claim.kind}:${t.claim.ref}`) : undefined
+    if (h === undefined) return t
+    return { ...t, tone: t.tone === 'problem' ? t.tone : 'late', overdue: `След срока с ${hours(h)}` }
+  }))
 }
 
 /** Cards that ask for something (not "coming"): the count in the menu. */

@@ -3,7 +3,7 @@ import { sofiaToday } from '@/lib/date-utils'
 import { HELP_MIN, helpTitle, meetingCancelledText, meetingHelpText, meetingInvitedText, meetingsAreaOf, meetingsHref, newRoomName, type Meeting } from './meetings'
 
 /**
- * Reads and writes of „Срещи“ (migration 20261210_meetings). The tables are for
+ * Reads and writes of „Срещи“ (migration 20261212_meetings). The tables are for
  * the server only, so everything goes through the service-role client and is
  * filtered here to what the person may see.
  */
@@ -11,7 +11,7 @@ import { HELP_MIN, helpTitle, meetingCancelledText, meetingHelpText, meetingInvi
 type Db = any
 
 const BASE = 'id, title, notes, starts_at, duration_min, room, audience, created_by, cancelled_at, creator:users!meetings_created_by_fkey(display_name)'
-// `record` comes with migration 20261211_meeting_recordings.
+// `record` comes with migration 20261213_meeting_recordings.
 const SELECT = `${BASE}, record`
 
 function toMeeting(r: any): Meeting {
@@ -244,7 +244,7 @@ export async function cancelMeeting(admin: Db, meeting: Meeting, by: string): Pr
 }
 
 // ---------------------------------------------------------------------------
-// Записи (migration 20261211_meeting_recordings)
+// Записи (migration 20261213_meeting_recordings)
 // ---------------------------------------------------------------------------
 
 export type Recording = {

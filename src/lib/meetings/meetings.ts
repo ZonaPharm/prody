@@ -32,7 +32,7 @@ export type Meeting = {
   created_by: string
   creator_name?: string | null
   cancelled_at: string | null
-  /** Start recording when an admin enters (migration 20261211_meeting_recordings). */
+  /** Start recording when an admin enters (migration 20261213_meeting_recordings). */
   record?: boolean
 }
 

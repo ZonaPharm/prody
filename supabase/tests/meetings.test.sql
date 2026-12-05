@@ -1,4 +1,4 @@
--- Tests for migration 20261210_meetings („Срещи“). Run against STAGING first,
+-- Tests for migration 20261212_meetings („Срещи“). Run against STAGING first,
 -- after the migration, in the SQL Editor. Every made-up row is created inside a
 -- sub-transaction that is rolled back, so nothing stays.
 -- Every row should read passed = true (8 rows, then 5 more for the recordings).
@@ -73,7 +73,7 @@ select * from (values
      'select 1') like 'ERR 23514%')
 ) as t(test, passed);
 
--- Записи (migration 20261211_meeting_recordings). Every row should read passed = true (5 rows).
+-- Записи (migration 20261213_meeting_recordings). Every row should read passed = true (5 rows).
 select * from (values
   ('R1 recordings are for the server only',
    not has_table_privilege('authenticated', 'public.meeting_recordings', 'select')

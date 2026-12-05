@@ -10,8 +10,8 @@ import { cn } from '@/lib/utils'
 /**
  * „Поемам“ (Владимир, 2026-12-04): take a task on one's own name, so it is clear
  * who has it. Someone else may take it over (the first one is away); only who
- * has it can let it go, and only while it is open. No reminders: the CEO sees
- * on „Развитие“ who let it wait.
+ * has it can let it go, and only while it is open. The CEO sees on „Развитие“
+ * who let it wait; past the deadline whoever has it is reminded every morning.
  */
 export function ClaimControl({ claim, me, className }: { claim: TaskClaim; me: string; className?: string }) {
   const router = useRouter()

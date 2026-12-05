@@ -1,7 +1,7 @@
 import { labelCode } from '@/lib/barcodes'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
 import { plainText } from '@/lib/labels/sheet'
-import { labelBodyText, labelOptionsOf, type LabelOptions } from '@/lib/labels/options'
+import { importerLine, labelBodyText, labelOptionsOf, type LabelOptions } from '@/lib/labels/options'
 
 /** One kind of label on the sheet page, with how many of it to print. */
 export type PrintLabel = {
@@ -16,6 +16,8 @@ export type PrintLabel = {
   count: number
   /** "Само цена": a small sticker with the price only, two to a cell (lib/labels/cells). */
   priceOnly: boolean
+  /** The „Вносител: …“ line when the product prints it, else ''. */
+  importer: string
   /** The product's label settings (products.label_options); the defaults print as before. */
   options: LabelOptions
 }
@@ -33,6 +35,7 @@ type ProductRow = {
   sku?: string | null
   label_kind?: string | null
   label_options?: unknown
+  importer?: string | null
 }
 
 function face(p: ProductRow | null | undefined) {
@@ -48,6 +51,7 @@ function face(p: ProductRow | null | undefined) {
     }, options),
     price: p?.price == null ? null : Number(p.price),
     code: labelCode(p ?? {}),
+    importer: options.importer ? importerLine(p?.importer) : '',
     // Without the column (old database) a full label, as printed so far.
     priceOnly: p?.label_kind === 'price',
     options,
