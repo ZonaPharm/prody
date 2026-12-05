@@ -65,6 +65,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const [submitting, setSubmitting] = useState(false)
   // "Замествате ли днес в …?" (src/lib/pos/cover.ts): the payment method waiting for the answer.
   const [coverAsk, setCoverAsk] = useState<string | null>(null)
+  // A card terminal not wired to the касов апарат: the seller charges it first, then prints.
+  const [cardAsk, setCardAsk] = useState<number | null>(null)
 
   // Standing in somewhere today: the till opens on that store.
   useEffect(() => {
@@ -154,6 +156,10 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
     setShowPaymentPopup(false)
     if (fiscal.enabled) {
+      if (method === 'card' && !fiscalDevice?.card_terminal) {
+        setCardAsk(receiptTotal(cartLines(cart.items)))
+        return
+      }
       setSubmitting(true)
       try { await printAndRecord(method as 'cash' | 'card') } finally { setSubmitting(false) }
       return
@@ -292,7 +298,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
       <DailyHintsDialog
         hints={dailyHints.hints}
-        open={dailyHints.open && !coverAsk && !showPaymentPopup && printState.phase === 'idle'}
+        open={dailyHints.open && !coverAsk && cardAsk === null && !showPaymentPopup && printState.phase === 'idle'}
         onClose={dailyHints.close}
       />
 
@@ -327,6 +333,29 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           </div>
         </div>
       )}
+      <Dialog open={cardAsk !== null} onOpenChange={o => { if (!o) setCardAsk(null) }}>
+        <DialogContent className="sm:max-w-md" data-testid="card-first">
+          <DialogHeader>
+            <DialogTitle>Първо платете на терминала</DialogTitle>
+          </DialogHeader>
+          <Note tone="info">
+            Въведете <b className="tabular-nums">{(cardAsk ?? 0).toFixed(2)} €</b> на терминала за карти и изчакайте плащането да мине. После натиснете „Платено, печатай бон“.
+          </Note>
+          <div className="flex flex-col gap-2 pt-2 sm:flex-row-reverse">
+            <Button className="h-11 sm:flex-1" data-testid="card-paid" onClick={async () => {
+              setCardAsk(null)
+              setSubmitting(true)
+              try { await printAndRecord('card') } finally { setSubmitting(false) }
+            }}>
+              Платено, печатай бон
+            </Button>
+            <Button variant="outline" className="h-11 sm:flex-1" onClick={() => setCardAsk(null)}>
+              Отказ
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={coverAsk !== null} onOpenChange={o => { if (!o) setCoverAsk(null) }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
