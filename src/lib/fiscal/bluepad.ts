@@ -233,41 +233,87 @@ export function tlvText(b: Uint8Array | undefined): string | null {
 }
 
 
-/** Lines of the card slip printed on the fiscal receipt (like Mistral does), at most `width` characters each. */
+/**
+ * The card slip as Mistral prints it on the fiscal receipt and on the служебен бон,
+ * from the terminal's receipt data (tags read from a real payment, 05.12.2026):
+ *   DF31 merchant, DF30 city, DF2F address, DF29 post code, DF2E store, DF28 phone,
+ *   9F41 No, 9F1C terminal, DF00 card type, DF0A masked card number, 81 + DF27 amount,
+ *   DF08 AC, DF07 RRN, DF61 (as 4 digits) / 9F16 merchant ID / DF62, 9F06 AID,
+ *   9F26 cryptogram, 9A + 9F21 date and time.
+ * Read from a contactless Mastercard (the only sample): DF25 = 0001 is taken as
+ * contactless and DF12 = 0000 as "no signature"; other values print no such line.
+ */
 export function cardSlipLines(
   result: PaymentResult,
   receipt: Map<string, Uint8Array> | null,
   opts: { width?: number; now?: Date } = {},
 ): string[] {
-  // ErpNet.FP cuts DP-150 comment lines at 36 characters (CommentTextMaxLength).
-  const width = opts.width ?? 36
+  // Mistral's lines are 34 characters between the '#' signs; ErpNet.FP allows 36.
+  const width = opts.width ?? 34
   const tags = receipt ?? new Map<string, Uint8Array>()
-  const fit = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, width)
+  const text = (tag: string) => tlvText(tags.get(tag))
+  const cut = (x: string) => x.replace(/\s+/g, ' ').trim().slice(0, width)
   const pair = (a: string, b: string) => {
-    if (!a || !b) return fit(a || b)
+    if (!a || !b) return cut(a || b)
     const gap = width - a.length - b.length
-    return gap >= 1 ? a + ' '.repeat(gap) + b : fit(`${a} ${b}`)
+    return gap >= 1 ? a + ' '.repeat(gap) + b : cut(`${a} ${b}`)
   }
-  const lines: string[] = ['ПЛАЩАНЕ С КАРТА']
-  const tid = tlvText(tags.get('9F1C'))
+  const center = (x: string) => {
+    const t = cut(x)
+    return ' '.repeat(Math.floor((width - t.length) / 2)) + t
+  }
+  const stars = '*'.repeat(width)
+  const lines: string[] = []
+
+  const merchant = text('DF31')
+  if (merchant) lines.push(stars, center(merchant), stars)
+  for (const tag of ['DF30', 'DF2F', 'DF29', 'DF2E', 'DF28']) {
+    const v = text(tag)
+    if (v) lines.push(cut(v))
+  }
+  if (lines.length) lines.push(stars, stars, stars)
+  else lines.push('ПЛАЩАНЕ С КАРТА')
+
   const seqTag = tags.get('9F41')
   const seq = seqTag ? slipSeq(seqTag) : result.seqText
-  if (seq || tid) lines.push(pair(seq ? `No ${seq}` : '', tid ? `Терм. ${tid}` : ''))
-  const amount = result.amount ?? 0
-  lines.push(pair('Сума', `EUR ${(amount / 100).toFixed(2)}`))
-  if (result.authCode || result.rrn) lines.push(pair(result.authCode ? `AC ${result.authCode}` : '', result.rrn ? `RRN ${result.rrn}` : ''))
+  const tid = text('9F1C')
+  if (seq || tid) lines.push(pair(seq ? `NO ${seq}` : '', tid ? `Терминал: ${tid}` : ''))
+  const cardType = text('DF00')
+  if (cardType) lines.push(cut(cardType))
+  const pan = text('DF0A')
+  if (pan) lines.push(cut(`Карта: ${pan}`))
   const aid = tags.get('9F06')
-  if (aid && aid.length >= 5) lines.push(fit(`AID ${bcdDigits(aid).toUpperCase()}`))
+  const aidHex = aid ? bcdDigits(aid).toUpperCase() : ''
+  const iface = tags.get('DF25')
+  if (iface && bcdDigits(iface) === '0001') {
+    lines.push(aidHex.startsWith('A000000004') ? 'PAYPASS Contactless' : aidHex.startsWith('A000000003') ? 'VISA Contactless' : 'Contactless')
+  }
+  const cents = readU32(tags.get('81')) ?? result.amount ?? 0
+  const currency = text('DF27') ?? 'EUR'
+  lines.push(pair('СУМА', `${currency} ${(cents / 100).toFixed(2)}`))
+  const sign = tags.get('DF12')
+  if (sign && bcdDigits(sign) === '0000') lines.push(center('НЕ СЕ ИЗИСКВА ПОДПИС!'))
+  const ac = text('DF08') ?? result.authCode
+  const rrn = text('DF07') ?? result.rrn
+  if (ac || rrn) lines.push(pair(ac ? `AC ${ac}` : '', rrn ? `RRN# ${rrn}` : ''))
+  const batch = tags.get('DF61')
+  const mid = text('9F16')
+  const host = text('DF62')
+  const ref = [batch?.length ? String(batch.reduce((n, b) => n * 256 + b, 0)).padStart(4, '0') : null, mid, host].filter(Boolean)
+  if (ref.length) lines.push(cut(ref.join(' / ')))
+  if (aidHex.length >= 10) lines.push(cut(aidHex))
+  const crypt = tags.get('9F26')
+  if (crypt?.length === 8) lines.push(bcdDigits(crypt).toUpperCase())
   const date = tags.get('9A')
   const time = tags.get('9F21')
   if (date?.length === 3) {
     const d = bcdDigits(date)
     const t = time?.length === 3 ? bcdDigits(time) : null
-    lines.push(fit(`${d.slice(4, 6)}/${d.slice(2, 4)}/20${d.slice(0, 2)}${t ? ` ${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}` : ''}`))
+    lines.push(pair(`${d.slice(4, 6)}/${d.slice(2, 4)}/20${d.slice(0, 2)}`, t ? `${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}` : ''))
   } else if (opts.now) {
     const n = opts.now
     const p = (x: number) => String(x).padStart(2, '0')
-    lines.push(`${p(n.getDate())}/${p(n.getMonth() + 1)}/${n.getFullYear()} ${p(n.getHours())}:${p(n.getMinutes())}`)
+    lines.push(pair(`${p(n.getDate())}/${p(n.getMonth() + 1)}/${n.getFullYear()}`, `${p(n.getHours())}:${p(n.getMinutes())}`))
   }
   return lines.map(l => l.trimEnd().slice(0, width)).filter(Boolean)
 }
