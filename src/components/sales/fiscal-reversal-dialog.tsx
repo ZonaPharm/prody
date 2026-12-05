@@ -6,8 +6,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Hint, Meta, Note } from '@/components/ui/text'
 import { BridgeError, printReceipt } from '@/lib/fiscal/bridge'
-import { buildReversalRequest, REVERSAL_REASON_LABEL, type PaymentMethod, type ReceiptLine, type ReversalReason, type VatGroup } from '@/lib/fiscal/erpnet'
+import { buildReversalRequest, operatorErrorAllowed, operatorErrorDeadline, REVERSAL_REASON_LABEL, type PaymentMethod, type ReceiptLine, type ReversalReason, type VatGroup } from '@/lib/fiscal/erpnet'
 import type { TillDevice } from '@/lib/fiscal/server'
+import { sofiaToday } from '@/lib/date-utils'
 
 type Prepared = {
   device: TillDevice
@@ -102,11 +103,16 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
             <Meta>Бон № {step.p.original.receiptNumber} · УНП {step.p.original.unp}</Meta>
             <fieldset className="space-y-2" disabled={step.s === 'printing'}>
               <legend className="mb-1 text-sm font-medium">Причина</legend>
-              {(Object.keys(REVERSAL_REASON_LABEL) as ReversalReason[]).map(r => (
-                <label key={r} className="flex h-10 items-center gap-2 rounded-md border px-3 text-sm">
-                  <input type="radio" name="reason" checked={reason === r} onChange={() => setReason(r)} /> {REVERSAL_REASON_LABEL[r]}
-                </label>
-              ))}
+              {(Object.keys(REVERSAL_REASON_LABEL) as ReversalReason[]).map(r => {
+                // Н-18 чл. 31, ал. 4: operator error only until the 7th of the next month.
+                const late = r === 'operator-error' && !operatorErrorAllowed(step.p.original.receiptDateTime, sofiaToday())
+                return (
+                  <label key={r} className={`flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm ${late ? 'opacity-60' : ''}`}>
+                    <input type="radio" name="reason" disabled={late} checked={reason === r} onChange={() => setReason(r)} />
+                    <span>{REVERSAL_REASON_LABEL[r]}{late && <> (само до {operatorErrorDeadline(step.p.original.receiptDateTime)?.split('-').reverse().join('.')})</>}</span>
+                  </label>
+                )
+              })}
             </fieldset>
             <Hint small>Сторно бонът се печата на касовия апарат на магазина. После продажбата се сторнира и бройките се връщат.</Hint>
             {step.p.payment === 'card' && step.p.device.card_terminal && (

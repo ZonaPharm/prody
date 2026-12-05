@@ -22,6 +22,23 @@ export const TAX_GROUP: Record<VatGroup, number> = { 'А': 1, 'Б': 2, 'В': 3, 
 export type PaymentMethod = 'cash' | 'card'
 export type ReversalReason = 'operator-error' | 'refund' | 'tax-base-reduction'
 
+/**
+ * Н-18, чл. 31, ал. 4: a сторно for an operator error is made at the latest on the
+ * 7th of the month after the receipt. Dates as YYYY-MM-DD (the receipt's own time).
+ */
+export function operatorErrorDeadline(receiptDateTime: string): string | null {
+  const m = /^(\d{4})-(\d{2})/.exec(receiptDateTime || '')
+  if (!m) return null
+  let y = Number(m[1]); let mo = Number(m[2]) + 1
+  if (mo > 12) { mo = 1; y += 1 }
+  return `${y}-${String(mo).padStart(2, '0')}-07`
+}
+
+export function operatorErrorAllowed(receiptDateTime: string, today: string): boolean {
+  const deadline = operatorErrorDeadline(receiptDateTime)
+  return deadline === null || today <= deadline
+}
+
 export const REVERSAL_REASON_LABEL: Record<ReversalReason, string> = {
   'operator-error': 'Грешка на продавача',
   refund: 'Връщане на стока',

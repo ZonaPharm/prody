@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType } from './erpnet'
+import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed } from './erpnet'
 
 const UNP = 'DT279013-0001-0000042'
 
@@ -134,5 +134,13 @@ describe('devicePaymentType (card terminal wired to the device)', () => {
       paymentType: devicePaymentType('card', { card_terminal: true, model: 'DP-150' }),
     })
     expect(r.payments).toEqual([{ amount: 8.18, paymentType: 'reserved1' }])
+  })
+})
+
+describe('operatorErrorAllowed (Н-18 чл. 31 ал. 4)', () => {
+  it('until the 7th of the next month', () => {
+    expect(operatorErrorAllowed('2026-12-05T15:15:12', '2027-01-07')).toBe(true)
+    expect(operatorErrorAllowed('2026-12-05T15:15:12', '2027-01-08')).toBe(false)
+    expect(operatorErrorAllowed('2026-11-30T23:00:00', '2026-12-07')).toBe(true)
   })
 })
