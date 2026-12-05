@@ -169,7 +169,7 @@ export function receiptFromRequest(request: Record<string, any>, info: { kind: '
   let total = 0
   const comments: string[] = []
   for (const item of (request?.items ?? []) as any[]) {
-    if (item?.type === 'comment') { comments.push(String(item.text ?? '')); continue }
+    if (item?.type === 'comment' || item?.type === 'footer-comment') { comments.push(String(item.text ?? '')); continue }
     const qty = Number(item?.quantity ?? 1)
     const price = Number(item?.unitPrice ?? 0)
     const sum = Math.round(qty * price * 100) / 100

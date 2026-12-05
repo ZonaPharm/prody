@@ -1,4 +1,5 @@
 import { slipDetails, type KlenDocType } from './klen'
+import { isCommentItem } from './erpnet'
 
 /**
  * Server side of the electronic copies: the receipt behind a sale and a store's day
@@ -149,7 +150,7 @@ export async function fiscalDay(admin: Admin, storeId: string, date: string): Pr
     sales.count++
     if (r.payment_method === 'card') {
       sales.card += cents(r.amount)
-      const comments = ((r.request?.items ?? []) as any[]).filter(i => i?.type === 'comment').map(i => String(i.text ?? ''))
+      const comments = ((r.request?.items ?? []) as any[]).filter(isCommentItem).map(i => String(i.text ?? ''))
       cardPayments.push({ printed_at: r.printed_at, amount: Number(r.amount), receipt_number: r.receipt_number, ...slipDetails(comments) })
     } else {
       sales.cash += cents(r.amount)
