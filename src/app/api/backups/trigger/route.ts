@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { runBackup } from '@/lib/backup'
 import { runIntegrityCheck, integritySummaryHtml, sendIntegrityAlert } from '@/lib/integrity-check'
+import { logAction } from '@/lib/audit'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -21,6 +22,7 @@ export async function POST() {
   const result = await runBackup(integritySummaryHtml(integrity))
   await sendIntegrityAlert(integrity)
 
+  await logAction({ action: 'backup_manual', userId: user.id, details: `Ръчен бекъп: ${result.status}` })
   const statusCode = result.status === 'error' ? 500 : result.status === 'partial' ? 500 : 200
   return NextResponse.json({ ...result, integrity }, { status: statusCode })
 }

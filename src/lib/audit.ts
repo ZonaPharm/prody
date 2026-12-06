@@ -35,11 +35,18 @@ export async function logAuth(entry: Omit<LogEntry, 'type'>) {
 async function insertLog(entry: LogEntry) {
   try {
     const admin = createAdminClient()
+    // Callers that know only the id (the CEO, leave and meeting routes) still get
+    // a name in the log: it is what the „Логове“ screen shows.
+    let userName = entry.userName || null
+    if (entry.userId && !userName) {
+      const { data } = await (admin.from('users') as any).select('display_name').eq('id', entry.userId).maybeSingle()
+      userName = data?.display_name || null
+    }
     const { error } = await (admin.from('audit_logs') as any).insert({
       type: entry.type,
       action: entry.action,
       user_id: entry.userId || null,
-      user_name: entry.userName || null,
+      user_name: userName,
       entity_type: entry.entityType || null,
       entity_id: entry.entityId || null,
       details: entry.details || null,

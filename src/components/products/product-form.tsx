@@ -99,6 +99,20 @@ interface ProductFormProps {
 
 export type ProductFormTab = 'info' | 'about' | 'label' | 'website'
 
+/**
+ * One line in „Логове“ for a saved product, with who saved it. The product is
+ * written from the browser, but the log takes the name from the session on the
+ * server (/api/audit-logs). Best effort: the save never waits on it or fails by it.
+ */
+function logProduct(action: 'create_product' | 'update_product', entityId: string) {
+  fetch('/api/audit-logs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, entityId }),
+    keepalive: true,
+  }).catch(() => {})
+}
+
 export default function ProductForm({ initialData, categories, inDelivery, initialTab, afterSaveHref }: ProductFormProps) {
   const router = useRouter()
   const lineTexts = inDelivery ? newProductTexts(inDelivery.target ?? 'delivery') : null
@@ -331,7 +345,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         if (error) throw error
         productId = initialData.id
         // Audit: update product
-        supabase.from('audit_logs').insert({ type: 'action', action: 'update_product', details: payload.name, entity_id: productId } as any).then(() => {})
+        logProduct('update_product', productId)
       } else {
         const insert = () => (supabase.from('products') as any).insert(payload).select('id').single()
         let { data, error } = await insert()
@@ -340,7 +354,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         if (error) throw error
         productId = data.id
         // Audit: create product
-        supabase.from('audit_logs').insert({ type: 'action', action: 'create_product', details: payload.name, entity_id: productId } as any).then(() => {})
+        logProduct('create_product', productId)
       }
 
       // Delete individually removed images from storage and DB

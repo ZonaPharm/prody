@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { leaveFailure, leaveGate } from '@/lib/leave/api'
+import { logAction } from '@/lib/audit'
 
 /** „Кой кого замества“: the CEO sets one person's list of substitutes, in order. */
 const schema = z.object({
@@ -22,5 +23,6 @@ export async function PUT(request: Request) {
     p_ceo: gate.userId,
   })
   if (error) return leaveFailure('set_leave_substitutes', error)
+  await logAction({ action: 'leave_substitutes_set', userId: gate.userId, metadata: { for_user: body.data.user_id, substitutes: body.data.substitute_ids } })
   return NextResponse.json({ success: true, count: data })
 }
