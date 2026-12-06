@@ -54,6 +54,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const router = useRouter()
   const { toast } = useToast()
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
+  // Sales recorded on this screen: the product list empties its search after each one.
+  const [saleCount, setSaleCount] = useState(0)
   const [selectedStoreId, setSelectedStoreId] = useState(defaultStoreId)
 
   const handleStoreChange = (storeId: string) => {
@@ -62,8 +64,6 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     params.set('store', storeId)
     router.push(`/record-sale?${params.toString()}`)
   }
-  const [paymentMethod, setPaymentMethod] = useState('')
-  const [showPaymentPopup, setShowPaymentPopup] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   // "Замествате ли днес в …?" (src/lib/pos/cover.ts): the payment method waiting for the answer.
   const [coverAsk, setCoverAsk] = useState<string | null>(null)
@@ -103,6 +103,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   /** The sale went through (recorded, or printed and queued): empty the cart. */
   const saleDone = () => {
     dispatch({ type: 'CLEAR' })
+    setSaleCount(n => n + 1)
     // Back in the home store: the standing-in is over for today.
     if (userId && selectedStoreId === homeStoreId) clearCover(coverStorage(), userId, sofiaToday())
   }
@@ -148,22 +149,18 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     dispatch({ type: 'SET_QTY', productId, qty })
   }
 
-  const handleSubmit = async (forcedMethod?: string) => {
+  // Cash or card is picked on the cart's own buttons, which also record the sale:
+  // one click, on the computer as on the phone (there used to be „Завърши
+  // продажба“ and then a second window asking how the customer pays).
+  const handleSubmit = async (method: string) => {
     if (cart.items.length === 0) return
-
-    const method = forcedMethod || paymentMethod
-    if (!method || !['cash', 'card'].includes(method)) {
-      setShowPaymentPopup(true)
-      return
-    }
+    if (!['cash', 'card'].includes(method)) return
 
     if (userId && needsCoverQuestion({ homeStoreId, storeId: selectedStoreId, confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) ?? assignedCoverStoreId })) {
-      setShowPaymentPopup(false)
       setCoverAsk(method)
       return
     }
 
-    setShowPaymentPopup(false)
     if (fiscal.enabled) {
       if (method === 'card' && !terminalOnDevice(fiscalDevice)) {
         setCardAsk(receiptTotal(cartLines(cart.items)))
@@ -234,6 +231,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             onAddToCart={handleAddToCart}
             outOfStock={outOfStock}
             inCart={inCart}
+            resetKey={saleCount}
           />
         </div>
         <div className="hidden lg:block fixed right-6 top-6 bottom-6 w-[380px]">
@@ -242,10 +240,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             onAdd={handleAdd}
             onRemove={handleRemove}
             onSetQty={handleSetQty}
-            onSubmit={handleSubmit}
+            onSubmit={method => handleSubmit(method)}
             submitting={submitting}
-            paymentMethod={paymentMethod}
-            onPaymentMethodChange={setPaymentMethod}
           />
         </div>
       </div>
@@ -276,6 +272,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           onAddToCart={handleAddToCart}
           outOfStock={outOfStock}
           inCart={inCart}
+          resetKey={saleCount}
         />
         <div className="fixed bottom-[var(--bottom-nav-h)] left-0 right-0 z-30">
           <CartBottomBar
@@ -308,41 +305,10 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
       <DailyHintsDialog
         hints={dailyHints.hints}
-        open={dailyHints.open && !coverAsk && cardAsk === null && !showPaymentPopup && printState.phase === 'idle'}
+        open={dailyHints.open && !coverAsk && cardAsk === null && printState.phase === 'idle'}
         onClose={dailyHints.close}
       />
 
-      {/* Payment method popup */}
-      {showPaymentPopup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setShowPaymentPopup(false)} />
-          <div className="relative bg-white rounded-xl shadow-2xl p-6 w-[300px] space-y-4">
-            <h3 className="text-lg font-bold text-center">Избери начин на плащане</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => handleSubmit('cash')}
-                className="p-4 rounded-lg border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition-colors text-center"
-              >
-                <div className="text-2xl mb-1">💵</div>
-                <div className="font-semibold">Кеш</div>
-              </button>
-              <button
-                onClick={() => handleSubmit('card')}
-                className="p-4 rounded-lg border-2 border-slate-200 hover:border-green-500 hover:bg-green-50 transition-colors text-center"
-              >
-                <div className="text-2xl mb-1">💳</div>
-                <div className="font-semibold">Карта</div>
-              </button>
-            </div>
-            <button
-              onClick={() => setShowPaymentPopup(false)}
-              className="w-full text-sm text-muted-foreground hover:text-foreground"
-            >
-              Отказ
-            </button>
-          </div>
-        </div>
-      )}
       <CardPaymentDialog
         amount={cardAsk}
         onClose={() => setCardAsk(null)}

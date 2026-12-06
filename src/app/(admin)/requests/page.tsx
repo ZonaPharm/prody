@@ -10,7 +10,7 @@ export default async function RequestsPage() {
 
   const [{ data: reqData }, { data: stores }, { data: products }] = await Promise.all([
     (supabase.from('stock_requests') as any)
-      .select('id, product_id, store_id, product:products(name), store:stores(name), requested_qty, status, notes, created_at')
+      .select('id, product_id, store_id, product:products(name), store:stores(name), requested_qty, status, notes, created_at, accepted_at, in_transit_at, delivered_at')
       .order('created_at', { ascending: false }).limit(100),
     supabase.from('stores').select('id, name, is_warehouse').eq('is_active', true).order('name'),
     supabase.from('products').select('id, name, price, quantity_on_hand').eq('status', 'active').order('name'),
@@ -26,6 +26,9 @@ export default async function RequestsPage() {
     status: r.status,
     notes: r.notes,
     created_at: r.created_at,
+    accepted_at: r.accepted_at,
+    in_transit_at: r.in_transit_at,
+    delivered_at: r.delivered_at,
   }))
 
   return (
