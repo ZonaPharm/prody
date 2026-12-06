@@ -3,6 +3,7 @@ import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import {
   buildProductHistory,
   type CorrectionRow,
+  type FixRow,
   type MovementRow,
   type ProductHistory,
   type SaleRow,
@@ -21,9 +22,10 @@ export type ProductHistoryResponse = ProductHistory & {
 export async function loadProductHistory(db: ReturnType<typeof createAdminClient>, productId: string): Promise<ProductHistoryResponse> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the generated types are out of date (CLAUDE.md)
   const q = db as any
-  const [movements, sales, corrections, batches, users, stores] = await Promise.all([
+  const [movements, sales, corrections, batches, users, stores, fixes] = await Promise.all([
+    // '*': fix_id comes with migration 20261217; before it the history still shows.
     fetchAll<MovementRow>(() => q.from('stock_movements')
-      .select('id, type, quantity, unit_cost, unit_price, store_id, source_store_id, sale_id, delivery_id, shipment_id, notes, created_by, created_at')
+      .select('*')
       .eq('product_id', productId)
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })),
@@ -46,6 +48,11 @@ export async function loadProductHistory(db: ReturnType<typeof createAdminClient
     fetchAll<{ id: string; name: string; is_active: boolean | null }>(() => q.from('stores')
       .select('id, name, is_active')
       .order('name', { ascending: true })),
+    // Before migration 20261217 there is no such table: no fixes yet.
+    fetchAll<FixRow>(() => q.from('stock_movement_fixes')
+      .select('id, kind, original_ids, store_id, to_store_id, old_qty, new_qty, reason, created_by, created_at')
+      .eq('product_id', productId)
+      .order('id', { ascending: true })).catch(() => [] as FixRow[]),
   ])
 
   const deliveryIds = [...new Set(movements.map(m => m.delivery_id).filter((x): x is string => !!x))]
@@ -74,6 +81,7 @@ export async function loadProductHistory(db: ReturnType<typeof createAdminClient
     movements,
     sales,
     corrections,
+    fixes,
     stockNow,
     lookups: {
       userName: id => (id ? userById.get(id) ?? null : null),

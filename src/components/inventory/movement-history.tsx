@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DateField } from '@/components/ui/date-field'
@@ -15,6 +16,7 @@ import {
   type HistoryKind,
 } from '@/lib/products/history'
 import type { ProductHistoryResponse } from '@/lib/products/history-load'
+import { FixMovementDialog } from './fix-movement-dialog'
 
 const PAGE = 50
 const ALL = 'all'
@@ -28,6 +30,7 @@ const KIND_TONE: Record<HistoryKind, string> = {
   transfer: 'bg-sky-50 text-sky-800 border-sky-200',
   correction: 'bg-amber-50 text-amber-900 border-amber-200',
   delivery_cancel: 'bg-slate-100 text-slate-700 border-slate-200',
+  fix: 'bg-orange-50 text-orange-900 border-orange-200',
   other: 'bg-slate-100 text-slate-700 border-slate-200',
 }
 
@@ -38,7 +41,12 @@ const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '
  * who, where, what and how many were left there after it. Sales are in too,
  * also the ones from before 30.08.2026 (src/lib/products/history.ts).
  */
-export function MovementHistory({ productId, refreshKey }: { productId: string; refreshKey: number }) {
+export function MovementHistory({ productId, refreshKey, onChanged }: {
+  productId: string
+  refreshKey: number
+  /** After a fix: the stock above and this list load again. */
+  onChanged?: () => void
+}) {
   const [data, setData] = useState<ProductHistoryResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [storeId, setStoreId] = useState(ALL)
@@ -46,6 +54,8 @@ export function MovementHistory({ productId, refreshKey }: { productId: string; 
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [shown, setShown] = useState(PAGE)
+  const router = useRouter()
+  const [fixing, setFixing] = useState<{ entry: HistoryEntry; where: string } | null>(null)
   // A new filter starts again from the first page.
   const refilter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setShown(PAGE) }
 
@@ -154,7 +164,13 @@ export function MovementHistory({ productId, refreshKey }: { productId: string; 
       ) : (
         <ul className="divide-y rounded-md border">
           {list.slice(0, shown).map(e => (
-            <HistoryRow key={e.key} entry={e} storeName={storeName} focusStore={storeId === ALL ? null : storeId} />
+            <HistoryRow
+              key={e.key}
+              entry={e}
+              storeName={storeName}
+              focusStore={storeId === ALL ? null : storeId}
+              onFix={where => setFixing({ entry: e, where })}
+            />
           ))}
         </ul>
       )}
@@ -164,14 +180,27 @@ export function MovementHistory({ productId, refreshKey }: { productId: string; 
           Покажи още {Math.min(PAGE, list.length - shown)}
         </Button>
       )}
+
+      {fixing && (
+        <FixMovementDialog
+          productId={productId}
+          entry={fixing.entry}
+          where={fixing.where}
+          stockNow={data.stockNow}
+          storeName={storeName}
+          onClose={() => setFixing(null)}
+          onFixed={() => { setFixing(null); onChanged?.(); router.refresh() }}
+        />
+      )}
     </div>
   )
 }
 
-function HistoryRow({ entry: e, storeName, focusStore }: {
+function HistoryRow({ entry: e, storeName, focusStore, onFix }: {
   entry: HistoryEntry
   storeName: (id: string | null) => string
   focusStore: string | null
+  onFix: (where: string) => void
 }) {
   const isMove = e.fromStoreId != null || e.toStoreId != null
   const where = isMove ? `${storeName(e.fromStoreId)} → ${storeName(e.toStoreId)}` : storeName(e.changes[0]?.storeId ?? null)
@@ -198,6 +227,21 @@ function HistoryRow({ entry: e, storeName, focusStore }: {
           {e.person && <span className="text-slate-700">{e.person}</span>}
         </div>
         {e.detail && <Meta className="mt-0.5 break-words">{e.detail}</Meta>}
+        {e.fixes.map((f, i) => (
+          <p key={i} className="mt-0.5 break-words text-xs text-orange-800">
+            Поправено: {f.person ?? '?'}, {sofiaDate(f.at)} {sofiaTime(f.at)}: {f.oldQty} → {f.newQty}
+            {f.newQty === 0 && e.fixable?.kind !== 'correction' ? ' (отменено)' : ''} · {f.reason}
+          </p>
+        ))}
+        {e.fixable && (
+          <button
+            type="button"
+            onClick={() => onFix(where)}
+            className="mt-1 text-xs font-medium text-sky-700 hover:underline"
+          >
+            Поправи
+          </button>
+        )}
         <p className="mt-0.5 text-slate-600 md:hidden">{where}</p>
       </div>
 
