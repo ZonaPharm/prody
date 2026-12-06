@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildProductHistory, filterHistory, type MovementRow, type SaleRow } from './history'
+import { buildProductHistory, filterHistory, fixPreview, type MovementRow, type SaleRow } from './history'
 
 const OFFICE = 'office'
 const VARNA = 'varna'
@@ -179,5 +179,92 @@ describe('filterHistory', () => {
 
   it('counts days in Sofia time (22:30 UTC on 1.12 is 2.12 in Sofia)', () => {
     expect(filterHistory(h.entries, { from: '2026-12-02', to: '2026-12-02' }).map(e => e.kind)).toEqual(['restock'])
+  })
+})
+
+describe('fixes', () => {
+  const T1 = '2026-12-01T08:00:00.000Z'
+  const T2 = '2026-12-02T08:00:00.000Z'
+  const T3 = '2026-12-03T08:00:00.000Z'
+
+  const restock = mv({ id: 'r1', type: 'restock', quantity: 10, store_id: VARNA, created_at: T1 })
+  const fixRows = [
+    mv({ id: 'x1', type: 'reversal', quantity: -9, store_id: VARNA, created_at: T2, fix_id: 'f1', notes: 'Беше 1' }),
+  ]
+  const fixes = [{
+    id: 'f1', kind: 'restock' as const, original_ids: ['r1'], store_id: VARNA, to_store_id: null,
+    old_qty: 10, new_qty: 1, reason: 'Беше 1', created_by: 'u1', created_at: T2,
+  }]
+  const h = buildProductHistory({ movements: [restock, ...fixRows], sales: [], corrections: [], fixes, stockNow: new Map([[VARNA, 1]]), lookups })
+
+  it('shows the fix as its own line and marks the original', () => {
+    expect(h.entries.map(e => e.kind)).toEqual(['fix', 'restock'])
+    const fix = h.entries[0]
+    expect(fix.title).toBe('Поправка')
+    expect(fix.detail).toBe('зареждане: 10 → 1 · Беше 1')
+    expect(fix.changes).toEqual([{ storeId: VARNA, qty: -9, after: 1 }])
+    expect(fix.fixable).toBeNull()
+    const original = h.entries[1]
+    expect(original.fixes).toEqual([{ person: 'Деси', at: T2, oldQty: 10, newQty: 1, reason: 'Беше 1' }])
+    expect(original.fixable).toEqual({ kind: 'restock', movementIds: ['r1'], current: 1, storeId: VARNA, toStoreId: null })
+    expect(h.gaps).toEqual([])
+    expect(h.stockNow).toEqual({ [VARNA]: 1 })
+  })
+
+  it('offers no fix on sales, deliveries or shipments', () => {
+    const d = buildProductHistory({
+      movements: [
+        mv({ type: 'restock', quantity: 5, store_id: OFFICE, delivery_id: 'd1', created_at: T1 }),
+        mv({ type: 'sell', quantity: -1, store_id: OFFICE, sale_id: 's1', created_at: T2 }),
+        mv({ type: 'transfer_out', quantity: -2, store_id: OFFICE, source_store_id: VARNA, shipment_id: 'sh1', created_at: T3 }),
+        mv({ type: 'transfer_in', quantity: 2, store_id: VARNA, source_store_id: OFFICE, shipment_id: 'sh1', created_at: T3 }),
+      ],
+      sales: [sale({ id: 's1', store_id: OFFICE, quantity: 1, created_at: T2 })], corrections: [], stockNow: new Map(), lookups,
+    })
+    expect(d.entries.map(e => e.fixable)).toEqual([null, null, null])
+  })
+
+  it('offers a fix on a plain transfer and a correction', () => {
+    const d = buildProductHistory({
+      movements: [
+        mv({ id: 'o', type: 'transfer_out', quantity: -4, store_id: OFFICE, source_store_id: VARNA, created_at: T1 }),
+        mv({ id: 'i', type: 'transfer_in', quantity: 4, store_id: VARNA, source_store_id: OFFICE, created_at: T1 }),
+        mv({ id: 'c', type: 'correction', quantity: -2, store_id: VARNA, created_at: T2 }),
+      ],
+      sales: [], corrections: [], stockNow: new Map(), lookups,
+    })
+    expect(d.entries[0].fixable).toEqual({ kind: 'correction', movementIds: ['c'], current: -2, storeId: VARNA, toStoreId: null })
+    expect(d.entries[1].fixable).toEqual({ kind: 'transfer', movementIds: ['o', 'i'], current: 4, storeId: OFFICE, toStoreId: VARNA })
+  })
+})
+
+describe('fixPreview', () => {
+  const name = (id: string | null) => ({ [OFFICE]: 'Офис', [VARNA]: 'Варна' } as Record<string, string>)[id ?? ''] ?? '?'
+  const restock = { kind: 'restock' as const, movementIds: ['r'], current: 10, storeId: VARNA, toStoreId: null }
+  const transfer = { kind: 'transfer' as const, movementIds: ['o', 'i'], current: 5, storeId: OFFICE, toStoreId: VARNA }
+
+  it('says what leaves and what is there now', () => {
+    expect(fixPreview(restock, 1, { [VARNA]: 12 }, name)).toEqual({ change: -9, text: 'Ще се извадят 9 бр. от Варна. Сега там има 12 бр.', blocked: false })
+  })
+
+  it('stops when the units are gone', () => {
+    const p = fixPreview(restock, 0, { [VARNA]: 3 }, name)
+    expect(p.blocked).toBe(true)
+    expect(p.text).toContain('Във Варна има 3 бр., а поправката трябва да вземе 10.')
+  })
+
+  it('adds without asking what is there', () => {
+    expect(fixPreview(restock, 12, {}, name)).toEqual({ change: 2, text: 'Ще се добавят 2 бр. във Варна.', blocked: false })
+  })
+
+  it('moves a transfer back or further', () => {
+    expect(fixPreview(transfer, 2, { [VARNA]: 5 }, name).text).toBe('Ще се върнат 3 бр. от Варна в Офис. Сега там има 5 бр.')
+    expect(fixPreview(transfer, 7, { [OFFICE]: 9 }, name).text).toBe('Ще се преместят още 2 бр. от Офис във Варна. Сега там има 9 бр.')
+  })
+
+  it('refuses no change and negative units', () => {
+    expect(fixPreview(restock, 10, {}, name).blocked).toBe(true)
+    expect(fixPreview(restock, -1, {}, name).blocked).toBe(true)
+    expect(fixPreview({ ...restock, kind: 'correction', current: -2 }, 0, {}, name)).toEqual({ change: 2, text: 'Ще се добавят 2 бр. във Варна.', blocked: false })
   })
 })

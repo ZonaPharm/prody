@@ -46,6 +46,7 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       restock: '📥 Зареждане',
       transfer: '🔄 Трансфер',
       stock_correction: '🧮 Корекция на наличност',
+      stock_fix: '🛠️ Поправено движение',
       request_create: '📋 Заявка',
       request_accept: '👍 Приета заявка',
       request_ship: '🚚 Изпратена заявка',
