@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody, rpcFailure } from '@/lib/deliveries/api'
 import { deliveriesActive } from '@/lib/deliveries/feature'
 import { isMissingDbObject } from '@/lib/ceo/gate'
+import { logAction } from '@/lib/audit'
 
 /**
  * „Поемам“ / „Пусни“ on a card in Задачи (migration 20261209_task_claims).
@@ -45,5 +46,6 @@ export async function POST(request: Request) {
   }
   if (data === 'closed') return NextResponse.json({ error: 'Задачата вече е свършена.', closed: true }, { status: 409 })
   if (data === 'not_yours') return NextResponse.json({ error: 'Задачата е поета от друг.' }, { status: 409 })
+  await logAction({ action: body.data.take ? 'task_claimed' : 'task_unclaimed', userId: profile.id, entityType: body.data.kind, entityId: body.data.ref })
   return NextResponse.json({ success: true })
 }

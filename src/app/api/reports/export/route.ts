@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { buildExportWorkbook } from '@/lib/export-reports'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { canSeeFigures } from '@/lib/reports/figures-access'
+import { logAction } from '@/lib/audit'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const buffer = await buildExportWorkbook({ type, from, to, store_id: store_id || null }, fetchSales)
+    await logAction({ action: 'report_exported', userId: user.id, details: `${type}: ${from} – ${to}`, metadata: store_id ? { store_id } : undefined })
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

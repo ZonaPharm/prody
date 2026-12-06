@@ -5,6 +5,7 @@ import { sendWeeklyReport } from '@/lib/email'
 import { sofiaToday } from '@/lib/date-utils'
 import { fetchAll } from '@/lib/fetch-all'
 import { canSeeFigures } from '@/lib/reports/figures-access'
+import { logAction } from '@/lib/audit'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
@@ -62,6 +63,7 @@ export async function POST(request: NextRequest) {
 
   try {
     await sendWeeklyReport(parsed, reportData, fetchSalesForExport)
+    await logAction({ action: 'report_emailed', userId: user.id, details: body.test_email ? 'Пробен отчет' : `Отчет до ${recipients.length} адреса` })
     return NextResponse.json({ sent: true })
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 })

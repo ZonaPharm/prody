@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
 import { isTaskKind, parseDeadline } from '@/lib/ceo/tasks-report'
 import { readDeadlines } from '@/lib/ceo/deadlines-db'
+import { logAction } from '@/lib/audit'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +52,7 @@ export async function PUT(request: Request) {
     const { error } = await admin.from('task_deadlines').delete().in('kind', clear)
     if (error) return NextResponse.json({ error: isMissingDbObject(error) ? MISSING : error.message }, { status: 500 })
   }
+  await logAction({ action: 'ceo_deadlines_set', userId: gate.userId, metadata: { set, clear } })
   try {
     return NextResponse.json({ deadlines: await readDeadlines(admin) })
   } catch {

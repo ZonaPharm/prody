@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
 import { ceoGate as ceoOrError } from '@/lib/ceo/gate'
+import { logAction } from '@/lib/audit'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,5 +33,6 @@ export async function PUT(request: Request) {
       error: missing ? 'Ключът още не е в базата: пуснете миграцията 20261202_ceo_role_turnover.sql' : error.message,
     }, { status: 500 })
   }
+  await logAction({ action: 'ceo_settings_changed', userId: gate.userId, details: body.adminsSeeFigures ? 'Админите виждат сумите' : 'Админите не виждат сумите' })
   return NextResponse.json({ adminsSeeFigures: body.adminsSeeFigures })
 }

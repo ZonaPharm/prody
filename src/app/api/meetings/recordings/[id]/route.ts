@@ -4,6 +4,7 @@ import { isUuid } from '@/lib/deliveries/api'
 import { canWatch, recordingsConfig, signedRecordingUrl } from '@/lib/meetings/recordings'
 import { getRecording, hideRecording, isInvited } from '@/lib/meetings/data'
 import { meetingsUser } from '@/lib/meetings/api-user'
+import { logAction } from '@/lib/audit'
 
 /** A link to watch one recording, valid for a few hours: admins, or who was invited. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -38,6 +39,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (!isUuid(id)) return NextResponse.json({ error: 'Няма такъв запис' }, { status: 404 })
   try {
     await hideRecording(createAdminClient(), id, me.id)
+    await logAction({ action: 'meeting_recording_removed', userId: me.id, userName: me.display_name ?? undefined, entityType: 'meeting_recording', entityId: id })
     return NextResponse.json({ success: true })
   } catch (e) {
     console.error('recording hide failed:', e instanceof Error ? e.message : JSON.stringify(e))

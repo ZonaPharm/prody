@@ -41,6 +41,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityType: 'trip',
     entityId: id,
     details: `Носи: ${carrierName(body.data.carrier)}`,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true })
 }

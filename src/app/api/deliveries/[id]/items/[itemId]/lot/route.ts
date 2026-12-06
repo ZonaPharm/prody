@@ -44,7 +44,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     entityType: 'delivery',
     entityId: id,
     details: `Партида ${data?.lot_number ?? '—'}, годен до ${data?.expiry_date ?? '—'}`,
-  }, gate.supabase as any)
+  })
 
   return NextResponse.json({ success: true, lot_number: data?.lot_number ?? null, expiry_date: data?.expiry_date ?? null })
 }

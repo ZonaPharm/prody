@@ -284,8 +284,8 @@ describe('delivery API routes', () => {
         p_lines: [{ item_id: ITEM, qty: 10 }, { item_id: PRODUCT, qty: 3 }],
         p_signals: [],
       })
-      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_saved', details: 'Д-000124' }), expect.anything())
-      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_received', details: '13 бр. в Офис, при въвеждането' }), expect.anything())
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_saved', details: 'Д-000124' }))
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_received', details: '13 бр. в Офис, при въвеждането' }))
     })
 
     it('a draft that cannot be saved is not received', async () => {
@@ -310,7 +310,7 @@ describe('delivery API routes', () => {
         received: 0,
         receive_error: 'Трябва да има точно един активен склад (обект с is_warehouse), а има 0',
       })
-      expect(mocks.logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_received' }), expect.anything())
+      expect(mocks.logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_received' }))
     })
 
     it('when the lines cannot be read, nothing is received and the answer says so', async () => {
