@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const { product_id, store_id, actual_quantity, reason, notes } = await request.json()
+  const { product_id, store_id, actual_quantity, expected_quantity, reason, notes } = await request.json()
 
   if (!product_id || !store_id || actual_quantity == null) {
     return NextResponse.json({ error: 'Липсват задължителни полета' }, { status: 400 })
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient()
 
     const { data: product } = await (admin.from('products') as any)
-      .select('name, quantity_on_hand')
+      .select('name')
       .eq('id', product_id)
       .single()
     if (!product) return NextResponse.json({ error: 'Продуктът не съществува' }, { status: 404 })
@@ -51,113 +51,53 @@ export async function POST(request: NextRequest) {
       .single()
     if (!store) return NextResponse.json({ error: 'Магазинът не съществува' }, { status: 404 })
 
-    // Sum current stock from batches
-    const { data: batches } = await (admin.from('stock_batches') as any)
-      .select('id, quantity_remaining, unit_cost')
-      .eq('product_id', product_id)
-      .eq('store_id', store_id)
-      .gt('quantity_remaining', 0)
-      .order('created_at', { ascending: true })
-
-    const systemTotal = (batches || []).reduce((sum: number, b: any) => sum + b.quantity_remaining, 0)
-    const diff = actual_quantity - systemTotal
-
-    if (diff === 0) {
-      return NextResponse.json({ error: 'Няма разлика в наличностите' }, { status: 400 })
-    }
-
-    let movementId: string | null = null
-
-    if (diff < 0) {
-      // Decrease: FIFO deduct from oldest batches
-      let remaining = Math.abs(diff)
-      for (const batch of (batches || [])) {
-        if (remaining <= 0) break
-        const take = Math.min(remaining, batch.quantity_remaining)
-        await (admin.from('stock_batches') as any)
-          .update({ quantity_remaining: batch.quantity_remaining - take })
-          .eq('id', batch.id)
-        remaining -= take
+    // One transaction under a lock (correct_stock, migration
+    // 20261217_stock_revision): the batches, the 'correction' movement, the
+    // stock_corrections row and the counter. The JS read-compute-write that was
+    // here lost any sale made between the read and the write. expected_quantity
+    // is what the screen showed; if a sale changed it since, the database
+    // refuses (40001) and the screen shows the new number.
+    const expected = Number.isInteger(expected_quantity) ? expected_quantity : null
+    const { data: row, error: rpcError } = await (admin as any).rpc('correct_stock', {
+      p_product: product_id,
+      p_store: store_id,
+      p_actual: actual_quantity,
+      p_reason: reason,
+      p_notes: notes || null,
+      p_user: user.id,
+      p_expected: expected,
+    })
+    if (rpcError) {
+      if (rpcError.code === '40001' || rpcError.code === '22023') {
+        return NextResponse.json({ error: rpcError.message, changed: rpcError.code === '40001' }, { status: rpcError.code === '40001' ? 409 : 400 })
       }
-
-      const { data: movement } = await (admin.from('stock_movements') as any)
-        .insert({
-          product_id,
-          store_id,
-          type: 'correction',
-          quantity: diff,
-          unit_cost: batches?.[0]?.unit_cost ?? 0,
-          notes: notes || null,
-          created_by: user.id,
-        })
-        .select('id')
-        .single()
-      movementId = movement?.id
-    } else {
-      // Increase: add to newest batch or create one
-      const newest = batches?.length > 0 ? batches[batches.length - 1] : null
-      if (newest) {
-        await (admin.from('stock_batches') as any)
-          .update({ quantity_remaining: newest.quantity_remaining + diff })
-          .eq('id', newest.id)
-      } else {
-        await (admin.from('stock_batches') as any)
-          .insert({
-            product_id,
-            store_id,
-            quantity_remaining: diff,
-            unit_cost: 0,
-          })
-      }
-
-      const { data: movement } = await (admin.from('stock_movements') as any)
-        .insert({
-          product_id,
-          store_id,
-          type: 'correction',
-          quantity: diff,
-          unit_cost: 0,
-          notes: notes || null,
-          created_by: user.id,
-        })
-        .select('id')
-        .single()
-      movementId = movement?.id
+      throw new Error(rpcError.message)
     }
-
-    // Record in stock_corrections
-    const { data: correction } = await (admin.from('stock_corrections') as any)
-      .insert({
-        product_id,
-        store_id,
-        movement_id: movementId,
-        old_quantity: systemTotal,
-        new_quantity: actual_quantity,
-        difference: diff,
-        reason,
-        notes: notes || null,
-        created_by: user.id,
-      })
-      .select('id, old_quantity, new_quantity, difference, reason, notes, created_at')
-      .single()
-
-    // Update product quantity_on_hand
-    await (admin.from('products') as any)
-      .update({ quantity_on_hand: product.quantity_on_hand + diff })
-      .eq('id', product_id)
+    const correction = row as {
+      id: string; old_quantity: number; new_quantity: number; difference: number
+      reason: string; notes: string | null; created_at: string
+    }
+    const systemTotal = correction.old_quantity
+    const diff = correction.difference
 
     // Audit log
     await logAction({
       action: 'stock_correction',
       userId: user.id,
       entityType: 'stock_correction',
-      entityId: correction?.id,
+      entityId: correction.id,
       details: `${product.name} @ ${store.name}: ${systemTotal} → ${actual_quantity} (${diff > 0 ? '+' : ''}${diff}) — ${reason}`,
     })
 
     return NextResponse.json({
       correction: {
-        ...correction,
+        id: correction.id,
+        old_quantity: correction.old_quantity,
+        new_quantity: correction.new_quantity,
+        difference: correction.difference,
+        reason: correction.reason,
+        notes: correction.notes,
+        created_at: correction.created_at,
         product_name: product.name,
         store_name: store.name,
         reason_label: REASON_LABELS[reason] || reason,

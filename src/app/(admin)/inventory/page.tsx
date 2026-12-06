@@ -1,6 +1,6 @@
 import { requireAdmin } from '@/lib/auth'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { InventoryClient } from './inventory-client'
+import { InventoryModes } from './inventory-modes'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,5 +14,5 @@ export default async function InventoryPage() {
     .eq('is_active', true)
     .order('name')
 
-  return <InventoryClient stores={(stores || []) as { id: string; name: string }[]} />
+  return <InventoryModes stores={(stores || []) as { id: string; name: string }[]} />
 }

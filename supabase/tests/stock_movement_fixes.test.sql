@@ -231,6 +231,37 @@ begin
   detail := v_def;
   return next;
 
+  -- F12 the nightly ledger check (stock_ledger_drift, from 20261217_stock_revision) stays at 0:
+  -- every batch change a fix makes has its own movement.
+  begin
+    insert into public.products (name, status, price, quantity_on_hand) values ('TEST fix', 'inactive', 1, 10) returning id into v_p;
+    insert into public.stock_batches (product_id, store_id, quantity_remaining, unit_cost, created_at)
+      values (v_p, v_a, 6, 2.00, '2026-01-01') returning id into v_batch;
+    insert into public.stock_movements (product_id, store_id, batch_id, type, quantity, unit_cost, created_by)
+      values (v_p, v_a, v_batch, 'restock', 10, 2.00, v_admin) returning id into v_m;
+    insert into public.stock_movements (product_id, store_id, batch_id, type, quantity, unit_cost, source_store_id, created_by)
+      values (v_p, v_a, v_batch, 'transfer_out', -4, 2.00, v_b, v_admin) returning id into v_sale;
+    insert into public.stock_batches (product_id, store_id, quantity_remaining, unit_cost, created_at)
+      values (v_p, v_b, 4, 2.00, '2026-01-02') returning id into v_batch;
+    insert into public.stock_movements (product_id, store_id, batch_id, type, quantity, unit_cost, source_store_id, created_by)
+      values (v_p, v_b, v_batch, 'transfer_in', 4, 2.00, v_a, v_admin) returning id into v_fix2;
+    v_ids := array[v_sale, v_fix2];
+    perform public.fix_stock_movements(array[v_m], 8, 'Бяха 8', v_admin);
+    perform public.fix_stock_movements(v_ids, 1, 'Пратени 1', v_admin);
+    perform public.fix_stock_movements(v_ids, 3, 'Пратени 3', v_admin);
+    select count(*) into v_qa from public.stock_ledger_drift() d where d.product_id = v_p;
+    select sum(quantity_remaining) filter (where store_id = v_a), sum(quantity_remaining) filter (where store_id = v_b)
+      into v_qb, v_qoh from public.stock_batches where product_id = v_p;
+    raise exception 'ROLLBACK';
+  exception when others then
+    test := 'F12 fixes leave no ledger drift';
+    if sqlerrm = 'ROLLBACK' then
+      passed := v_qa = 0 and v_qb = 5 and v_qoh = 3;
+      detail := format('drift_rows=%s from=%s to=%s', v_qa, v_qb, v_qoh);
+    else passed := false; detail := 'unexpected: ' || sqlerrm; end if;
+    return next;
+  end;
+
   -- F11 only service_role may run it.
   test := 'F11 EXECUTE only for service_role';
   passed := not has_function_privilege('anon', 'public.fix_stock_movements(uuid[], integer, text, uuid)', 'execute')
