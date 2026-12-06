@@ -7,6 +7,7 @@ import {
   type DeliveriesInput,
   type IntegrityInput,
   type IntegrityReport,
+  type LedgerDriftRow,
 } from '@/lib/integrity-rules'
 
 /**
@@ -29,7 +30,7 @@ export async function runIntegrityCheck(): Promise<IntegrityReport> {
     // finds its movement.
     const movementsFrom = new Date(now - 8 * 24 * 60 * 60 * 1000).toISOString()
 
-    const [products, batches, recentSales, movements, deliveries] = await Promise.all([
+    const [products, batches, recentSales, movements, deliveries, ledger] = await Promise.all([
       fetchAll<any>(() => (admin.from('products') as any)
         .select('id, name, status, quantity_on_hand').order('id')),
       fetchAll<any>(() => (admin.from('stock_batches') as any)
@@ -39,6 +40,7 @@ export async function runIntegrityCheck(): Promise<IntegrityReport> {
       fetchAll<any>(() => (admin.from('stock_movements') as any)
         .select('sale_id').not('sale_id', 'is', null).gte('created_at', movementsFrom).order('id')),
       loadDeliveries(admin, now),
+      loadLedger(admin),
     ])
 
     return evaluateIntegrity({
@@ -47,6 +49,8 @@ export async function runIntegrityCheck(): Promise<IntegrityReport> {
       recentSales,
       movementSaleIds: movements.map((m: any) => m.sale_id),
       deliveries,
+      ledgerDrift: ledger.drift,
+      storeNames: ledger.storeNames,
     })
   } catch (err: any) {
     return {
@@ -94,6 +98,27 @@ async function loadDeliveries(
       unavailable: (err as { message?: string } | null)?.message || 'неизвестна грешка',
       missingTables: isMissingTableError(err),
     }
+  }
+}
+
+/**
+ * stock_ledger_drift() and store names. Never throws: before the migration
+ * runs, the check is reported as not run instead of failing the others.
+ */
+async function loadLedger(
+  admin: ReturnType<typeof createAdminClient>,
+): Promise<{ drift: IntegrityInput['ledgerDrift']; storeNames: Record<string, string> }> {
+  try {
+    const [{ data, error }, { data: stores }] = await Promise.all([
+      (admin as any).rpc('stock_ledger_drift'),
+      (admin.from('stores') as any).select('id, name'),
+    ])
+    const storeNames: Record<string, string> = {}
+    for (const s of stores || []) storeNames[s.id] = s.name
+    if (error) return { drift: { unavailable: error.message || 'неизвестна грешка' }, storeNames }
+    return { drift: (data || []) as LedgerDriftRow[], storeNames }
+  } catch (err: any) {
+    return { drift: { unavailable: err?.message || 'неизвестна грешка' }, storeNames: {} }
   }
 }
 

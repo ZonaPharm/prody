@@ -32,7 +32,6 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createAdminClient()
-  const now = new Date().toISOString()
 
   // A sale with a касов бон is voided only with a сторно printed on the device
   // (GET /api/fiscal/reversal, then printed in the store's browser). The сторно is
@@ -78,45 +77,17 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Mark sale as voided
-  await (admin.from('sales') as any)
-    .update({ voided: true, voided_at: now, voided_by: user.id })
-    .eq('id', sale_id)
-
-  // Return stock: create a new batch with the sold quantity at 0 cost
-  const { data: batch } = await (admin.from('stock_batches') as any)
-    .insert({
-      product_id: sale.product_id,
-      store_id: sale.store_id,
-      quantity_remaining: sale.quantity,
-      unit_cost: 0,
-    })
-    .select('id')
-    .single()
-
-  if (batch) {
-    // Record void movement
-    await (admin.from('stock_movements') as any).insert({
-      product_id: sale.product_id,
-      store_id: sale.store_id,
-      batch_id: batch.id,
-      type: 'void',
-      quantity: sale.quantity,
-      unit_cost: 0,
-      unit_price: sale.sale_price,
-      sale_id: sale.id,
-      notes: 'Сторнирана продажба — връщане на склад',
-      created_by: user.id,
-    })
-  }
-
-  // Update product quantity_on_hand
-  const { data: prod } = await (admin.from('products') as any)
-    .select('quantity_on_hand').eq('id', sale.product_id).single()
-  if (prod) {
-    await (admin.from('products') as any)
-      .update({ quantity_on_hand: prod.quantity_on_hand + sale.quantity })
-      .eq('id', sale.product_id)
+  // Voided and the units returned in one transaction (void_sale, migration
+  // 20261217_stock_revision). It used to be three separate writes from here,
+  // unchecked: a double click returned the units twice, and a failed write
+  // left a voided sale whose stock never came back.
+  const { error: voidError } = await (admin as any).rpc('void_sale', { p_sale: sale_id, p_user: user.id })
+  if (voidError) {
+    if (voidError.code === '55000') {
+      return NextResponse.json({ error: 'Продажбата вече е сторнирана' }, { status: 400 })
+    }
+    console.error('void_sale failed:', JSON.stringify(voidError))
+    return NextResponse.json({ error: 'Сторното не можа да се запише' }, { status: 500 })
   }
 
   await logAction({

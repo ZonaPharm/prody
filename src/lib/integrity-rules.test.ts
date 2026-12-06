@@ -228,3 +228,36 @@ describe('deliveries', () => {
     })
   })
 })
+
+describe('stock_ledger', () => {
+  const drift = (d: number, product_id = 'p1') =>
+    ({ product_id, store_id: STORE.id, batches: 5, movements: 5 - d, baseline: 0, drift: d })
+
+  it('passes when the movements explain every batch', () => {
+    const report = evaluateIntegrity(input({ ledgerDrift: [] }))
+    expect(report.ok).toBe(true)
+    expect(report.findings).toEqual([])
+  })
+
+  it('does not run when the drift was not loaded', () => {
+    expect(evaluateIntegrity(input()).findings).toEqual([])
+  })
+
+  it('flags stock changed without a movement, with product and store names', () => {
+    const report = evaluateIntegrity(input({
+      ledgerDrift: [drift(-2), drift(1, 'p2')],
+      storeNames: { [STORE.id]: STORE.name },
+    }))
+    expect(report.ok).toBe(false)
+    expect(checksIn(report)).toEqual(['stock_ledger'])
+    expect(report.findings[0].title).toContain('2 продукта')
+    expect(report.findings[0].title).toContain('-1 бр.')
+    expect(report.findings[0].detail[1]).toBe('Продукт 1 @ Ботев: -2 бр.')
+  })
+
+  it('reports a check that could not run as a warning, not an error', () => {
+    const report = evaluateIntegrity(input({ ledgerDrift: { unavailable: 'function does not exist' } }))
+    expect(report.ok).toBe(true)
+    expect(checksIn(report)).toEqual(['stock_ledger_unavailable'])
+  })
+})

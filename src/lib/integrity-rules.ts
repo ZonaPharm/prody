@@ -33,6 +33,23 @@ export type IntegrityInput = {
    * back as a finding instead of failing the whole check.
    */
   deliveries?: DeliveriesInput | { unavailable: string; missingTables: boolean }
+  /**
+   * Product/store pairs whose batches no longer equal the sum of their stock
+   * movements (stock_ledger_drift(), migration 20261217_stock_revision). Left
+   * out, the check does not run; `{ unavailable }` says why.
+   */
+  ledgerDrift?: LedgerDriftRow[] | { unavailable: string }
+  /** Store names, for the ledger finding. */
+  storeNames?: Record<string, string>
+}
+
+export type LedgerDriftRow = {
+  product_id: string
+  store_id: string
+  batches: number
+  movements: number
+  baseline: number
+  drift: number
 }
 
 export type DeliveriesInput = {
@@ -80,6 +97,7 @@ export function evaluateIntegrity(input: IntegrityInput): IntegrityReport {
     ...checkStockMatchesBatches(input),
     ...checkNoNegativeBatches(input),
     ...checkSalesHaveMovements(input),
+    ...checkLedger(input),
     ...checkDeliveries(input),
   ]
 
@@ -163,6 +181,38 @@ function checkSalesHaveMovements({ recentSales, movementSaleIds }: IntegrityInpu
     detail: [
       'Продажбата е записана, но наличността в партидите не е намалена.',
       ...missing.slice(0, MAX_DETAIL_LINES).map(s => `продажба ${s.id}`),
+    ],
+  }]
+}
+
+/**
+ * Every change to a store's stock writes a movement. A pair whose batches moved
+ * without one (a manual fix in the SQL editor, a path that skipped its
+ * movement, a restore) is stock nobody can explain from the history.
+ */
+function checkLedger({ ledgerDrift, products, storeNames }: IntegrityInput): Finding[] {
+  if (!ledgerDrift) return []
+  if (!Array.isArray(ledgerDrift)) {
+    return [{
+      check: 'stock_ledger_unavailable',
+      severity: 'warning',
+      title: 'Проверката „движенията обясняват наличността“ не можа да се изпълни',
+      detail: [ledgerDrift.unavailable],
+    }]
+  }
+  if (ledgerDrift.length === 0) return []
+
+  const names = new Map(products.map(p => [p.id, p.name]))
+  const total = ledgerDrift.reduce((s, r) => s + r.drift, 0)
+  const sorted = [...ledgerDrift].sort((a, b) => Math.abs(b.drift) - Math.abs(a.drift))
+  return [{
+    check: 'stock_ledger',
+    severity: 'error',
+    title: `${ledgerDrift.length} продукта в обекти имат наличност, която движенията не обясняват (разлика ${total > 0 ? '+' : ''}${total} бр.)`,
+    detail: [
+      'Партидите са променени без движение зад тях. Проверете продукта в „История“ и го преброите.',
+      ...sorted.slice(0, MAX_DETAIL_LINES).map(r =>
+        `${names.get(r.product_id) || r.product_id} @ ${storeNames?.[r.store_id] || r.store_id}: ${r.drift > 0 ? '+' : ''}${r.drift} бр.`),
     ],
   }]
 }
