@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesGate, isUuid, parseBody, rpcFailure } from '@/lib/deliveries/api'
 import { planUpdateSchema } from '@/lib/deliveries/schemas'
+import { logAction } from '@/lib/audit'
 
 /**
  * "Промени плана" on a saved delivery (update_plan). Never below what is
@@ -37,5 +38,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     p_rows: body.data.rows,
   })
   if (error) return rpcFailure('update_plan', error, 'Планът не можа да се промени')
+  await logAction({
+    action: 'delivery_plan_changed', userId: gate.user.id, userName: gate.user.display_name,
+    entityType: 'delivery', entityId: id, metadata: { item_id: itemId, rows: body.data.rows },
+  })
   return NextResponse.json({ success: true })
 }

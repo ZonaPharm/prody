@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { logAction } from '@/lib/audit'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
@@ -20,13 +21,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
   }
 
-  const { error } = await (supabase.from('products') as any)
+  const { data: product, error } = await (supabase.from('products') as any)
     .update({ status, inactive_reason: status === 'active' ? null : undefined })
     .eq('id', product_id)
+    .select('name')
+    .maybeSingle()
 
   if (error) {
     return NextResponse.json({ error: 'Грешка при обновяване' }, { status: 500 })
   }
+  await logAction({
+    action: status === 'active' ? 'product_activated' : 'product_deactivated',
+    userId: user.id, entityType: 'product', entityId: product_id, details: product?.name,
+  })
 
   return NextResponse.json({ ok: true, status })
 }

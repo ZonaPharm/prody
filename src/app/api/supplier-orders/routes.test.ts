@@ -121,6 +121,14 @@ describe('supplier order API routes', () => {
     })
   })
 
+  it('a new order is logged once; saving it again is not', async () => {
+    await savePOST(req(saveBody))
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'supplier_order_created', entityId: ORDER, details: 'ПР-12' }))
+    mocks.logAction.mockClear()
+    await savePOST(req({ ...saveBody, id: ORDER, expected_updated_at: 't' }))
+    expect(mocks.logAction).not.toHaveBeenCalled()
+  })
+
   it('save passes each line\'s split per store', async () => {
     const plan = [{ store_id: STORE, planned_qty: 3 }]
     const res = await savePOST(req({ ...saveBody, items: [{ product_id: PRODUCT, quantity: 5, plan }] }))

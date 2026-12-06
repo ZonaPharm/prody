@@ -165,6 +165,14 @@ describe('delivery API routes', () => {
       })
     })
 
+    it('a new draft is logged once; the autosaves after it are not', async () => {
+      await draftPOST(req(draftBody))
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_draft_created', entityId: DELIVERY, details: 'PO-1' }))
+      mocks.logAction.mockClear()
+      await draftPOST(req({ ...draftBody, id: DELIVERY, expected_updated_at: 't' }))
+      expect(mocks.logAction).not.toHaveBeenCalled()
+    })
+
     it('passes партида and срок only when the screen sent them', async () => {
       const body = structuredClone(draftBody) as any
       body.draft.items[0].lot_number = ' A12 '

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { logAction } from '@/lib/audit'
 
 export async function GET(
   request: NextRequest,
@@ -55,6 +56,11 @@ export async function POST(
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  await logAction({
+    action: 'request_note', userId: user.id, userName: profile?.display_name || user.email || undefined,
+    entityType: 'stock_request', entityId: id, details: body.trim().slice(0, 300),
+  })
 
   return NextResponse.json({
     ...note,
