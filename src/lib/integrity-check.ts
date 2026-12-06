@@ -9,6 +9,8 @@ import {
   type IntegrityReport,
   type LedgerDriftRow,
 } from '@/lib/integrity-rules'
+import { integrityAlert } from '@/lib/discord/format'
+import { sendDiscordAlert } from '@/lib/discord/send'
 
 /**
  * Reads what the integrity rules need and evaluates them.
@@ -133,6 +135,8 @@ export { integritySummaryHtml }
  */
 export async function sendIntegrityAlert(report: IntegrityReport): Promise<void> {
   if (report.ok) return
+
+  await sendDiscordAlert(integrityAlert(report, process.env.NEXT_PUBLIC_SITE_URL))
 
   try {
     const admin = createAdminClient()

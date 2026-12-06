@@ -1,5 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isMissingTableError } from '@/lib/missing-table'
+import { fullBackupAlert } from '@/lib/discord/format'
+import { sendDiscordAlert } from '@/lib/discord/send'
 import { assessFullBackup, fullBackupSummaryHtml, needsFullBackupAlert, type FullBackupAssessment, type FullBackupRun } from '@/lib/full-backup-status'
 
 /**
@@ -40,6 +42,7 @@ export async function checkFullBackup(now = new Date()): Promise<FullBackupAsses
  */
 export async function sendFullBackupAlert(a: FullBackupAssessment): Promise<void> {
   if (!needsFullBackupAlert(a)) return
+  await sendDiscordAlert(fullBackupAlert(a, process.env.NEXT_PUBLIC_SITE_URL))
   try {
     const admin = createAdminClient()
     const { data: settings } = await (admin.from('email_settings') as any)
