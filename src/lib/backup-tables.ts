@@ -72,6 +72,7 @@ export const TABLES = [
   'ai_usage',
   'ai_actions',
   'email_settings',
+  'discord_settings',
   'audit_logs',
   'backup_runs',
   'app_errors',
