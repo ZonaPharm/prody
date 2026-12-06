@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { adminApiUser } from '@/lib/admin-api'
 import { getProductInventory } from '@/lib/inventory'
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  // Admins only: it reads with the service key and carries purchase prices.
+  const gate = await adminApiUser()
+  if (!gate.ok) return gate.response
 
   const { id } = await params
 

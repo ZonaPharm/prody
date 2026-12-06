@@ -193,22 +193,17 @@ export async function executeSaleFIFO(
   if (error) throw new Error(`sell_from_batches: ${error.message}`)
 }
 
-/** Get product inventory: stock per store + recent movements */
+/** Get product inventory: the batches with stock, per store */
 export async function getProductInventory(productId: string) {
   const admin = createAdminClient()
 
-  // Fetch all data in parallel
-  const [{ data: batches }, { data: movements }, { data: stores }] = await Promise.all([
+  // The movements are in „История“ (GET /api/products/[id]/history).
+  const [{ data: batches }, { data: stores }] = await Promise.all([
     (admin.from('stock_batches') as any)
       .select('id, store_id, quantity_remaining, unit_cost, created_at')
       .eq('product_id', productId)
       .gt('quantity_remaining', 0)
       .order('created_at'),
-    (admin.from('stock_movements') as any)
-      .select('id, type, quantity, unit_cost, unit_price, store_id, source_store_id, notes, created_at')
-      .eq('product_id', productId)
-      .order('created_at', { ascending: false })
-      .limit(50),
     (admin.from('stores') as any)
       .select('id, name')
       .eq('is_active', true),
@@ -224,10 +219,5 @@ export async function getProductInventory(productId: string) {
     store: { name: storeMap[b.store_id] || '—' },
   }))
 
-  const movementsWithStore = (movements || []).map((m: any) => ({
-    ...m,
-    store: { name: storeMap[m.store_id] || '—' },
-  }))
-
-  return { batches: batchesWithStore, movements: movementsWithStore }
+  return { batches: batchesWithStore }
 }
