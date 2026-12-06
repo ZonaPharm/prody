@@ -11,6 +11,7 @@ import { taskBadge } from '@/lib/deliveries/tasks-data'
 import { canSell, canWorkDeliveries, rolesOf, rolesText } from '@/lib/roles'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
+import { mayOpenAssistant } from '@/lib/assistant/access'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,6 +53,9 @@ export default async function SellerLayout({ children }: { children: React.React
       taskBadge(supabase, createAdminClient(), { role: 'seller', userId: user.id, storeId: user.store_id ?? null }).catch(() => 0),
     ])
   }
+  const isAdminImpersonating = user.role === 'admin' && effectiveRole === 'seller'
+  // „AI асистент“: ticked in Настройки → AI, with „AI асистент за служителите“ on. Not while an admin looks as a seller.
+  const assistant = !isAdminImpersonating && (await mayOpenAssistant(user))
   const sells = canSell(user)
   const base = sells ? navItems : []
   const items = [
@@ -65,8 +69,8 @@ export default async function SellerLayout({ children }: { children: React.React
     { href: '/my-leave', label: 'Отпуски' },
     // „Срещи“ (video): only once our Jitsi is set up (src/lib/meetings/jitsi.ts).
     ...(meetingsEnabled() ? [{ href: '/my-meetings', label: 'Срещи' }] : []),
+    ...(assistant ? [{ href: '/my-assistant', label: 'AI асистент' }] : []),
   ]
-  const isAdminImpersonating = user.role === 'admin' && effectiveRole === 'seller'
 
   return (
     <SellerLayoutClient

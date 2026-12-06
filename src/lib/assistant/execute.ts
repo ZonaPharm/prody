@@ -17,6 +17,7 @@ import { missingLabelKind, setProductsLabelKind } from '@/lib/deliveries/label-k
 import { productChangesSchema, type ActionCard } from './actions'
 import { randomUUID } from 'crypto'
 import { readPending, removePending } from './uploads'
+import { executeStaff, isStaffKind, staffConfirmSchemas, staffWithinProposal } from './staff-actions'
 
 type Db = SupabaseClient<any, any, any>
 export type Actor = { id: string; name: string }
@@ -69,6 +70,8 @@ export const confirmSchemas = {
   }),
   product_update: z.object({ after: productChangesSchema }),
   product_image: z.object({ main: z.boolean() }),
+  // Cards for everybody (staff-actions.ts): request to Офис, own leave, own task done.
+  ...staffConfirmSchemas,
 } as const
 
 export type ConfirmKind = keyof typeof confirmSchemas
@@ -79,6 +82,7 @@ export function isConfirmable(kind: string): kind is ConfirmKind {
 
 /** Checks the edited card against the proposal: same products, same fields. */
 export function withinProposal(kind: ConfirmKind, proposal: any, edited: any): string | null {
+  if (isStaffKind(kind)) return staffWithinProposal(kind, proposal, edited)
   if (kind === 'delivery_draft') {
     const allowed = new Set((proposal.lines || []).map((l: any) => l.product_id).filter(Boolean))
     const hadNew = (proposal.lines || []).some((l: any) => l.new_product)
@@ -132,6 +136,7 @@ function rpcError(error: any, fallback: string): string {
 }
 
 export async function execute(db: Db, actor: Actor, action: ActionCard, kind: ConfirmKind, edited: any): Promise<Outcome> {
+  if (isStaffKind(kind)) return executeStaff(db, actor, action, kind, edited)
   const meta = { via: 'ai_assistant', action_id: action.id }
 
   if (kind === 'delivery_draft') {

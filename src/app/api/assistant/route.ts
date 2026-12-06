@@ -1,4 +1,7 @@
 import { transcriptionConfigured } from '@/lib/assistant/transcribe'
+import { isFull } from '@/lib/assistant/scope'
+import { readableFor, toolsFor } from '@/lib/assistant/registry'
+import { promptFor } from '@/lib/assistant/prompt'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -33,11 +36,14 @@ export async function GET() {
   return NextResponse.json({
     conversations,
     configured: assistantConfigured(),
+    // Admins get files, photos and drafts; the others questions and their own look-ups.
+    full: isFull(access.user.who),
     // Speech to text on the server (ElevenLabs); otherwise the browser's own recognition.
     voice: transcriptionConfigured(),
     blocked: capState.ok ? null : capState.message,
-    spent: formatUsd(spend.total),
-    cap: formatUsd(cap),
+    // The chain's AI spending is for admins only.
+    spent: isFull(access.user.who) ? formatUsd(spend.total) : null,
+    cap: isFull(access.user.who) ? formatUsd(cap) : null,
   })
 }
 
@@ -91,7 +97,12 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Грешна заявка' }, { status: 400 })
   const { question } = parsed.data
   const user = access.user
+  const full = isFull(user.who)
   const db = createAdminClient()
+  // Files are for admins: the others have nothing to read them into, and less goes abroad.
+  if (!full && (req.file || parsed.data.upload)) {
+    return NextResponse.json({ error: 'Прикачването на файлове е само за администратори.' }, { status: 400 })
+  }
 
   // An attached document is read before anything is stored, so a bad file costs nothing.
   // A big file is taken out of Storage and deleted there before it is read.
@@ -134,12 +145,15 @@ export async function POST(request: NextRequest) {
       const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + '\n'))
       send({ type: 'conversation', id: conversation.id, title: conversation.title })
       try {
-        const act: ActContext = {
+        // Cards: admins always; the others only with „Действия за служителите“ on (staff-actions.ts).
+        const staffActs = !full && user.switches.actions
+        const tools = toolsFor(user.who, { actions: staffActs })
+        const act: ActContext | undefined = !full && !staffActs ? undefined : {
           userId: user.id,
           userName: user.name,
           conversationId: conversation.id,
           questionSeq: history.nextSeq,
-          deliveries: deliveriesEnabledFor(user.email),
+          deliveries: full && deliveriesEnabledFor(user.email),
           emit: card => send({ type: 'card', card }),
           // The attached photo stays in memory for this question only, for a product photo card.
           image: attachment?.kind === 'image'
@@ -151,9 +165,12 @@ export async function POST(request: NextRequest) {
           history: history.history,
           question: shown,
           content: attachment ? questionContent(question, attachment) : undefined,
-          ctx: { db, names: namesLoader(db), act },
+          ctx: { db, names: namesLoader(db), act, who: user.who, readable: full ? undefined : readableFor(tools) },
           today: sofiaToday(),
           userName: user.name,
+          // What this person may look at (registry.toolsFor) and their instructions with their role's guide.
+          tools,
+          system: promptFor(sofiaToday(), user.who, { actions: staffActs }),
           call: callDeepSeek,
           onEvent: (e: AgentEvent) => send(e),
           onUsage: (model, usage) => recordUsage(db, { userId: user.id, conversationId: conversation.id, model, usage }),

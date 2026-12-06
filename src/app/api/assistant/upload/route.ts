@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantAccess } from '@/lib/assistant/access'
+import { isFull } from '@/lib/assistant/scope'
 import { UploadError, createUpload, sweepUploads } from '@/lib/assistant/uploads'
 
 export const dynamic = 'force-dynamic'
@@ -19,6 +20,8 @@ const Body = z.object({
 export async function POST(request: NextRequest) {
   const access = await assistantAccess()
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  // Files and drafts are for admins only (scope.ts).
+  if (!isFull(access.user.who)) return NextResponse.json({ error: 'Това е само за администратори.' }, { status: 403 })
   const parsed = Body.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Грешна заявка' }, { status: 400 })
   const storage = createAdminClient().storage as any

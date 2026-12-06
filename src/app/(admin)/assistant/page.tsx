@@ -1,18 +1,21 @@
-import { requireAdmin } from '@/lib/auth'
-import { isGranted } from '@/lib/assistant/access'
+import { requireAuth } from '@/lib/auth'
+import { mayOpenAssistant } from '@/lib/assistant/access'
 import { AssistantChat } from '@/components/assistant/assistant-chat'
 import { Note, PageHeader } from '@/components/ui/text'
 
 export const dynamic = 'force-dynamic'
 
-/** AI асистент: only admins ticked in Настройки → AI (the API checks again on every question). */
+/**
+ * AI асистент: admins ticked in Настройки → AI, and Офис (this layout) when
+ * ticked and the staff switch is on. The API checks again on every question.
+ */
 export default async function AssistantPage() {
-  const user = await requireAdmin()
-  if (!(await isGranted(user.id).catch(() => false))) {
+  const user = await requireAuth()
+  if (!(await mayOpenAssistant(user))) {
     return (
       <div className="max-w-2xl space-y-4">
         <PageHeader title="AI асистент" />
-        <Note>Нямате достъп до AI асистента. Администратор може да ви го даде в Настройки → AI.</Note>
+        <Note>Нямате достъп до AI асистента. Администратор може да Ви го даде в Настройки → AI.</Note>
       </div>
     )
   }

@@ -399,7 +399,7 @@ export function flatRow(row: Record<string, unknown>, prefix = '', out: Record<s
 
 const cell = z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])
 
-const makeFile: AssistantTool = {
+export const makeFile: AssistantTool = {
   name: 'make_file',
   description:
     'Прави файл за изтегляне: format "excel" (таблици, всяка на свой лист), "word" (.docx за редактиране) или "pdf" (за печат и пращане). ' +
@@ -431,7 +431,7 @@ const makeFile: AssistantTool = {
         let raw: Record<string, unknown>[] | null = null
         let source = 'разговора'
         if (s.table.from) {
-          const tool = READ_TOOLS.find(t => t.name === s.table.from.tool)
+          const tool = (ctx.readable ?? READ_TOOLS).find(t => t.name === s.table.from.tool)
           if (!tool) return { error: `Раздел ${i + 1}: няма справка ${s.table.from.tool}.` }
           const parsed = parseToolInput(tool, s.table.from.input)
           if (!parsed.ok) return { error: `Раздел ${i + 1}: ${parsed.error}` }

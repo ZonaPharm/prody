@@ -7,7 +7,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { countOpenProblems } from '@/lib/deliveries/work'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { taskBadge } from '@/lib/deliveries/tasks-data'
-import { isGranted } from '@/lib/assistant/access'
+import { mayOpenAssistant } from '@/lib/assistant/access'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
 
 export const dynamic = 'force-dynamic'
@@ -62,6 +62,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       ...(meetingsEnabled() ? [MEETINGS_ITEM] : []),
       ...(canSell(user) ? [{ href: '/record-sale', label: 'Каса' }] : []),
       { href: '/leave', label: 'Отпуски' },
+      // Ticked in Настройки → AI, with „AI асистент за служителите“ on.
+      ...((await mayOpenAssistant(user)) ? [AI_ITEM] : []),
     ]
     return (
       <AdminLayoutClient navItems={officeItems} userName={user.display_name || user.email} tasks={tasks}
@@ -78,7 +80,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [{ ...TASKS_ITEM, badge: tasks }] : [])]
     : [item])
   // "AI асистент" last, only for admins ticked in Настройки → AI.
-  const items = (await isGranted(user.id).catch(() => false)) ? [...base, AI_ITEM] : base
+  const items = (await mayOpenAssistant(user)) ? [...base, AI_ITEM] : base
 
   return (
     <AdminLayoutClient navItems={items} userName={user.display_name || user.email} tasks={deliveries ? tasks : undefined}>

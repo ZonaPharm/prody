@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantAccess } from '@/lib/assistant/access'
+import { isFull } from '@/lib/assistant/scope'
 import { ownAction } from '@/lib/assistant/store'
 import { readPending } from '@/lib/assistant/uploads'
 
@@ -10,6 +11,8 @@ export const dynamic = 'force-dynamic'
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const access = await assistantAccess()
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  // Files and drafts are for admins only (scope.ts).
+  if (!isFull(access.user.who)) return NextResponse.json({ error: 'Това е само за администратори.' }, { status: 403 })
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Няма такава снимка.' }, { status: 404 })
   const db = createAdminClient()

@@ -67,7 +67,7 @@ export function AssistantChat() {
   const browserDictation = useDictation(heard, openKeyboard)
   const recorder = useRecorder(heard, openKeyboard)
   const [error, setError] = useState('')
-  const [info, setInfo] = useState<{ configured: boolean; voice: boolean; blocked: string | null; spent: string; cap: string } | null>(null)
+  const [info, setInfo] = useState<{ configured: boolean; voice: boolean; blocked: string | null; spent: string | null; cap: string | null; full: boolean } | null>(null)
   // Recorded and turned into text on the server when that is set up; else the browser listens.
   const dictation = info?.voice && recorder.supported ? recorder : browserDictation
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -80,7 +80,7 @@ export function AssistantChat() {
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { setError(data.error || 'Не успях да заредя разговорите.'); return }
     setConversations(data.conversations || [])
-    setInfo({ configured: data.configured, voice: !!data.voice, blocked: data.blocked, spent: data.spent, cap: data.cap })
+    setInfo({ configured: data.configured, voice: !!data.voice, blocked: data.blocked, spent: data.spent ?? null, cap: data.cap ?? null, full: data.full !== false })
   }, [])
 
   useEffect(() => { loadList() }, [loadList])
@@ -353,14 +353,19 @@ export function AssistantChat() {
                 className="min-h-[3.25rem] resize-none border-0 bg-transparent px-3.5 pt-3 text-base shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:text-sm"
               />
               <div className="flex items-center gap-1 px-2 pb-2">
-                <Button type="button" variant="ghost" size="sm" className="h-10 rounded-full px-3 text-slate-700" disabled={busy || preparing || !!blocked}
-                  onClick={() => fileRef.current?.click()} title="Прикачи снимка, PDF или Excel">
-                  <Paperclip />Файл
-                </Button>
-                <Button type="button" variant="ghost" size="sm" className="h-10 rounded-full px-3 text-slate-700" disabled={busy || preparing || !!blocked}
-                  onClick={() => cameraRef.current?.click()} title="Снимайте хартиен документ с камерата">
-                  <Camera />Снимка
-                </Button>
+                {/* Files and photos only for admins (the server refuses them for the others too). */}
+                {info?.full !== false && (
+                  <>
+                    <Button type="button" variant="ghost" size="sm" className="h-10 rounded-full px-3 text-slate-700" disabled={busy || preparing || !!blocked}
+                      onClick={() => fileRef.current?.click()} title="Прикачи снимка, PDF или Excel">
+                      <Paperclip />Файл
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-10 rounded-full px-3 text-slate-700" disabled={busy || preparing || !!blocked}
+                      onClick={() => cameraRef.current?.click()} title="Снимайте хартиен документ с камерата">
+                      <Camera />Снимка
+                    </Button>
+                  </>
+                )}
                 <div className="flex-1" />
                 {dictation.listening && <span className="mr-1 hidden animate-pulse text-xs font-medium text-red-600 sm:inline">Слушам…</span>}
                 <Button type="button" variant={dictation.listening ? 'destructive' : 'outline'} size="icon"
@@ -376,7 +381,12 @@ export function AssistantChat() {
                 </Button>
               </div>
             </form>
-            {info && <Meta>Този месец: {info.spent} от {info.cap}. Отговорите може да грешат: проверете важното в Prody.</Meta>}
+            {info && (
+              <Meta>
+                {info.spent && info.cap ? `Този месец: ${info.spent} от ${info.cap}. ` : ''}
+                Отговорите може да грешат: проверете важното в Prody. Не пишете имена, телефони или здравни данни на клиенти. Разговорите се пазят и администраторите ги виждат.
+              </Meta>
+            )}
           </div>
         </section>
       </div>

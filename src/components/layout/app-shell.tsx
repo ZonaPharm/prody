@@ -54,6 +54,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/tasks': ListChecks,
   '/my-tasks': ListChecks,
   '/assistant': Sparkles,
+  '/my-assistant': Sparkles,
   '/ceo': TrendingUp,
   '/leave': CalendarDays,
   '/my-leave': CalendarDays,

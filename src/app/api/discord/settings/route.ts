@@ -17,6 +17,7 @@ const flags = {
   send_backup: z.boolean(),
   send_integrity: z.boolean(),
   send_daily_ok: z.boolean(),
+  send_ai: z.boolean().optional(),
 }
 
 const putSchema = z.object({
@@ -36,6 +37,7 @@ function view(s: Awaited<ReturnType<typeof loadDiscordSettings>>) {
     send_backup: s?.send_backup ?? DISCORD_KINDS[1].default,
     send_integrity: s?.send_integrity ?? DISCORD_KINDS[2].default,
     send_daily_ok: s?.send_daily_ok ?? DISCORD_KINDS[3].default,
+    send_ai: s?.send_ai ?? DISCORD_KINDS[4].default,
   }
 }
 
@@ -62,6 +64,8 @@ export async function PUT(request: NextRequest) {
     updated_at: new Date().toISOString(),
     updated_by: gate.profile.id,
   }
+  // The column arrives with migration 20261230_ai_assistant_roles; before it, leave it out.
+  if (b.send_ai !== undefined && (await loadDiscordSettings())?.send_ai !== undefined) update.send_ai = b.send_ai
   if (b.webhook_url !== undefined) {
     const url = b.webhook_url || null
     if (url !== null && !isDiscordWebhookUrl(url)) {

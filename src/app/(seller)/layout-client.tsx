@@ -15,6 +15,7 @@ const SHORT: Record<string, string> = {
   '/my-tasks': 'Задачи',
   '/my-leave': 'Отпуски',
   '/my-meetings': 'Срещи',
+  '/my-assistant': 'AI',
 }
 
 export function SellerLayoutClient({
