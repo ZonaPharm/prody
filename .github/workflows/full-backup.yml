@@ -72,14 +72,16 @@ jobs:
     env:
       SOURCE_DB_URL: ${{ secrets.PROD_DB_URL }}
       BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
-      OUT: ${{ runner.temp }}/backup
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Начало
         id: start
-        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+        # OUT is set here: the runner context is not allowed in a job's env.
+        run: |
+          echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "OUT=$RUNNER_TEMP/backup" >> "$GITHUB_ENV"
 
       - name: Проверка на тайните
         run: |
