@@ -29,6 +29,8 @@ export type MovementRow = {
   notes: string | null
   created_by: string | null
   created_at: string
+  /** Set on the 'reversal' movements of a fix (migration 20261217). */
+  fix_id?: string | null
 }
 
 export type SaleRow = {
@@ -53,6 +55,20 @@ export type CorrectionRow = {
   notes: string | null
 }
 
+/** A fix of a line (stock_movement_fixes, migration 20261217). */
+export type FixRow = {
+  id: string
+  kind: 'restock' | 'transfer' | 'correction'
+  original_ids: string[]
+  store_id: string
+  to_store_id: string | null
+  old_qty: number
+  new_qty: number
+  reason: string
+  created_by: string | null
+  created_at: string
+}
+
 export type HistoryKind =
   | 'sale'
   | 'void'
@@ -62,6 +78,7 @@ export type HistoryKind =
   | 'transfer'
   | 'correction'
   | 'delivery_cancel'
+  | 'fix'
   | 'other'
 
 /** The kinds in the filter, in the order people look for them. */
@@ -74,6 +91,7 @@ export const HISTORY_KIND_LABEL: Record<HistoryKind, string> = {
   restock: 'Зареждане',
   correction: 'Корекция',
   delivery_cancel: 'Отказана доставка',
+  fix: 'Поправка',
   other: 'Друго',
 }
 
@@ -115,6 +133,22 @@ export type HistoryEntry = {
   saleId: string | null
   /** A sale from before 30.08.2026, read from the sales table. */
   fromSalesTable: boolean
+  /** The line can be undone or corrected (restock, transfer, correction), and what it is now. */
+  fixable: Fixable | null
+  /** Fixes made to this line, oldest first. */
+  fixes: { person: string | null; at: string; oldQty: number; newQty: number; reason: string }[]
+}
+
+/**
+ * What „Поправи“ works on. current: units of a restock or transfer, the
+ * signed change of a correction, after every earlier fix of the line.
+ */
+export type Fixable = {
+  kind: 'restock' | 'transfer' | 'correction'
+  movementIds: string[]
+  current: number
+  storeId: string
+  toStoreId: string | null
 }
 
 export type HistoryLookups = {
@@ -133,6 +167,8 @@ export type ProductHistory = {
   entries: HistoryEntry[]
   /** Stores where the history does not add up to the units in the batches. */
   gaps: StockGap[]
+  /** Units in the batches now, per store id. */
+  stockNow: Record<string, number>
 }
 
 const num = (v: number | string | null | undefined): number | null => {
@@ -207,7 +243,12 @@ function pairOldTransfers(groups: Map<string, MovementRow[]>): void {
   }
 }
 
-type Draft = Omit<HistoryEntry, 'changes'> & { deltas: { storeId: string; qty: number }[]; order: number }
+type Draft = Omit<HistoryEntry, 'changes' | 'fixable' | 'fixes'> & {
+  deltas: { storeId: string; qty: number }[]
+  order: number
+  /** Set on lines „Поправи“ works on. */
+  fixKind?: Fixable['kind'] | null
+}
 
 function joinDetail(parts: (string | null | undefined | false)[]): string | null {
   const list = parts.filter((p): p is string => typeof p === 'string' && p.trim() !== '')
@@ -218,11 +259,14 @@ export function buildProductHistory(input: {
   movements: MovementRow[]
   sales: SaleRow[]
   corrections: CorrectionRow[]
+  fixes?: FixRow[]
   /** Units in the batches now, per store. */
   stockNow: Map<string, number>
   lookups: HistoryLookups
 }): ProductHistory {
   const { movements, sales, corrections, stockNow, lookups } = input
+  const fixes = input.fixes ?? []
+  const fixById = new Map(fixes.map(f => [f.id, f]))
   const saleById = new Map(sales.map(s => [s.id, s]))
   const correctionByMovement = new Map<string, CorrectionRow>()
   for (const c of corrections) if (c.movement_id) correctionByMovement.set(c.movement_id, c)
@@ -232,7 +276,9 @@ export function buildProductHistory(input: {
   // 1. Movements, one line per group; the two halves of a transfer on one line.
   const groups = new Map<string, MovementRow[]>()
   for (const m of movements) {
-    const k = m.type === 'transfer_out' || m.type === 'transfer_in' ? `T|${transferKey(m)}` : `M|${groupKey(m)}`
+    const k = m.fix_id
+      ? `F|${m.fix_id}`
+      : m.type === 'transfer_out' || m.type === 'transfer_in' ? `T|${transferKey(m)}` : `M|${groupKey(m)}`
     const list = groups.get(k)
     if (list) list.push(m)
     else groups.set(k, [m])
@@ -263,7 +309,29 @@ export function buildProductHistory(input: {
       movementIds: ids,
       saleId: null as string | null,
       fromSalesTable: false,
+      fixKind: null as Fixable['kind'] | null,
       order: drafts.length,
+    }
+
+    if (k.startsWith('F|')) {
+      const fix = fixById.get(first.fix_id ?? '')
+      const lost = deltaList.find(d => d.qty < 0)?.storeId ?? null
+      const got = deltaList.find(d => d.qty > 0)?.storeId ?? null
+      const twoStores = deltaList.length > 1
+      drafts.push({
+        ...base,
+        kind: 'fix',
+        title: 'Поправка',
+        detail: joinDetail([
+          fix && `${FIX_WHAT[fix.kind]}: ${fix.old_qty} → ${fix.new_qty}${fix.new_qty === 0 ? ' (отменено)' : ''}`,
+          fix?.reason ?? first.notes,
+        ]),
+        fromStoreId: twoStores ? lost : null,
+        toStoreId: twoStores ? got : null,
+        href: null,
+        deltas: deltaList,
+      })
+      continue
     }
 
     if (k.startsWith('T|')) {
@@ -285,6 +353,7 @@ export function buildProductHistory(input: {
         fromStoreId: from,
         toStoreId: to,
         href: viaShipment ? shipmentHref : null,
+        fixKind: out && inn && !viaShipment && !first.delivery_id ? 'transfer' : null,
         deltas: deltaList,
       })
       continue
@@ -337,6 +406,7 @@ export function buildProductHistory(input: {
           title: first.delivery_id ? `Доставка ${formatDeliveryNumber(deliveryNo)}` : 'Зареждане',
           detail: joinDetail([cost != null && cost > 0 && `доставна ${money(cost)}`, first.delivery_id ? null : first.notes]),
           href: deliveryHref,
+          fixKind: first.delivery_id ? null : 'restock',
           deltas: deltaList,
         })
         break
@@ -357,6 +427,7 @@ export function buildProductHistory(input: {
             c?.notes ?? first.notes,
           ]),
           href: first.shipment_id ? shipmentHref : deliveryHref,
+          fixKind: first.shipment_id || first.delivery_id ? null : 'correction',
           deltas: deltaList,
         })
         break
@@ -405,6 +476,7 @@ export function buildProductHistory(input: {
       movementIds: [],
       saleId: s.id,
       fromSalesTable: true,
+      fixKind: null,
       order: drafts.length,
       deltas: [{ storeId: s.store_id, qty: -s.quantity }],
     })
@@ -414,7 +486,7 @@ export function buildProductHistory(input: {
   drafts.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order))
   const running = new Map<string, number>()
   const entries: HistoryEntry[] = drafts.map(({ deltas, ...rest }) => {
-    const { order: _order, ...d } = rest // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { order: _order, fixKind, ...d } = rest // eslint-disable-line @typescript-eslint/no-unused-vars
     const changes = deltas.map(({ storeId, qty }) => {
       const after = (running.get(storeId) ?? 0) + qty
       running.set(storeId, after)
@@ -424,7 +496,29 @@ export function buildProductHistory(input: {
     if (d.fromStoreId || d.toStoreId) {
       changes.sort((a, b) => (a.storeId === d.fromStoreId ? -1 : b.storeId === d.fromStoreId ? 1 : 0))
     }
-    return { ...d, changes }
+    // Fixes of this line, and what it is now.
+    const lineFixes = d.movementIds.length > 0
+      ? fixes.filter(f => f.original_ids.some(id => d.movementIds.includes(id))).sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+      : []
+    let fixable: Fixable | null = null
+    if (fixKind) {
+      const original = fixKind === 'transfer'
+        ? (changes.find(c => c.storeId === d.toStoreId)?.qty ?? 0)
+        : changes.reduce((sum, c) => sum + c.qty, 0)
+      fixable = {
+        kind: fixKind,
+        movementIds: d.movementIds,
+        current: lineFixes.length > 0 ? lineFixes[lineFixes.length - 1].new_qty : original,
+        storeId: fixKind === 'transfer' ? (d.fromStoreId ?? '') : (changes[0]?.storeId ?? ''),
+        toStoreId: fixKind === 'transfer' ? d.toStoreId : null,
+      }
+    }
+    return {
+      ...d,
+      changes,
+      fixable,
+      fixes: lineFixes.map(f => ({ person: lookups.userName(f.created_by), at: f.created_at, oldQty: f.old_qty, newQty: f.new_qty, reason: f.reason })),
+    }
   })
 
   const gaps: StockGap[] = []
@@ -435,7 +529,65 @@ export function buildProductHistory(input: {
     if (history !== actual) gaps.push({ storeId, history, actual })
   }
 
-  return { entries: entries.reverse(), gaps }
+  return { entries: entries.reverse(), gaps, stockNow: Object.fromEntries(stockNow) }
+}
+
+const FIX_WHAT: Record<FixRow['kind'], string> = {
+  restock: 'зареждане',
+  transfer: 'трансфер',
+  correction: 'корекция',
+}
+
+/** „в Офис“, „във Варна“: във before в and ф. */
+export function inStore(name: string, capital = false): string {
+  const vav = /^[вфВФ]/.test(name)
+  return `${capital ? 'В' : 'в'}${vav ? 'ъв' : ''} ${name}`
+}
+
+/** What a fix to newQty will do, in one sentence, and whether it cannot go through. */
+export function fixPreview(
+  fix: Fixable,
+  newQty: number,
+  stockNow: Record<string, number>,
+  storeName: (id: string | null) => string,
+): { change: number; text: string; blocked: boolean } {
+  const change = newQty - fix.current
+  if (!Number.isInteger(newQty) || ((fix.kind === 'restock' || fix.kind === 'transfer') && newQty < 0)) {
+    return { change: 0, text: 'Бройката трябва да е цяло число, 0 или повече.', blocked: true }
+  }
+  if (change === 0) return { change, text: `Бройката вече е ${fix.current}: няма какво да се поправи.`, blocked: true }
+
+  const units = Math.abs(change)
+  // The store the units leave, if any, and what it holds now.
+  let from: string | null
+  let text: string
+  if (fix.kind === 'transfer') {
+    if (change < 0) {
+      from = fix.toStoreId
+      text = `Ще се върнат ${units} бр. от ${storeName(fix.toStoreId)} ${inStore(storeName(fix.storeId))}.`
+    } else {
+      from = fix.storeId
+      text = `Ще се преместят още ${units} бр. от ${storeName(fix.storeId)} ${inStore(storeName(fix.toStoreId))}.`
+    }
+  } else if (change < 0) {
+    from = fix.storeId
+    text = `Ще се извадят ${units} бр. от ${storeName(fix.storeId)}.`
+  } else {
+    from = null
+    text = `Ще се добавят ${units} бр. ${inStore(storeName(fix.storeId))}.`
+  }
+  if (from) {
+    const have = stockNow[from] ?? 0
+    if (have < units) {
+      return {
+        change,
+        text: `${inStore(storeName(from), true)} има ${have} бр., а поправката трябва да вземе ${units}. Част от стоката вече е продадена или изпратена: пребройте я и направете ревизия.`,
+        blocked: true,
+      }
+    }
+    text += ` Сега там има ${have} бр.`
+  }
+  return { change, text, blocked: false }
 }
 
 /** The filter on the screen. Empty fields are off. */

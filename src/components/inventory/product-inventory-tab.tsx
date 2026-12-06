@@ -36,7 +36,8 @@ export function ProductInventoryTab({ productId, productName, stores, autoRestoc
       .finally(() => setLoading(false))
   }, [productId, refreshKey])
 
-  if (loading) {
+  // Only the first load replaces the card: a reload after a fix keeps the open tab.
+  if (loading && !data) {
     return (
       <Card id="product-stock">
         <CardContent className="flex items-center justify-center py-12">
@@ -95,7 +96,7 @@ export function ProductInventoryTab({ productId, productName, stores, autoRestoc
             <StockPerStore data={stockPerStore} />
           </TabsContent>
           <TabsContent value="movements" className="pt-4">
-            <MovementHistory productId={productId} refreshKey={refreshKey} />
+            <MovementHistory productId={productId} refreshKey={refreshKey} onChanged={refresh} />
           </TabsContent>
           {deliveries && (
             <TabsContent value="deliveries" className="pt-4">
