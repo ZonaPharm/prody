@@ -1,4 +1,4 @@
--- Tests for migration 20261117_app_errors. Run in the SQL Editor after the
+-- Tests for migration 20261216_app_errors. Run in the SQL Editor after the
 -- migration, first on STAGING, then on production. E4-E12 write inside a
 -- sub-transaction that is rolled back, so nothing stays behind.
 -- Every row should read passed = true (12 rows).
