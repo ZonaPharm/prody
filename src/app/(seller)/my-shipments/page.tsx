@@ -163,9 +163,9 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
         </section>
       )}
 
-      <div className={cn('grid items-start gap-4', all.length > 0 && 'xl:grid-cols-2')}>
+      <div className={cn('grid grid-cols-1 items-start gap-4', all.length > 0 && 'xl:grid-cols-2')}>
       {storeId && (
-        <section className="space-y-2">
+        <section className="min-w-0 space-y-2">
           <h2 className="font-semibold">Чакат потвърждение ({waiting.length})</h2>
           {waiting.length === 0 ? (
             <p className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">Няма пратки на път.</p>
@@ -200,7 +200,7 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
       )}
 
       {storeId && (all.length > 0 || filter !== 'all') && (
-        <section className="space-y-2" data-testid="received">
+        <section className="min-w-0 space-y-2" data-testid="received">
           <h2 className="font-semibold">Получено</h2>
           {user.store_id && (
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="Кое да се вижда">
