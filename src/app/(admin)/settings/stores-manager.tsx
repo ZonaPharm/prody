@@ -26,7 +26,7 @@ const COURIER_FIELDS = [
   { key: 'city', label: 'Град', placeholder: 'Варна' },
   { key: 'post_code', label: 'Пощенски код', placeholder: '9000' },
   { key: 'street', label: 'Улица и номер', placeholder: 'ул. Преслав 12' },
-  { key: 'phone', label: 'Телефон', placeholder: '0888 123 456' },
+  { key: 'phone', label: 'Телефон (излиза и на бона с карта)', placeholder: '0888 123 456' },
   { key: 'contact_name', label: 'Лице за контакт', placeholder: 'Име и фамилия' },
 ] as const
 type CourierKey = (typeof COURIER_FIELDS)[number]['key']

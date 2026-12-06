@@ -32,9 +32,11 @@ function today() {
   return { year: y, month: m, day: d }
 }
 
-export function CardPaymentDialog({ amount, onClose, onPaid }: {
+export function CardPaymentDialog({ amount, storePhone, onClose, onPaid }: {
   /** € to charge; null = closed. */
   amount: number | null
+  /** Printed on the slip when the terminal has no phone of its own. */
+  storePhone?: string | null
   onClose: () => void
   /** The money is taken: print the receipt (with the terminal's slip, when the till charged it) and record the sale. */
   onPaid: (slip?: string[]) => void
@@ -50,7 +52,7 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
     setPhase({ kind: 'paying' })
     try {
       const out = await payOnTerminal(p, amount, { date: today() })
-      if (out.status === 'approved') { onPaid(cardSlipLines(out.result, out.receipt, { now: new Date() })); return }
+      if (out.status === 'approved') { onPaid(cardSlipLines(out.result, out.receipt, { now: new Date(), storePhone })); return }
       if (out.status === 'declined') {
         setPhase({ kind: 'declined', text: out.result.code ? `Терминалът върна код ${out.result.code}.` : 'Терминалът не одобри плащането.' })
       } else {

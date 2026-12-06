@@ -34,7 +34,7 @@ interface POSClientProps {
   products: Product[]
   categories: { id: string; name: string }[]
   frequentlySold: Product[]
-  stores: { id: string; name: string }[]
+  stores: { id: string; name: string; phone?: string | null }[]
   defaultStoreId: string
   outOfStock?: Product[]
   /** The seller's own store (Настройки → Потребители); null for an admin looking as a seller. */
@@ -345,6 +345,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       )}
       <CardPaymentDialog
         amount={cardAsk}
+        storePhone={stores.find(s => s.id === selectedStoreId)?.phone ?? null}
         onClose={() => setCardAsk(null)}
         onPaid={async (slip?: string[]) => {
           setCardAsk(null)
