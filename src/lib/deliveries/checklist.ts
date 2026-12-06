@@ -12,6 +12,8 @@
  * and say what is wrong.
  */
 
+import { formatShipmentNumber } from './format'
+
 export type Step = 'label' | 'pack' | 'store'
 
 export type ProblemKind = 'partial' | 'short' | 'damaged' | 'wrong_label' | 'wrong_product' | 'missing' | 'other'
@@ -286,4 +288,12 @@ function plural(n: number, one: string, many: string): string {
 /** "12 реда, 340 бр., 1 проблем" — what the signature confirms. */
 export function checklistSummary(rows: number, units: number, problems: number): string {
   return `${rows} ${plural(rows, 'ред', 'реда')}, ${units} бр.${problems ? `, ${problems} ${plural(problems, 'проблем', 'проблема')}` : ''}`
+}
+
+/**
+ * What the store's signature says. The checklist shows it in the signature dialog
+ * and the accepted shipment shows it again, so the seller sees what they confirmed.
+ */
+export function storeReceiptStatement(storeName: string, number: number | null): string {
+  return `Получих това в ${storeName} (пратка ${formatShipmentNumber(number)}).`
 }

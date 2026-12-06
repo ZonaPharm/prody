@@ -22,3 +22,19 @@ export function cartCounts(items: { product: { id: string }; qty: number }[]): R
   for (const i of items) out[i.product.id] = (out[i.product.id] || 0) + i.qty
   return out
 }
+
+/** The most pieces of one product a seller can type into the cart in one go. */
+export const MAX_TYPED_QTY = 999
+
+/**
+ * A quantity typed into the cart („10“ for ten packs instead of ten taps on +).
+ * Digits only; an empty or zero box gives null, so the row keeps its old number
+ * until the seller types one (removing a product stays the × button's job).
+ */
+export function parseTypedQty(text: string): number | null {
+  const t = text.trim()
+  if (!/^\d+$/.test(t)) return null
+  const n = parseInt(t, 10)
+  if (n < 1) return null
+  return Math.min(n, MAX_TYPED_QTY)
+}
