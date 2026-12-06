@@ -1,5 +1,6 @@
-import { CARRIER_NAME, type Carrier } from '@/lib/deliveries/carriers'
+import type { Carrier } from '@/lib/deliveries/carriers'
 import { econtClient } from './econt'
+import { pigeonClient } from './pigeon'
 import { speedyClient } from './speedy'
 import { econtKeys, missingKeyText, pigeonKeys, speedyKeys } from './keys'
 import type { CourierClient, Party } from './types'
@@ -28,14 +29,8 @@ export function courierClient(
       return keys ? { client: speedyClient(keys, fetchImpl), reason: null } : { client: null, reason: missingKeyText(carrier) }
     }
     case 'pigeon': {
-      // Their API docs are only on a JS-only site; until we have the full documentation
-      // we do not guess its fields. Typed by hand, keys or not.
-      return {
-        client: null,
-        reason: pigeonKeys(env)
-          ? `${CARRIER_NAME.pigeon} още не е свързан през API (чакаме документацията им): въведете товарителницата на ръка.`
-          : missingKeyText(carrier),
-      }
+      const keys = pigeonKeys(env)
+      return keys ? { client: pigeonClient(keys, fetchImpl, env), reason: null } : { client: null, reason: missingKeyText(carrier) }
     }
   }
 }
