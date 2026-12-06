@@ -247,6 +247,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
       defaultStoreId={defaultStoreId!}
       homeStoreId={user.store_id}
       userId={user.id}
+      sellerName={user.display_name}
       fiscalDevice={fiscalDevice}
       assignedCoverStoreId={coverStoreId}
       outOfStock={outOfStockFinal as Product[]}

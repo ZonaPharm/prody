@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { deviceErrorText, fiscalGate } from '@/lib/fiscal/server'
+import { deviceErrorText, fiscalGate, readDevices } from '@/lib/fiscal/server'
 import { deviceSchema } from '@/lib/fiscal/schemas'
 import { firstIssue } from '@/lib/deliveries/schemas'
 import { logAction } from '@/lib/audit'
@@ -10,9 +10,9 @@ export async function GET() {
   const gate = await fiscalGate({ adminOnly: true })
   if (!gate.ok) return gate.response
   const admin = createAdminClient()
-  const { data, error } = await (admin.from('fiscal_devices') as any)
-    .select('id, store_id, printer_id, serial_number, bridge_url, operator, operator_password, model, is_active, next_sale_seq, created_at, updated_at')
-    .order('created_at')
+  const { data, error } = await readDevices(columns => (admin.from('fiscal_devices') as any)
+    .select(columns)
+    .order('created_at'), 'id, store_id, printer_id, serial_number, bridge_url, operator, operator_password, model, card_terminal, is_active, next_sale_seq, created_at, updated_at')
   if (error) return NextResponse.json({ error: 'Касовите апарати не са включени в базата (миграцията не е пусната)' }, { status: 500 })
   return NextResponse.json(data ?? [])
 }
@@ -34,6 +34,7 @@ export async function POST(request: Request) {
       operator: d.operator || null,
       operator_password: d.operator_password || null,
       model: d.model || null,
+      card_terminal: d.card_terminal,
       is_active: d.is_active,
       created_by: gate.user.id,
     })

@@ -54,22 +54,46 @@ export interface TillDevice {
   model: string | null
   /** The card terminal is wired to the device: a card payment makes the device send the sum to it. */
   card_terminal: boolean
+  /** The store's text at the end of the receipt (migration 20261220_receipt_footer); [] before it. */
+  receipt_footer: string[]
+  receipt_seller_line: boolean
 }
 
 const DEVICE_COLUMNS = 'id, store_id, printer_id, serial_number, bridge_url, operator, operator_password, model, card_terminal'
+export const RECEIPT_TEXT_COLUMNS = 'receipt_footer, receipt_seller_line'
+
+/** A device row read with or without the receipt text columns. */
+function withReceiptText<T extends object>(row: T): T & { receipt_footer: string[]; receipt_seller_line: boolean } {
+  const r = row as T & { receipt_footer?: string[] | null; receipt_seller_line?: boolean | null }
+  return { ...row, receipt_footer: r.receipt_footer ?? [], receipt_seller_line: !!r.receipt_seller_line }
+}
+
+/**
+ * Reads device rows with the receipt text; before migration 20261220_receipt_footer
+ * the columns are missing (42703) and the rows are read without them, so the till
+ * keeps printing receipts.
+ */
+export async function readDevices<T extends object>(
+  query: (columns: string) => PromiseLike<{ data: T | T[] | null; error: { code?: string } | null }>,
+  columns: string,
+): Promise<{ data: T | T[] | null; error: { code?: string } | null }> {
+  const full = await query(`${columns}, ${RECEIPT_TEXT_COLUMNS}`)
+  if (!full.error || full.error.code !== '42703') return full
+  return query(columns)
+}
 
 /** The store's active fiscal device, or null: then the till sells as before, without a receipt. */
 export async function tillDevice(storeId: string): Promise<TillDevice | null> {
   try {
     const admin = createAdminClient()
-    const { data, error } = await (admin.from('fiscal_devices') as any)
-      .select(DEVICE_COLUMNS)
+    const { data, error } = await readDevices<TillDevice>(columns => (admin.from('fiscal_devices') as any)
+      .select(columns)
       .eq('store_id', storeId)
       .eq('is_active', true)
-      .maybeSingle()
+      .maybeSingle(), DEVICE_COLUMNS)
     // Before the migration the table is not there: no device anywhere.
     if (error) return null
-    return data ?? null
+    return data ? withReceiptText(data as TillDevice) : null
   } catch (err) {
     // The till must open whatever happens here; it then sells without a receipt.
     console.error('tillDevice failed:', err)
@@ -79,11 +103,11 @@ export async function tillDevice(storeId: string): Promise<TillDevice | null> {
 
 export async function deviceById(id: string): Promise<(TillDevice & { is_active: boolean }) | null> {
   const admin = createAdminClient()
-  const { data } = await (admin.from('fiscal_devices') as any)
-    .select(DEVICE_COLUMNS + ', is_active')
+  const { data } = await readDevices<TillDevice & { is_active: boolean }>(columns => (admin.from('fiscal_devices') as any)
+    .select(columns)
     .eq('id', id)
-    .maybeSingle()
-  return data ?? null
+    .maybeSingle(), DEVICE_COLUMNS + ', is_active')
+  return data ? withReceiptText(data as TillDevice & { is_active: boolean }) : null
 }
 
 /** The admin's message for a failed device insert or update. */
@@ -91,5 +115,7 @@ export function deviceErrorText(error: { code?: string; message?: string }): str
   if (error.code === '23505') {
     return error.message?.includes('serial') ? 'Този касов апарат вече е добавен' : 'Магазинът вече има включен касов апарат'
   }
+  // 42703: a column the update names is not there (migration 20261220_receipt_footer not run).
+  if (error.code === '42703') return 'Текстът на бона още не е включен в базата (миграцията не е пусната)'
   return 'Касовият апарат не можа да се запише'
 }

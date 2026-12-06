@@ -76,6 +76,44 @@ export const SLIP_WIDTH = 34
 /** Separates the paid bill from the card data printed under it. */
 export const SLIP_SEPARATOR = '-'.repeat(SLIP_WIDTH)
 
+/** The store's own text at the end of the receipt (Настройки → Касови апарати): lines, each SLIP_WIDTH wide. */
+export const RECEIPT_FOOTER_MAX_LINES = 5
+
+/**
+ * One line of the store's text as the device gets it: no line breaks, tabs or other
+ * control characters, single spaces, at most SLIP_WIDTH characters. '#' is what the
+ * device prints around comments, so it is left out.
+ */
+export function cleanFooterLine(text: string): string {
+  return (text || '')
+    .replace(/[\u0000-\u001f\u007f#]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, SLIP_WIDTH)
+    .trimEnd()
+}
+
+/** Centers a line in the slip width, like the thank-you line of a shop receipt. */
+export function centerLine(text: string, width = SLIP_WIDTH): string {
+  if (text.length >= width) return text
+  return ' '.repeat(Math.floor((width - text.length) / 2)) + text
+}
+
+/**
+ * The store's text for the end of the receipt (only what Н-18 does not require:
+ * the device prints everything mandatory itself). Empty lines between texts stay as
+ * a gap; leading and trailing empty lines go. With sellerLine, „Обслужи Ви: <име>“
+ * comes first.
+ */
+export function receiptFooterLines(args: { lines?: string[] | null; sellerLine?: boolean | null; sellerName?: string | null }): string[] {
+  const own = (args.lines ?? []).slice(0, RECEIPT_FOOTER_MAX_LINES).map(cleanFooterLine)
+  while (own.length && !own[0]) own.shift()
+  while (own.length && !own[own.length - 1]) own.pop()
+  const name = cleanFooterLine(args.sellerName ?? '')
+  const seller = args.sellerLine && name ? [cleanFooterLine(`Обслужи Ви: ${name}`)] : []
+  return [...seller, ...own].map(l => (l ? centerLine(l) : ' '))
+}
+
 export function isCommentItem(item: unknown): item is ErpNetComment {
   const t = (item as { type?: unknown } | null)?.type
   return t === 'comment' || t === 'footer-comment'
@@ -189,16 +227,26 @@ export function buildReceiptRequest(args: {
   operatorPassword?: string | null
   /** Text lines after the payment, e.g. the card terminal's slip. */
   comments?: string[]
+  /** The store's own text, printed last (receiptFooterLines). */
+  footer?: string[]
 }): ErpNetReceipt {
   checkLines(args.lines)
+  // The DP-150 prints the closing '#' right after the text (protocol v2.15, cmd 54):
+  // every line gets the same width, as Mistral sends them, so the '#' signs line up.
+  const toComment = (text: string): ErpNetComment => ({ type: 'footer-comment', text: text.length < SLIP_WIDTH ? text.padEnd(SLIP_WIDTH) : text })
+  const separator: ErpNetComment = { type: 'footer-comment', text: SLIP_SEPARATOR }
   const comments = (args.comments ?? [])
     .map(t => t.replace(/[\r\n\t]+/g, ' ').trimEnd())
     .filter(Boolean)
-    // The DP-150 prints the closing '#' right after the text (protocol v2.15, cmd 54):
-    // every line gets the same width, as Mistral sends them, so the '#' signs line up.
-    .map((text): ErpNetComment => ({ type: 'footer-comment', text: text.length < SLIP_WIDTH ? text.padEnd(SLIP_WIDTH) : text }))
-  // A line between the payment and the card data, so the bill's end is plain (Владимир 05.12).
-  const footer = comments.length ? [{ type: 'footer-comment', text: SLIP_SEPARATOR } as ErpNetComment, ...comments] : []
+    .map(toComment)
+  // An empty line of the store's text is a gap (a space: the device skips empty ones).
+  const own = (args.footer ?? []).map(t => toComment(t.replace(/[\r\n\t]+/g, ' ').trimEnd() || ' '))
+  // A line between the payment and the card data, so the bill's end is plain (Владимир 05.12);
+  // one more between the card data and the store's text.
+  const footer = [
+    ...(comments.length ? [separator, ...comments] : []),
+    ...(own.length ? [separator, ...own] : []),
+  ]
   return {
     uniqueSaleNumber: args.unp,
     items: [...items(args.lines), ...footer],
