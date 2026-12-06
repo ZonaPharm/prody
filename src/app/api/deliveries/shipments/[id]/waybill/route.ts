@@ -33,6 +33,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityType: 'shipment',
     entityId: id,
     details: `Товарителница ${body.data.number || '—'}${body.data.price != null ? `, ${body.data.price.toFixed(2)} €` : ''}`,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true, ...data })
 }

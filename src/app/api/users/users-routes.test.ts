@@ -73,7 +73,7 @@ describe('PUT /api/users/[id]', () => {
     const res = await PUT(req({ display_name: 'Ивайло', roles: ['driver', 'office'], store_id: OFFICE }), params(OTHER))
     expect(res.status).toBe(200)
     expect(mocks.updates[0]).toEqual({ display_name: 'Ивайло', roles: ['office', 'driver'], role: 'seller', store_id: null })
-    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_update', details: 'Ивайло: Офис, Шофьор' }), expect.anything())
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_update', details: 'Ивайло: Офис, Шофьор' }))
   })
 
   it('anybody can also be a seller, in Офис too', async () => {
@@ -180,7 +180,7 @@ describe('PATCH /api/users/[id]: activate again', () => {
     expect(res.status).toBe(200)
     expect(mocks.authUpdates[0]).toEqual({ ban_duration: 'none' })
     expect(mocks.updates[0]).toEqual({ is_active: true })
-    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_activate', entityId: OTHER }), expect.anything())
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_activate', entityId: OTHER }))
   })
 
   it('a CEO account is activated only by a CEO', async () => {

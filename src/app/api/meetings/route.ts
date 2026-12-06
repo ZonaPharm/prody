@@ -6,6 +6,7 @@ import { meetingsEnabled } from '@/lib/meetings/jitsi'
 import { requestError, scheduleSchema, sofiaToIso, startsTooEarly } from '@/lib/meetings/meetings'
 import { adminsOf, createMeeting, listPeople } from '@/lib/meetings/data'
 import { meetingsUser } from '@/lib/meetings/api-user'
+import { logAction } from '@/lib/audit'
 
 /**
  * „Насрочи среща“: admins (the CEO is always an admin) invite anyone. Everyone
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
       },
       { id: me.id, name: me.display_name },
     )
+    await logAction({ action: 'meeting_scheduled', userId: me.id, userName: me.display_name ?? undefined, entityType: 'meeting', entityId: meeting.id, details: `${v.title}, ${v.date} ${v.time}` })
     return NextResponse.json({ success: true, id: meeting.id })
   } catch (e) {
     if (isMissingDbObject(e)) return NextResponse.json({ error: '„Срещи“ още не е включено в базата.' }, { status: 503 })

@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { leaveFailure, leaveGate } from '@/lib/leave/api'
 import { LEAVE_KINDS } from '@/lib/leave/leave'
+import { logAction } from '@/lib/audit'
 
 /**
  * Ask for leave (Отпуски, migration 20261214_employee_leave). The CEO may enter
@@ -37,5 +38,6 @@ export async function POST(request: Request) {
     p_by: gate.userId,
   })
   if (error) return leaveFailure('request_leave', error)
+  await logAction({ action: 'leave_requested', userId: gate.userId, entityType: 'leave', entityId: data ?? undefined, details: `${body.data.kind}: ${body.data.start} – ${body.data.end}`, metadata: forUser !== gate.userId ? { for_user: forUser } : undefined })
   return NextResponse.json({ success: true, id: data })
 }

@@ -2,13 +2,14 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Minus, TrendingDown, TrendingUp } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Empty, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/utils'
 import { PeriodBar } from './period-bar'
+import { PctBadge, StoreRow, eur, pct } from './store-row'
 import { CeoInsightsSection } from '@/components/reports/ceo-insights-section'
 import { matchPreset, presetRange, rangeError, rangeLabel, type PresetKey, type Range } from '@/lib/ceo/period'
 import type { Sum } from '@/lib/ceo/period-sums'
@@ -44,23 +45,7 @@ const TASK_SHORT: Record<TaskKind, string> = {
   label: 'етикети', pack: 'опаковане', send: 'изпращане', store: 'приемане', problem: 'проблеми',
 }
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
-const eur = (v: number) => `${Math.round(v).toLocaleString('bg-BG')} €`
-const pct = (v: number) => `${v.toLocaleString('bg-BG', { maximumFractionDigits: 1 })} %`
 const KEY = 'prody_ceo_period'
-
-function PctBadge({ value, title }: { value: number | null; title?: string }) {
-  if (value == null) return <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600" title={title}><Minus className="h-3 w-3" aria-hidden />няма с какво</span>
-  const flat = Math.abs(value) < 0.5
-  const up = value > 0
-  const Icon = flat ? Minus : up ? TrendingUp : TrendingDown
-  return (
-    <span title={title} className={cn('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums',
-      flat ? 'bg-slate-100 text-slate-700' : up ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800')}>
-      <Icon className="h-3.5 w-3.5" aria-hidden />
-      {flat ? 'без промяна' : `${up ? '+' : '−'}${pct(Math.abs(value))}`}
-    </span>
-  )
-}
 
 function Tile({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
   return (
@@ -197,17 +182,8 @@ export function PeriodBoard({ today }: { today: string }) {
                   .map(s => {
                     const x = data.byStore.rows[s.id]
                     return (
-                      <div key={s.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3 sm:px-4">
-                        <Link href={`/sales?store=${s.id}&from=${data.range.from}&to=${data.range.to}`}
-                          className="flex min-w-[9rem] flex-1 items-center gap-2 font-medium text-slate-900 hover:underline">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: dot(s.id) }} aria-hidden />
-                          <span className="truncate">{s.name}</span>
-                        </Link>
-                        <Figure label="Оборот">{eur(x.revenue)} <PctBadge value={x.changePct} title={`${prevLabel}: ${eur(x.prevRevenue)}`} /></Figure>
-                        <Figure label="Печалба">{x.profit == null ? '—' : eur(x.profit)}</Figure>
-                        <Figure label="Марж">{x.marginPct == null ? '—' : pct(x.marginPct)}</Figure>
-                        <Figure label="Бройки">{x.units.toLocaleString('bg-BG')}</Figure>
-                      </div>
+                      <StoreRow key={s.id} name={s.name} color={dot(s.id)} sum={x} prevLabel={prevLabel}
+                        href={`/sales?store=${s.id}&from=${data.range.from}&to=${data.range.to}`} />
                     )
                   })}
             </CardContent></Card>

@@ -138,7 +138,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
     const { error: deleteError } = await supabase.from('products').delete().eq('id', productId)
     if (deleteError) back(`Продуктът не се изтри: ${deleteError.message || 'грешка'}`)
-    await logAction({ action: 'delete_product', entityType: 'product', entityId: productId, details: product?.name || productId }, supabase)
+    await logAction({ action: 'delete_product', entityType: 'product', entityId: productId, details: product?.name || productId })
     revalidatePath('/catalog')
     redirect('/catalog')
   }

@@ -102,7 +102,7 @@ export async function recordFiscalSale(
       entityType: 'sale',
       entityId: sale.sale_group_id,
       details: `Продажба: ${sale.items.length} артикула, плащане ${sale.payment_method}, бон ${f.receipt_number ?? '(потвърден на ръка)'}, УНП ${f.unp}${sale.offline ? ', записана след връщане на интернета' : ''}`,
-    }, admin as any)
+    })
 
     const priceDiffs = sale.items
       .filter(i => { const p = byId.get(i.product_id)?.price; return p != null && toCents(Number(p)) !== toCents(i.unit_price) })
@@ -115,7 +115,7 @@ export async function recordFiscalSale(
         entityType: 'sale',
         entityId: sale.sale_group_id,
         details: `Цена на бона различна от каталога (стара цена в касата без интернет?): ${priceDiffs.join('; ')}`,
-      }, admin as any)
+      })
     }
     if (short.length) {
       await logAction({
@@ -125,7 +125,7 @@ export async function recordFiscalSale(
         entityType: 'sale',
         entityId: sale.sale_group_id,
         details: `Наличността не е намалена (няма достатъчно в обекта) за ${short.length} артикула: ${short.map(id => byId.get(id)?.name ?? id).join(', ')}`,
-      }, admin as any)
+      })
     }
   }
 

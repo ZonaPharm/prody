@@ -42,6 +42,6 @@ export async function POST(request: NextRequest) {
     userName: profile.display_name,
     entityType: 'email_settings',
     details: `backup_success_mail=${body.successMail}`,
-  }, supabase)
+  })
   return NextResponse.json({ successMail: body.successMail })
 }

@@ -1,6 +1,4 @@
-import { createServerSupabaseClient } from '@/lib/supabase/server'
-import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Database } from '@/types/supabase'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 interface LogEntry {
   type: 'action' | 'auth'
@@ -14,41 +12,47 @@ interface LogEntry {
   status?: string
 }
 
-export async function logAction(
-  entry: Omit<LogEntry, 'type'>,
-  client?: SupabaseClient<Database>
-) {
+/**
+ * Writes one line to the activity log (audit_logs).
+ *
+ * Always through the server key. audit_logs lets only admins write through
+ * their own session, and most callers used to pass the user's session: every
+ * action by a store, by the Office or by an assistant user who is not an admin
+ * was refused (42501) and lost, with only a line in Vercel's one-hour log.
+ * The caller has already checked who the user is; this only records it.
+ *
+ * Never throws: a log line that cannot be written must not undo or fail the
+ * action it describes.
+ */
+export async function logAction(entry: Omit<LogEntry, 'type'>) {
+  await insertLog({ ...entry, type: 'action' })
+}
+
+export async function logAuth(entry: Omit<LogEntry, 'type'>) {
+  await insertLog({ ...entry, type: 'auth' })
+}
+
+async function insertLog(entry: LogEntry) {
   try {
-    const supabase = client || await createServerSupabaseClient()
-    const { error } = await (supabase.from('audit_logs') as any).insert({
-      type: 'action',
+    const admin = createAdminClient()
+    // Callers that know only the id (the CEO, leave and meeting routes) still get
+    // a name in the log: it is what the „Логове“ screen shows.
+    let userName = entry.userName || null
+    if (entry.userId && !userName) {
+      const { data } = await (admin.from('users') as any).select('display_name').eq('id', entry.userId).maybeSingle()
+      userName = data?.display_name || null
+    }
+    const { error } = await (admin.from('audit_logs') as any).insert({
+      type: entry.type,
       action: entry.action,
       user_id: entry.userId || null,
-      user_name: entry.userName || null,
+      user_name: userName,
       entity_type: entry.entityType || null,
       entity_id: entry.entityId || null,
       details: entry.details || null,
       metadata: entry.metadata || null,
-    })
-    if (error) console.error('logAction failed:', JSON.stringify(error))
-  } catch (e) { console.error('logAction failed:', e) }
-}
-
-export async function logAuth(
-  entry: Omit<LogEntry, 'type'>,
-  client?: SupabaseClient<Database>
-) {
-  try {
-    const supabase = client || await createServerSupabaseClient()
-    const { error } = await (supabase.from('audit_logs') as any).insert({
-      type: 'auth',
-      action: entry.action,
-      user_id: entry.userId || null,
-      user_name: entry.userName || null,
-      details: entry.details || null,
       status: entry.status || null,
-      metadata: entry.metadata || null,
     })
-    if (error) console.error('logAuth failed:', JSON.stringify(error))
-  } catch (e) { console.error('logAuth failed:', e) }
+    if (error) console.error(`audit log (${entry.action}) failed:`, JSON.stringify(error))
+  } catch (e) { console.error(`audit log (${entry.action}) failed:`, e) }
 }

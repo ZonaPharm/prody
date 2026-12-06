@@ -6,6 +6,7 @@ import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
 import { createManual } from '@/lib/ceo/manual-tasks-db'
 import { sofiaEndOfDay } from '@/lib/ceo/manual-tasks'
 import { sofiaToday } from '@/lib/date-utils'
+import { logAction } from '@/lib/audit'
 
 /**
  * „Нова задача“ in the CEO's brief: work given directly, not from the
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
       dueAt: b.dueDate ? sofiaEndOfDay(b.dueDate) : null,
     }, gate.userId)
     if (!r) return NextResponse.json({ error: 'Този човек не е активен' }, { status: 409 })
+    await logAction({ action: 'ceo_task_created', userId: gate.userId, entityType: 'manual_task', entityId: r.id, details: `${b.title} → ${r.name}` })
     return NextResponse.json({ success: true, id: r.id, name: r.name })
   } catch (e) {
     if (isMissingDbObject(e)) return NextResponse.json({ error: 'Ръчните задачи още не са в базата: пуснете миграцията 20261212_manual_tasks.sql' }, { status: 503 })

@@ -35,6 +35,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     entityType: 'fiscal_device',
     entityId: id,
     details: `Касов апарат ${data.serial_number}: ${Object.keys(patch).filter(k => k !== 'updated_at' && k !== 'operator_password').join(', ')}${'operator_password' in patch ? ', парола' : ''}`,
-  }, admin as any)
+  })
   return NextResponse.json(data)
 }

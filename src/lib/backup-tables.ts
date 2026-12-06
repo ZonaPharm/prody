@@ -70,6 +70,7 @@ export const TABLES = [
   'email_settings',
   'audit_logs',
   'backup_runs',
+  'app_errors',
 ] as const
 
 /**

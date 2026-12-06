@@ -37,7 +37,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityType: 'delivery',
     entityId: id,
     details: body.data.reason,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true, result: data ?? null })
 }
 

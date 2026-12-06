@@ -5,6 +5,7 @@ import { sofiaToday } from '@/lib/date-utils'
 import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
 import { isMonth, monthOf, parseTarget } from '@/lib/ceo/plan'
 import { addDays } from '@/lib/ceo/period'
+import { logAction } from '@/lib/audit'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,5 +70,6 @@ export async function PUT(request: Request) {
     const { error } = await admin.from('store_targets').delete().eq('month', month).in('store_id', clear)
     if (error) return NextResponse.json({ error: isMissingDbObject(error) ? MISSING : error.message }, { status: 500 })
   }
+  await logAction({ action: 'ceo_targets_set', userId: gate.userId, details: `План за ${month}: ${set.length} обекта, махнати ${clear.length}`, metadata: { month, set, clear } })
   return NextResponse.json({ month, saved: set.length, cleared: clear.length })
 }

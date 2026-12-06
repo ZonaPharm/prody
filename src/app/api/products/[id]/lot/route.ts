@@ -49,7 +49,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     entityType: 'product',
     entityId: id,
     details: `${data.name}: партида ${lot ?? '—'}, годен до ${expiry ?? '—'} (наличност без доставка)`,
-  }, supabase as any)
+  })
 
   return NextResponse.json({ success: true, lot_number: lot, expiry_date: expiry })
 }

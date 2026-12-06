@@ -49,6 +49,6 @@ export async function POST(request: Request) {
     entityType: 'fiscal_device',
     entityId: device.id,
     details: `${KIND_TEXT[op.kind]}${op.amount ? ` ${op.amount.toFixed(2)} €` : ''}${op.ok ? '' : ` — неуспешно: ${op.message ?? ''}`}`,
-  }, admin as any)
+  })
   return NextResponse.json({ success: true })
 }

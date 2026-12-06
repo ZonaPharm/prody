@@ -66,6 +66,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityId: id,
     details: `${isCarrier(trip.carrier) ? `Куриер ${carrierName(trip.carrier)}, предаде ${gate.user.display_name}` : `Шофьор ${driverName}`}: ` +
       `${data?.shipments ?? 0} пратки, ${data?.units ?? 0} бр.`,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true, ...data })
 }

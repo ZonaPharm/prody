@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { leaveFailure, leaveGate } from '@/lib/leave/api'
+import { logAction } from '@/lib/audit'
 
 /** The CEO enters one person's agreed paid leave days for a year (null clears it). */
 const schema = z.object({
@@ -24,5 +25,6 @@ export async function PUT(request: Request) {
     p_ceo: gate.userId,
   })
   if (error) return leaveFailure('set_leave_allowance', error)
+  await logAction({ action: 'leave_allowance_set', userId: gate.userId, details: `${body.data.year}: ${body.data.days} дни`, metadata: { for_user: body.data.user_id } })
   return NextResponse.json({ success: true })
 }

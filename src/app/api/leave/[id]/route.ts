@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isUuid, parseBody } from '@/lib/deliveries/api'
 import { leaveFailure, leaveGate } from '@/lib/leave/api'
+import { logAction } from '@/lib/audit'
 
 /**
  * One leave: the CEO approves (with who stands in) or refuses; the person
@@ -29,6 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (error) return leaveFailure('cancel_leave', error)
     if (data === 'not_yours') return NextResponse.json({ error: 'Това не е ваша отпуска.' }, { status: 403 })
     if (data === 'closed') return NextResponse.json({ error: 'Отпуската вече е отменена или минала.', closed: true }, { status: 409 })
+    await logAction({ action: 'leave_cancelled', userId: gate.userId, entityType: 'leave', entityId: id })
     return NextResponse.json({ success: true })
   }
 
@@ -42,5 +44,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   })
   if (error) return leaveFailure('decide_leave', error)
   if (data === 'closed') return NextResponse.json({ error: 'Молбата вече е решена или отменена.', closed: true }, { status: 409 })
+  await logAction({ action: b.action === 'approve' ? 'leave_approved' : 'leave_refused', userId: gate.userId, entityType: 'leave', entityId: id })
   return NextResponse.json({ success: true })
 }

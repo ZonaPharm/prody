@@ -6,6 +6,8 @@ import { syncCourierStatuses } from '@/lib/couriers/service'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkFullBackup, sendFullBackupAlert } from '@/lib/full-backup-check'
 import { fullBackupSummaryHtml } from '@/lib/full-backup-status'
+import { sendErrorAlert } from '@/lib/errors/alert'
+import { cleanupOldErrors } from '@/lib/errors/server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -69,6 +71,11 @@ export async function GET(request: NextRequest) {
     checked: 0, arrived: 0, errors: [e instanceof Error ? e.message : String(e)],
   }))
 
+  // App errors: e-mail the new ones that waited out the one-an-hour limit, and
+  // forget the ones not seen for 90 days. Neither throws.
+  await sendErrorAlert({ force: true })
+  const errorsDeleted = await cleanupOldErrors()
+
   const statusCode = result.status === 'ok' ? 200 : 500
-  return NextResponse.json({ ...result, integrity, fullBackup: { level: fullBackup.level, message: fullBackup.message }, couriers }, { status: statusCode })
+  return NextResponse.json({ ...result, integrity, fullBackup: { level: fullBackup.level, message: fullBackup.message }, couriers, errorsDeleted }, { status: statusCode })
 }
