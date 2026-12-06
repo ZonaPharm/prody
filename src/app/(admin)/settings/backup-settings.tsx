@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Download, RefreshCw, Database } from 'lucide-react'
+import { Download, RefreshCw, Database, ShieldCheck, ExternalLink } from 'lucide-react'
 import { sofiaDateTime } from '@/lib/date-utils'
 
 interface Backup {
@@ -13,8 +13,40 @@ interface Backup {
   created: string
 }
 
+interface FullRun {
+  finished_at: string
+  status: 'ok' | 'warning' | 'failed'
+  stored_in: 'r2' | 'github' | null
+  size_bytes: number | null
+  tables: number | null
+  total_rows: number | null
+  restore_checked: boolean
+  error: string | null
+  run_url: string | null
+}
+
+interface FullState {
+  level: 'ok' | 'warning' | 'failed' | 'not_set_up'
+  message: string
+  runs: FullRun[]
+}
+
+const LEVEL_BOX: Record<FullState['level'], string> = {
+  ok: 'bg-green-50 border-green-200 text-green-800',
+  warning: 'bg-amber-50 border-amber-200 text-amber-900',
+  failed: 'bg-red-50 border-red-200 text-red-800',
+  not_set_up: 'bg-muted border-border text-muted-foreground',
+}
+
+const RUN_BADGE: Record<FullRun['status'], { label: string; variant: 'default' | 'secondary' | 'destructive' }> = {
+  ok: { label: 'Наред', variant: 'default' },
+  warning: { label: 'С бележка', variant: 'secondary' },
+  failed: { label: 'Не мина', variant: 'destructive' },
+}
+
 export function BackupSettings() {
   const [backups, setBackups] = useState<Backup[]>([])
+  const [full, setFull] = useState<FullState | null>(null)
   const [loading, setLoading] = useState(true)
   const [backing, setBacking] = useState(false)
   const [result, setResult] = useState<string | null>(null)
@@ -26,6 +58,7 @@ export function BackupSettings() {
       const data = await res.json()
       if (res.ok) {
         setBackups(data.backups || [])
+        setFull(data.full || null)
         setError(null)
       } else {
         setError(data.error)
@@ -94,14 +127,64 @@ export function BackupSettings() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Database className="h-5 w-5" />
-            Бекъп на базата данни
+            <ShieldCheck className="h-5 w-5" />
+            Пълен бекъп на цялата база
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Автоматичен бекъп всеки ден в 3:00 сутринта. Запазват се последните 7 бекъпа.
-            Бекъпът се изпраща и на имейла на администраторите.
+            Всяка нощ се копира цялата база: всички таблици, акаунтите за вход и правата.
+            Копието веднага се възстановява в празна база и се проверява ред по ред.
+            Пази се криптирано в Cloudflare R2 за 90 дни.
+          </p>
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Зареждане...</p>
+          ) : full ? (
+            <>
+              <div className={`border rounded-md p-3 text-sm ${LEVEL_BOX[full.level]}`}>{full.message}</div>
+              {full.runs.length > 0 && (
+                <div className="space-y-2">
+                  {full.runs.map((r) => (
+                    <div key={r.finished_at} className="flex items-center justify-between gap-3 py-2 px-3 border rounded-md">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium flex items-center gap-2">
+                          {formatDate(r.finished_at)}
+                          <Badge variant={RUN_BADGE[r.status].variant}>{RUN_BADGE[r.status].label}</Badge>
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {r.status === 'failed'
+                            ? r.error || 'Не мина'
+                            : `${r.tables ?? '?'} таблици · ${(r.total_rows ?? 0).toLocaleString('bg-BG')} реда · ${formatSize(r.size_bytes ?? 0)}` +
+                              ` · ${r.stored_in === 'r2' ? 'Cloudflare R2' : 'GitHub'}` +
+                              (r.restore_checked ? ' · проверен' : '') +
+                              (r.status === 'warning' && r.error ? ` · ${r.error}` : '')}
+                        </p>
+                      </div>
+                      {r.run_url && (
+                        <a href={r.run_url} target="_blank" rel="noreferrer" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Подробности">
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Database className="h-5 w-5" />
+            Бекъп в приложението
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Втори, по-прост бекъп: данните от таблиците на приложението, всеки ден в 3:00 сутринта.
+            Запазват се последните 7. Изпраща се и на имейла на администраторите.
           </p>
 
           <div className="flex items-center gap-3">

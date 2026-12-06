@@ -4,6 +4,8 @@ import { reportBackupFailure } from '@/lib/backup-alert'
 import { runIntegrityCheck, integritySummaryHtml, sendIntegrityAlert } from '@/lib/integrity-check'
 import { syncCourierStatuses } from '@/lib/couriers/service'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { checkFullBackup, sendFullBackupAlert } from '@/lib/full-backup-check'
+import { fullBackupSummaryHtml } from '@/lib/full-backup-status'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -45,7 +47,12 @@ export async function GET(request: NextRequest) {
   // it cannot hold up the backup — and it still runs if the backup fails.
   const integrity = await runIntegrityCheck()
 
-  const result = await runBackup(integritySummaryHtml(integrity))
+  // The full backup (GitHub Action, every table, restore-checked) reports into
+  // backup_runs; its state goes at the top of the morning e-mail, and a missing
+  // or failed night gets an e-mail of its own. Read-only, never throws.
+  const fullBackup = await checkFullBackup()
+
+  const result = await runBackup(fullBackupSummaryHtml(fullBackup) + integritySummaryHtml(integrity))
 
   // A backup that fails quietly is the reason this went unnoticed for four
   // months. Tell someone.
@@ -54,6 +61,7 @@ export async function GET(request: NextRequest) {
   }
 
   await sendIntegrityAlert(integrity)
+  await sendFullBackupAlert(fullBackup)
 
   // Where our courier shipments are: delivered ones become "Получена". Rides on this
   // job like the data check; never throws, and a courier without keys is skipped.
@@ -62,5 +70,5 @@ export async function GET(request: NextRequest) {
   }))
 
   const statusCode = result.status === 'ok' ? 200 : 500
-  return NextResponse.json({ ...result, integrity, couriers }, { status: statusCode })
+  return NextResponse.json({ ...result, integrity, fullBackup: { level: fullBackup.level, message: fullBackup.message }, couriers }, { status: statusCode })
 }

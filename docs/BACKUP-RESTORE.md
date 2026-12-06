@@ -2,19 +2,66 @@
 
 ## Overview
 
-Daily backup at 3:00 AM UTC via Vercel cron → Supabase Storage `db-backups` bucket + email. Retention: 7 days.
+There are two backups:
+
+1. **Full backup (the one to rely on)** — GitHub Action „Пълен бекъп на базата“
+   (`.github/workflows/full-backup.yml`, scripts in `scripts/full-backup/`), every
+   night at 00:37 UTC. `pg_dump` of the WHOLE database: every schema and table
+   (new ones included automatically), auth accounts with their passwords, Storage
+   policies, functions, RLS, privileges. Encrypted (AES-256, `BACKUP_PASSWORD`),
+   restored into an empty Postgres and compared table by table (row count +
+   checksum of every row, from the same snapshot as the dump). On Sundays also
+   restored into a brand-new local Supabase project the way a real recovery goes.
+   Stored in Cloudflare R2 `prody-backups` (EU), 90 days, newest 30 always kept.
+   Each run writes a row to `public.backup_runs`; the 03:00 UTC Vercel job puts its
+   state at the top of the morning e-mail and e-mails the admins separately when
+   last night has no good backup. Also shown in Настройки → Бекъпи.
+2. **In-app JSON backup** — Vercel cron at 3:00 AM UTC → Supabase Storage
+   `db-backups` + email, 7 days. Rows of the app's tables only (no auth, no
+   structure). Handy for looking something up; not a disaster-recovery backup.
+
+Not in either: the Storage FILES (product photos in the `products` bucket) —
+only their list is in the database.
+
+## Full backup: restore after a disaster
+
+You need: the `.tar.gpg` file (Cloudflare → R2 → prody-backups → daily/), the
+`BACKUP_PASSWORD`, a computer with `psql`/`pg_restore` 17 and `gpg`, and this repo.
+
+1. Create a NEW Supabase project (Frankfurt). Do not restore over a working one:
+   the script refuses a target whose `public` schema already has tables.
+2. Copy its Session pooler URI (Connect → Session pooler), password filled in.
+3. Run:
+   ```bash
+   read -rsp 'Backup password: ' BACKUP_PASSWORD && echo && export BACKUP_PASSWORD
+   read -rsp 'New project DB URI: ' TARGET_DB_URL && echo && export TARGET_DB_URL
+   TARGET_REF=<new project ref> scripts/full-backup/restore.sh prody-full-….tar.gpg
+   ```
+   One transaction: on any error nothing changes. At the end it checks every table
+   against the backup's fingerprint and every API-role privilege against the
+   backup's list, and fails loudly on any difference.
+4. Copy the photos (Storage files), point Vercel's `NEXT_PUBLIC_SUPABASE_URL` and keys
+   at the new project, set its Auth Site URL / redirect URLs, redeploy.
+
+Everyone logs in with their old password (auth.users comes back with the hashes).
+
+To only look inside a backup:
+`gpg -d prody-full-….tar.gpg | tar x` → `database.dump` (`pg_restore -l` lists it),
+`fingerprint.txt` (rows per table), `privileges.txt`, `roles.sql`.
+
+Tested 2026-12-06 on a local Supabase copy: 110 tables identical, old passwords
+log in, RLS and the `on_auth_user_created` trigger work, 411 privilege checks
+match; also with sales being written during the dump.
+
+## In-app JSON backup
 
 ## Backup Contents
 
-Each backup (.json.gz) holds every row of these tables, listed here — and in
-`TABLES` in `src/lib/backup.ts` — in foreign-key order, so a restore that inserts
-them in this order never meets a missing parent:
-
-categories, stores, users, products, product_images, labels, label_sheet_profiles,
-suppliers, deliveries, delivery_items, delivery_item_plan, trips, shipments,
-shipment_lines, delivery_signals, delivery_events,
-stock_batches, sales, stock_movements, stock_requests, request_events,
-request_notes, stock_corrections, email_settings, audit_logs
+Each JSON backup (.json.gz) holds every row of the tables in `TABLES` in
+`src/lib/backup-tables.ts` (all app tables; `backup-tables.test.ts` fails when a
+migration adds a table that is not listed). Restore with
+`set session_replication_role = replica;` first: deliveries ↔ supplier_orders
+reference each other, so no insert order works without it.
 
 Not in the backup: `auth.users`, which `users`, `audit_logs`, `stock_requests`,
 `request_events` and `request_notes` reference — the auth accounts must exist
