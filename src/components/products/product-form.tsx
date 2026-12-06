@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { logFromBrowser } from '@/lib/audit-client'
 import { getImageSrc } from '@/lib/images'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -98,20 +99,6 @@ interface ProductFormProps {
 }
 
 export type ProductFormTab = 'info' | 'about' | 'label' | 'website'
-
-/**
- * One line in „Логове“ for a saved product, with who saved it. The product is
- * written from the browser, but the log takes the name from the session on the
- * server (/api/audit-logs). Best effort: the save never waits on it or fails by it.
- */
-function logProduct(action: 'create_product' | 'update_product', entityId: string) {
-  fetch('/api/audit-logs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, entityId }),
-    keepalive: true,
-  }).catch(() => {})
-}
 
 export default function ProductForm({ initialData, categories, inDelivery, initialTab, afterSaveHref }: ProductFormProps) {
   const router = useRouter()
@@ -345,7 +332,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         if (error) throw error
         productId = initialData.id
         // Audit: update product
-        logProduct('update_product', productId)
+        logFromBrowser('update_product', productId)
       } else {
         const insert = () => (supabase.from('products') as any).insert(payload).select('id').single()
         let { data, error } = await insert()
@@ -354,7 +341,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         if (error) throw error
         productId = data.id
         // Audit: create product
-        logProduct('create_product', productId)
+        logFromBrowser('create_product', productId)
       }
 
       // Delete individually removed images from storage and DB
