@@ -8,6 +8,7 @@ import {
   buildPackBody,
   checklistSummary,
   storeDifferences,
+  storeReceiptStatement,
   type RowState,
 } from '@/lib/deliveries/checklist'
 import { formatDeliveryNumber, formatMoney, formatShipmentNumber } from '@/lib/deliveries/format'
@@ -119,7 +120,7 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
         summary={done ? checklistSummary(done, units, problems) : 'Нищо не е отметнато'}
         statement={mode === 'pack'
           ? `Тези бройки са в кашоните за ${storeName} (пратка ${formatShipmentNumber(number)}).`
-          : `Получих това в ${storeName} (пратка ${formatShipmentNumber(number)}).`}
+          : storeReceiptStatement(storeName, number)}
         warning={differences.length > 0 ? <StoreDifferencesBox differences={differences} /> : undefined}
         disabled={missing > 0 || needBoxes || signing}
         disabledReason={disabledReason}

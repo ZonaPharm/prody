@@ -207,6 +207,8 @@ export type ShipmentView = {
   packed_at: string | null
   sent_at: string | null
   received_at: string | null
+  /** users.id of the person who signed the store's checklist. */
+  received_by: string | null
   packer: string | null
   sender: string | null
   receiver: string | null
@@ -277,7 +279,7 @@ export function toHandover(t: any): TripHandover {
 }
 
 const SHIPMENT_SELECT =
-  'id, number, trip_id, store_id, status, box_count, packed_at, sent_at, received_at, ' +
+  'id, number, trip_id, store_id, status, box_count, packed_at, sent_at, received_at, received_by, ' +
   'carrier, waybill_number, carrier_price, carrier_status, carrier_status_at, arrived_at, arrival_source, ' +
   'collect_note, collect_to_store_id, collect_done_at, collect_to:stores!shipments_collect_to_store_id_fkey(name), ' +
   'store:stores!shipments_store_id_fkey(name), ' +
@@ -324,6 +326,7 @@ function toShipment(s: any, lines: any[]): ShipmentView {
     packed_at: s.packed_at,
     sent_at: s.sent_at,
     received_at: s.received_at,
+    received_by: s.received_by ?? null,
     packer: s.packer?.display_name ?? null,
     sender: s.sender?.display_name ?? null,
     receiver: s.receiver?.display_name ?? null,
@@ -406,6 +409,8 @@ export type StoreShipmentRow = {
   box_count: number | null
   sent_at: string | null
   received_at: string | null
+  /** Who accepted it (users.id): "Приети от мен". */
+  received_by: string | null
   sender: string | null
   receiver: string | null
   carrier: string | null
@@ -421,7 +426,7 @@ export async function getStoreShipments(supabase: any, storeId: string): Promise
     supabase
       .from('shipments')
       .select(
-        'id, trip_id, number, status, box_count, sent_at, received_at, carrier, waybill_number, arrived_at, ' +
+        'id, trip_id, number, status, box_count, sent_at, received_at, received_by, carrier, waybill_number, arrived_at, ' +
           'sender:users!shipments_sent_by_fkey(display_name), receiver:users!shipments_received_by_fkey(display_name), ' +
           'lines:shipment_lines!shipment_lines_shipment_id_fkey(qty)',
       )
@@ -437,6 +442,7 @@ export async function getStoreShipments(supabase: any, storeId: string): Promise
     box_count: r.box_count,
     sent_at: r.sent_at,
     received_at: r.received_at,
+    received_by: r.received_by ?? null,
     sender: r.sender?.display_name ?? null,
     receiver: r.receiver?.display_name ?? null,
     carrier: r.carrier ?? null,

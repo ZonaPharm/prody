@@ -10,11 +10,13 @@ import { SHIPMENT_STATUS_TONE, boxesText, shipmentLabel } from '@/lib/deliveries
 import { CARRIER_NAME, isCarrier, trackingUrl } from '@/lib/deliveries/carriers'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { Button } from '@/components/ui/button'
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, Truck } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, PenLine, Truck, Wrench } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { shipmentPeople } from '@/lib/deliveries/store-people'
 import { ShipmentChecklist } from '@/components/deliveries/shipment-checklist'
 import { CollectCard } from '@/components/deliveries/courier-parts'
+import { storeReceiptStatement } from '@/lib/deliveries/checklist'
+import { shipmentCorrections, type ReceiptCorrection } from '@/lib/deliveries/store-arrivals-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,6 +45,9 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
   const missing = units - got
   const courier = isCarrier(shipment.carrier) ? shipment.carrier : null
   const track = trackingUrl(courier, shipment.waybill_number)
+  // An admin may later fix what the store recorded („Поправи приемането“): the store sees it here.
+  const corrections = shipment.status === 'sent' ? [] : await shipmentCorrections(shipment.id).catch(() => [])
+  const signedByMe = !!shipment.received_by && shipment.received_by === user.id
 
   return (
     <div className="space-y-4 max-w-6xl">
@@ -155,6 +160,14 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
                   </tbody>
                 </table>
               </div>
+              {shipment.received_at && (
+                <SignatureCard
+                  who={signedByMe ? 'Вие' : receiver}
+                  at={shipment.received_at}
+                  statement={storeReceiptStatement(shipment.store_name, shipment.number)}
+                />
+              )}
+              {corrections.length > 0 && <CorrectionsCard corrections={corrections} />}
             </>
           )}
         </div>
@@ -205,5 +218,40 @@ function Step({ done, current, title, when, who, note }: { done: boolean; curren
         {note && done && <p className="text-xs text-muted-foreground">{note}</p>}
       </div>
     </li>
+  )
+}
+
+/** The store's signature: who accepted, when, and the sentence they confirmed. */
+function SignatureCard({ who, at, statement }: { who: string | null; at: string; statement: string }) {
+  return (
+    <div className="flex gap-3 rounded-lg border bg-white p-4 text-sm" data-testid="signature">
+      <PenLine className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold">Подпис</p>
+        <p>{who === 'Вие' ? 'Подписахте Вие' : `Подписа ${who ?? 'продавач от магазина'}`}, {sofiaDateTime(at)}.</p>
+        <p className="text-muted-foreground">С подписа: „{statement}“ Бройките, които са записани при подписа, са в колоната „Приети“.</p>
+      </div>
+    </div>
+  )
+}
+
+/** An admin's later fixes of the accepted counts, so the store knows its record changed and why. */
+function CorrectionsCard({ corrections }: { corrections: ReceiptCorrection[] }) {
+  return (
+    <div className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" data-testid="corrections">
+      <Wrench className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold">Поправено след подписа</p>
+        <p>Администратор е поправил приетите бройки. В таблицата горе са вече поправените.</p>
+        <ul className="space-y-1">
+          {corrections.map((c, i) => (
+            <li key={i}>
+              <span className="tabular-nums">{sofiaDateTime(c.at)}</span>{c.by ? ` · ${c.by}` : ''}: <b>{c.product}</b>, приети {c.from ?? '—'} → {c.to ?? '—'}{c.sent != null ? ` от ${c.sent}` : ''}
+              {c.note && <span className="text-amber-900/80">. Причина: {c.note}</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   )
 }

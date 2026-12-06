@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { requireAuth } from '@/lib/auth'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { deliveriesActive } from '@/lib/deliveries/feature'
-import { getStoreShipments } from '@/lib/deliveries/work'
+import { getStoreShipments, type StoreShipmentRow } from '@/lib/deliveries/work'
 import { daysWaiting } from '@/lib/deliveries/queue'
 import { formatShipmentNumber } from '@/lib/deliveries/format'
 import { SHIPMENT_STATUS_LABEL, SHIPMENT_STATUS_TONE, boxesText } from '@/lib/deliveries/trip-format'
@@ -13,7 +13,13 @@ import { cn } from '@/lib/utils'
 import { isUuid } from '@/lib/deliveries/api'
 import { AsAdminLink } from '@/components/admin/as-admin-link'
 import { shipmentPeople, shipmentProducts, upcomingShipments, type ShipmentProductLine } from '@/lib/deliveries/store-people'
-import { Hint, PageHeader } from '@/components/ui/text'
+import { Empty, Hint, PageHeader } from '@/components/ui/text'
+import {
+  ARRIVAL_FILTERS, directTitle, filterArrivals, groupDirect, isNewFor, linesText, mergeArrivals, newSummary,
+  parseArrivalFilter, previousShiftEnd, type Arrival, type ArrivalFilter, type DirectArrival, type ShipmentArrival,
+} from '@/lib/deliveries/store-arrivals'
+import { directArrivals, lastSaleBeforeToday } from '@/lib/deliveries/store-arrivals-data'
+import { Sparkles } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,16 +29,14 @@ export const dynamic = 'force-dynamic'
  * An admin looking "as a seller" has no store of their own: they pick a store and see its
  * shipments read-only, with who in that store signs for them (or how to add someone).
  */
-const DONE_SHOWN = 30
+const PAGE = 30
 
 /** "Крем за лице 4, Серум 3 и още 2" */
 function productsText(lines: ShipmentProductLine[] | undefined): string {
-  if (!lines?.length) return ''
-  const head = lines.slice(0, 2).map(l => `${l.name} ${l.qty} бр.`).join(', ')
-  return lines.length > 2 ? `${head} и още ${lines.length - 2}` : head
+  return linesText(lines)
 }
 
-export default async function MyShipmentsPage({ searchParams }: { searchParams: Promise<{ store?: string }> }) {
+export default async function MyShipmentsPage({ searchParams }: { searchParams: Promise<{ store?: string; f?: string; n?: string }> }) {
   if (!deliveriesActive()) notFound()
   const user = await requireAuth()
   const sp = await searchParams
@@ -43,12 +47,44 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
   const storeId = user.store_id ?? admin?.storeId ?? null
   const rows = storeId ? await getStoreShipments(supabase, storeId) : []
   const waiting = rows.filter(r => r.status === 'sent')
-  const done = rows.filter(r => r.status !== 'sent').slice(0, DONE_SHOWN)
-  const upcoming = storeId ? await upcomingShipments(supabase, storeId).catch(() => []) : []
+  const accepted = rows.filter(r => r.status !== 'sent')
+  const [upcoming, direct, lastSale] = await Promise.all([
+    storeId ? upcomingShipments(supabase, storeId).catch(() => []) : [],
+    // Stock an admin put straight into the store (old „Прехвърли“ / „Зареди“): nobody signs for it.
+    storeId ? directArrivals(storeId).catch(() => []) : [],
+    user.store_id ? lastSaleBeforeToday(supabase, user.id).catch(() => null) : null,
+  ])
+
+  // „Получено“: accepted shipments and direct arrivals in one list, newest first.
+  const byId = new Map(accepted.map(r => [r.id, r]))
+  const all = mergeArrivals(
+    accepted.map((r): ShipmentArrival => ({ kind: 'shipment', key: r.id, id: r.id, at: r.received_at ?? r.sent_at ?? '', received_by: r.received_by })),
+    groupDirect(direct),
+  )
+  // „Ново за мен“: what came in after the person's previous shift and someone else took in.
+  const since = user.store_id ? previousShiftEnd(lastSale) : null
+  const filter: ArrivalFilter = user.store_id ? parseArrivalFilter(sp.f) : 'all'
+  const fresh = user.store_id ? filterArrivals(all, 'new', user.id, since) : []
+  const filtered = filterArrivals(all, filter, user.id, since)
+  const limit = Math.max(PAGE, Math.min(Number(sp.n) || PAGE, 2000))
+  const done = filtered.slice(0, limit)
+
   // Every seller of the store sees who drove and who accepted, and what came.
-  const shown = [...waiting, ...done, ...upcoming].map(r => r.id)
+  const doneShipments = done.filter((a): a is ShipmentArrival => a.kind === 'shipment').map(a => a.id)
+  const freshShipments = fresh.filter((a): a is ShipmentArrival => a.kind === 'shipment').map(a => a.id)
+  const shown = [...new Set([...waiting.map(r => r.id), ...doneShipments, ...freshShipments, ...upcoming.map(r => r.id)])]
   const [people, products] = await Promise.all([shipmentPeople(shown), shipmentProducts(supabase, shown)])
   const who = (id: string) => people.get(id)
+  const unitsOf = (a: Arrival) => (a.kind === 'direct' ? a.units : byId.get(a.id)?.units ?? 0)
+  const freshPeople = [...new Set(fresh.map(a => (a.kind === 'direct' ? a.by : who(a.id)?.receiver)).filter((n): n is string => !!n))]
+  const hrefFor = (f: ArrivalFilter, n?: number) => {
+    const q = new URLSearchParams()
+    if (sp.store && adminView) q.set('store', sp.store)
+    if (f !== 'all') q.set('f', f)
+    if (n) q.set('n', String(n))
+    const qs = q.toString()
+    return `/my-shipments${qs ? `?${qs}` : ''}`
+  }
 
   return (
     <div className="space-y-4 max-w-6xl">
@@ -57,6 +93,18 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
         intro="Стоката от Офис. Тя е във Вашата наличност от момента, в който шофьорът тръгне. Всички продавачи на магазина виждат пратките: какво е дошло, кога и кой го е приел."
       />
       <Hint>Когато кашоните пристигнат, отворете пратката и я отметнете ред по ред.</Hint>
+
+      {since && fresh.length > 0 && filter !== 'new' && (
+        <Link href={hrefFor('new')} data-testid="fresh-box"
+          className="flex items-start gap-3 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950 hover:bg-sky-100">
+          <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-sky-600" aria-hidden />
+          <span className="min-w-0">
+            <b>Докато Ви нямаше</b> (след последната Ви продажба, {sofiaDateTime(since)}) в магазина е получено: {newSummary(fresh, unitsOf)}
+            {freshPeople.length > 0 && <> Прие{freshPeople.length > 1 ? 'ха' : ''}: {freshPeople.join(', ')}.</>}
+            <span className="mt-1 block font-medium text-sky-800">Вижте какво е дошло →</span>
+          </span>
+        </Link>
+      )}
 
       {!user.store_id && !adminView && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -115,7 +163,7 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
         </section>
       )}
 
-      <div className={cn('grid items-start gap-4', done.length > 0 && 'xl:grid-cols-2')}>
+      <div className={cn('grid items-start gap-4', all.length > 0 && 'xl:grid-cols-2')}>
       {storeId && (
         <section className="space-y-2">
           <h2 className="font-semibold">Чакат потвърждение ({waiting.length})</h2>
@@ -151,32 +199,45 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
         </section>
       )}
 
-      {done.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="font-semibold">Приети {done.length < DONE_SHOWN ? `(${done.length})` : <span className="font-normal text-muted-foreground">· последните {DONE_SHOWN}</span>}</h2>
-          <ul className="rounded-lg border bg-white divide-y">
-            {done.map(r => {
-              const lines = products.get(r.id)
-              const missing = (lines ?? []).reduce((n, l) => n + Math.max(0, l.qty - (l.received_qty ?? l.qty)), 0)
-              return (
-                <li key={r.id}>
-                  <RowLink admin={adminView} href={adminView ? `/deliveries/trips/${r.trip_id}` : `/my-shipments/${r.id}`} className="block px-4 py-2.5 text-sm hover:bg-slate-50">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="font-semibold tabular-nums">{formatShipmentNumber(r.number)}</span>
-                      <span className={cn('rounded-full border px-2 py-0.5 text-xs', SHIPMENT_STATUS_TONE[r.status])}>{SHIPMENT_STATUS_LABEL[r.status]}</span>
-                      <span>{r.units} бр.</span>
-                      {missing > 0 && <span className="text-red-700">липсват {missing}</span>}
-                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">{r.received_at ? sofiaDateTime(r.received_at) : ''}</span>
-                    </div>
-                    <p className="mt-0.5 truncate">{productsText(lines)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {[who(r.id)?.receiver ? `Прие ${who(r.id)?.receiver}` : '', isCarrier(r.carrier) ? `с ${CARRIER_NAME[r.carrier]}` : who(r.id)?.sender ? `шофьор ${who(r.id)?.sender}` : ''].filter(Boolean).join(' · ')}
-                    </p>
-                  </RowLink>
-                </li>
-              )
-            })}
-          </ul>
+      {storeId && (all.length > 0 || filter !== 'all') && (
+        <section className="space-y-2" data-testid="received">
+          <h2 className="font-semibold">Получено</h2>
+          {user.store_id && (
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Кое да се вижда">
+              {ARRIVAL_FILTERS.map(f => (
+                <Link key={f.key} href={hrefFor(f.key)} role="tab" aria-selected={f.key === filter}
+                  className={cn('rounded-full border px-3 py-1.5 text-sm',
+                    f.key === filter ? 'border-primary bg-primary text-primary-foreground' : 'bg-white hover:bg-slate-50')}>
+                  {f.label}{f.key === 'new' && fresh.length > 0 && (
+                    <span className={cn('ml-1.5 rounded-full px-1.5 text-xs', f.key === filter ? 'bg-white/20' : 'bg-sky-100 text-sky-800')}>{fresh.length}</span>
+                  )}
+                </Link>
+              ))}
+            </div>
+          )}
+          {filter === 'new' && since && (
+            <p className="text-sm text-muted-foreground">Получено след последната Ви продажба ({sofiaDateTime(since)}) и прието от колега или прехвърлено от администратор.</p>
+          )}
+          {filter === 'mine' && (
+            <p className="text-sm text-muted-foreground">Пратките, които Вие сте приели и подписали. Отворете пратка, за да видите какво сте потвърдили.</p>
+          )}
+          {done.length === 0 ? (
+            <div className="rounded-lg border bg-white">
+              <Empty>{filter === 'mine' ? 'Още не сте приемали пратки.' : filter === 'new' ? 'Нищо ново, откакто не сте били на смяна.' : 'Няма получена стока.'}</Empty>
+            </div>
+          ) : (
+            <ul className="rounded-lg border bg-white divide-y">
+              {done.map(a => a.kind === 'direct'
+                ? <DirectRow key={a.key} a={a} fresh={isNewFor(a, user.id, since)} />
+                : <ShipmentRow key={a.key} r={byId.get(a.id)!} lines={products.get(a.id)} people={who(a.id)} admin={adminView}
+                    fresh={!!user.store_id && isNewFor(a, user.id, since)} mine={!!user.store_id && a.received_by === user.id} />)}
+            </ul>
+          )}
+          {filtered.length > done.length && (
+            <Link href={hrefFor(filter, limit + PAGE)} scroll={false} className="block rounded-lg border bg-white px-4 py-2.5 text-center text-sm font-medium text-primary hover:bg-slate-50">
+              Покажи още ({filtered.length - done.length})
+            </Link>
+          )}
         </section>
       )}
       </div>
@@ -211,4 +272,68 @@ async function adminContext(supabase: any, requested: string | null) {
 function RowLink({ admin, href, className, testId, children }: { admin: boolean; href: string; className: string; testId?: string; children: React.ReactNode }) {
   if (admin) return <AsAdminLink href={href} className={className}>{children}</AsAdminLink>
   return <Link href={href} className={className} data-testid={testId}>{children}</Link>
+}
+
+/** An accepted shipment in „Получено“: opens the shipment (for an admin, the trip). */
+function ShipmentRow({ r, lines, people, admin, fresh, mine }: {
+  r: StoreShipmentRow
+  lines: ShipmentProductLine[] | undefined
+  people: { packer: string | null; sender: string | null; receiver: string | null } | undefined
+  admin: boolean
+  fresh: boolean
+  mine: boolean
+}) {
+  const missing = (lines ?? []).reduce((n, l) => n + Math.max(0, l.qty - (l.received_qty ?? l.qty)), 0)
+  return (
+    <li>
+      <RowLink admin={admin} href={admin ? `/deliveries/trips/${r.trip_id}` : `/my-shipments/${r.id}`} className="block px-4 py-2.5 text-sm hover:bg-slate-50" testId="received-shipment">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-semibold tabular-nums">{formatShipmentNumber(r.number)}</span>
+          <span className={cn('rounded-full border px-2 py-0.5 text-xs', SHIPMENT_STATUS_TONE[r.status])}>{SHIPMENT_STATUS_LABEL[r.status]}</span>
+          {fresh && <NewBadge />}
+          <span>{r.units} бр.</span>
+          {missing > 0 && <span className="text-red-700">липсват {missing}</span>}
+          <span className="ml-auto text-xs tabular-nums text-muted-foreground">{r.received_at ? sofiaDateTime(r.received_at) : ''}</span>
+        </div>
+        <p className="mt-0.5 truncate">{productsText(lines)}</p>
+        <p className="text-xs text-muted-foreground">
+          {[people?.receiver ? (mine ? 'Приехте Вие' : `Прие ${people.receiver}`) : '', isCarrier(r.carrier) ? `с ${CARRIER_NAME[r.carrier]}` : people?.sender ? `шофьор ${people.sender}` : ''].filter(Boolean).join(' · ')}
+        </p>
+      </RowLink>
+    </li>
+  )
+}
+
+/**
+ * Stock an admin put straight into the store. Nobody in the store signed for it,
+ * so it is not a link: the products open in place.
+ */
+function DirectRow({ a, fresh }: { a: DirectArrival; fresh: boolean }) {
+  return (
+    <li data-testid="received-direct">
+      <details className="group px-4 py-2.5 text-sm">
+        <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-semibold">{directTitle(a)}</span>
+            {fresh && <NewBadge />}
+            <span>{a.units} бр.</span>
+            <span className="ml-auto text-xs tabular-nums text-muted-foreground">{sofiaDateTime(a.at)}</span>
+          </div>
+          <p className="mt-0.5 truncate group-open:hidden">{linesText(a.lines)}</p>
+          <p className="text-xs text-muted-foreground">
+            {a.by ? `${a.by} · ` : ''}без пратка, влиза направо в наличността · <span className="text-primary group-open:hidden">виж продуктите</span><span className="hidden text-primary group-open:inline">скрий</span>
+          </p>
+        </summary>
+        <ul className="mt-2 space-y-0.5 rounded-md bg-slate-50 px-3 py-2">
+          {a.lines.map((l, i) => (
+            <li key={i} className="flex justify-between gap-3"><span className="min-w-0">{l.name}</span><span className="shrink-0 tabular-nums">{l.qty} бр.</span></li>
+          ))}
+        </ul>
+      </details>
+    </li>
+  )
+}
+
+function NewBadge() {
+  return <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800">Ново</span>
 }
