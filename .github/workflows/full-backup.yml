@@ -46,7 +46,7 @@ on:
         type: boolean
         default: false
   # TEMPORARY: first real run from the PR branch (workflow_dispatch only works
-  # from main). Removed before merge.
+  # from main). Removed before merge. (2nd run: result row in backup_runs)
   push:
     branches: [claude/project-thread-qvdfm0]
     paths: [.github/workflows/full-backup.yml]
