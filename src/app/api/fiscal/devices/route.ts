@@ -50,6 +50,6 @@ export async function POST(request: Request) {
     entityType: 'fiscal_device',
     entityId: data.id,
     details: `Касов апарат ${data.serial_number} (${data.printer_id})`,
-  }, admin as any)
+  })
   return NextResponse.json(data)
 }

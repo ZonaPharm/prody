@@ -35,7 +35,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     entityType: 'delivery',
     entityId: id,
     details: formatDeliveryNumber(number),
-  }, gate.supabase as any)
+  })
 
   const receiveFailed = (e: unknown) => {
     console.error('receive after save failed:', JSON.stringify(e))
@@ -70,7 +70,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     entityType: 'delivery',
     entityId: id,
     details: `${received} бр. в Офис, при въвеждането`,
-  }, gate.supabase as any)
+  })
 
   return NextResponse.json({ success: true, number, received, auto_ready: data?.auto_ready ?? 0 })
 }

@@ -24,6 +24,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     entityType: 'trip',
     entityId: id,
     details: `Заявка ${out.id ?? '—'}${out.warning ? `: ${out.warning}` : ''}`,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true, ...out })
 }

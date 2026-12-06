@@ -28,6 +28,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityType: 'shipment',
     entityId: id,
     details: `Товарителница ${made.number}${made.price != null ? `, ${made.price.toFixed(2)} ${made.currency ?? '€'}` : ''}`,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true, ...made })
 }

@@ -49,7 +49,7 @@ export async function PUT(
   await logAction({
     action: 'user_update', userId: user.id, userName: user.email, entityType: 'user', entityId: id,
     details: `${display_name}: ${rolesText(roles.roles)}`,
-  }, supabase as any)
+  })
 
   // Send email if password changed and checkbox checked
   let emailSent = false
@@ -100,7 +100,7 @@ export async function DELETE(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
-  await logAction({ action: 'user_deactivate', userId: user.id, userName: user.email, entityType: 'user', entityId: id }, supabase as any)
+  await logAction({ action: 'user_deactivate', userId: user.id, userName: user.email, entityType: 'user', entityId: id })
 
   return NextResponse.json({ success: true })
 }
@@ -134,7 +134,7 @@ export async function PATCH(
 
   const { error } = await (admin.from('users') as any).update({ is_active: true }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await logAction({ action: 'user_activate', userId: user.id, userName: user.email, entityType: 'user', entityId: id }, supabase as any)
+  await logAction({ action: 'user_activate', userId: user.id, userName: user.email, entityType: 'user', entityId: id })
 
   return NextResponse.json({ success: true })
 }

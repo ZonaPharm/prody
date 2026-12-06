@@ -38,6 +38,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       body.data.items.length ? `${body.data.items.length} ${body.data.items.length === 1 ? 'ред' : 'реда'}` : null,
       body.data.share_plan === true ? 'разпределението към доставчика: да' : body.data.share_plan === false ? 'разпределението към доставчика: не' : null,
     ].filter(Boolean).join(', '),
-  }, gate.supabase as any)
+  })
   return NextResponse.json(data)
 }
