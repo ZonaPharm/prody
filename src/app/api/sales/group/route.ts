@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { executeSaleFIFO, getFIFOBatches } from '@/lib/inventory'
 import { logAction } from '@/lib/audit'
 import { sofiaToday } from '@/lib/date-utils'
+import { recordFiscalSale } from '@/lib/fiscal/record-sale'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
@@ -34,6 +35,13 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json()
+
+  // A store with a касов апарат: the till printed the receipt first (it also works
+  // without internet) and now sends what was printed. Recorded once, as printed.
+  if (body && typeof body === 'object' && body.fiscal) {
+    return recordFiscalSale(supabase, profile, body)
+  }
+
   const { store_id, items, payment_method } = body as {
     store_id: string
     items: { product_id: string; quantity: number; unit_price: number }[]
@@ -163,7 +171,7 @@ export async function POST(request: NextRequest) {
     entityType: 'sale',
     entityId: saleGroupId,
     details: `Продажба: ${items.length} артикула, плащане ${method}`,
-  }, admin)
+  })
 
   if (fifoFailures.length > 0) {
     await logAction({
@@ -173,7 +181,7 @@ export async function POST(request: NextRequest) {
       entityType: 'sale',
       entityId: saleGroupId,
       details: `Наличността не е намалена (партиди и брояч) за ${fifoFailures.length} артикула: ${fifoFailures.join(', ')}`,
-    }, admin)
+    })
   }
 
   return NextResponse.json({ success: true, sale_group_id: saleGroupId, count: items.length })

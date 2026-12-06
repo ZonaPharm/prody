@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { aiAdmin } from '@/lib/ai/admin-access'
 import { EXAMPLES_MAX, RULES_MAX, cleanSetting } from '@/lib/ai/describe'
 import { readStyle, saveStyle } from '@/lib/ai/style-store'
+import { logAction } from '@/lib/audit'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
     const { ready } = await readStyle(db)
     if (!ready) return NextResponse.json({ error: 'Базата още не е готова за общите правила (SQL-ът не е пуснат).' }, { status: 409 })
     await saveStyle(db, { rules, examples }, access.userId)
+    await logAction({ action: 'settings_update', userId: access.userId, details: 'AI: общи правила за описанията' })
     return NextResponse.json({ rules, examples })
   } catch (err) {
     console.error('ai-style save failed:', err)

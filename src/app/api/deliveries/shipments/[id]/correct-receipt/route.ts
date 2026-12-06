@@ -36,6 +36,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityType: 'shipment',
     entityId: id,
     details: `${formatShipmentNumber(ship?.number)}: ${data?.changed ?? 0} реда, върнати ${data?.returned ?? 0} бр., извадени ${data?.removed ?? 0} бр. ${body.data.note}`,
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true, ...data })
 }

@@ -36,6 +36,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     entityType: 'trip',
     entityId: id,
     details: handoverText({ mode: b.mode, date: b.date, from: b.from, to: b.to, office: b.office_name ?? null }),
-  }, gate.supabase as any)
+  })
   return NextResponse.json({ success: true })
 }

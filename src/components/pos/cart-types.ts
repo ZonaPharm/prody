@@ -10,6 +10,8 @@ export type Product = {
   /** Factory barcode and the internal code: the till finds the product by either. */
   barcode?: string | null
   internal_barcode?: string | null
+  /** ДДС група on the fiscal receipt (А/Б/В/Г); Б when not set. */
+  vat_group?: string | null
 }
 
 export type CartItem = {

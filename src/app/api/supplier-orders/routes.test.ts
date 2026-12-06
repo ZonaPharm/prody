@@ -145,7 +145,7 @@ describe('supplier order API routes', () => {
     expect(mocks.adminRpc).toHaveBeenCalledWith('save_supplier_order_plan', {
       p_order_id: ORDER, p_user: ADMIN.id, p_expected_updated_at: '2026-11-17T09:00:00+00:00', p_items: items, p_share_plan: null,
     })
-    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'supplier_order_plan_changed', entityId: ORDER }), expect.anything())
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'supplier_order_plan_changed', entityId: ORDER }))
   })
 
   it('plan: "send the split to the supplier" alone, with no lines', async () => {

@@ -6,6 +6,7 @@ import { parseBody } from '@/lib/deliveries/api'
 import { hasRole } from '@/lib/roles'
 import { isMissingDbObject } from '@/lib/ceo/gate'
 import { completeManual } from '@/lib/ceo/manual-tasks-db'
+import { logAction } from '@/lib/audit'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const schema = z.object({ note: z.string().trim().max(2000, 'До 2000 знака').optional().nullable() })
@@ -29,6 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const r = await completeManual(createAdminClient(), id, profile.id, hasRole(profile, 'admin'), body.data.note || null)
     if (r === 'closed') return NextResponse.json({ error: 'Задачата вече е свършена или отменена.', closed: true }, { status: 409 })
     if (r === 'not_yours') return NextResponse.json({ error: 'Задачата е възложена на друг.' }, { status: 403 })
+    await logAction({ action: 'task_done', userId: profile.id, entityType: 'manual_task', entityId: id, details: body.data.note || undefined })
     return NextResponse.json({ success: true })
   } catch (e) {
     if (isMissingDbObject(e)) return NextResponse.json({ error: 'Ръчните задачи още не са включени.' }, { status: 503 })

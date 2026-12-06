@@ -5,6 +5,7 @@ import { meetingsEnabled } from '@/lib/meetings/jitsi'
 import { cancelMeeting, getMeeting } from '@/lib/meetings/data'
 import { canCancel } from '@/lib/meetings/meetings'
 import { meetingsUser } from '@/lib/meetings/api-user'
+import { logAction } from '@/lib/audit'
 
 /** „Отмени срещата“: admins, and whoever scheduled it. The invited get a notification. */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -23,6 +24,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     }
     if (meeting.cancelled_at) return NextResponse.json({ success: true })
     await cancelMeeting(admin, meeting, me.id)
+    await logAction({ action: 'meeting_cancelled', userId: me.id, userName: me.display_name ?? undefined, entityType: 'meeting', entityId: id })
     return NextResponse.json({ success: true })
   } catch (e) {
     console.error('meetings: cancel failed:', e instanceof Error ? e.message : JSON.stringify(e))

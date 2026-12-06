@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { parseBody } from '@/lib/deliveries/api'
 import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
 import { assignTask, releaseTask } from '@/lib/ceo/reminders-db'
+import { logAction } from '@/lib/audit'
 
 /**
  * „Възложи“ in the CEO's morning brief: the task goes on this person's name
@@ -28,10 +29,12 @@ export async function POST(request: Request) {
     if (userId === null) {
       const r = await releaseTask(createAdminClient(), { kind, ref })
       if (r === 'closed') return NextResponse.json({ error: 'Задачата вече е свършена.', closed: true }, { status: 409 })
+      await logAction({ action: 'ceo_task_released', userId: gate.userId, entityType: kind, entityId: ref })
       return NextResponse.json({ success: true, name: null })
     }
     const r = await assignTask(createAdminClient(), { kind, ref, userId, by: gate.userId })
     if (r.result === 'closed') return NextResponse.json({ error: 'Задачата вече е свършена.', closed: true }, { status: 409 })
+    await logAction({ action: 'ceo_task_assigned', userId: gate.userId, entityType: kind, entityId: ref, details: r.name ?? undefined, metadata: { to: userId } })
     return NextResponse.json({ success: true, name: r.name })
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code

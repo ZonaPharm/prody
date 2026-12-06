@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/lib/auth'
 import { isCeo } from '@/lib/roles'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { TabsContent } from '@/components/ui/tabs'
 import { SettingsTabs, type SettingsTab } from './settings-tabs'
 import { fetchAll } from '@/lib/fetch-all'
@@ -12,9 +13,11 @@ import { MinQtyManager } from './min-qty-manager'
 import { EmailSettings } from './email-settings'
 import { UsersManager } from './users-manager'
 import { AuditLogs } from './audit-logs'
+import { AppErrors } from './app-errors'
 import { BackupSettings } from './backup-settings'
 import { ExternalImages } from './external-images'
 import { SuppliersManager } from './suppliers-manager'
+import { FiscalDevicesManager } from './fiscal-devices-manager'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 
 export const dynamic = 'force-dynamic'
@@ -25,15 +28,23 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const { tab } = await searchParams
   // Suppliers belong to the deliveries feature and show only where it is on.
   const deliveries = deliveriesEnabledFor(user.email)
+  // Open errors on the tab itself, so they are seen without opening it.
+  // Before the app_errors migration this is simply null and the tab shows none.
+  const { count: openErrors } = await (createAdminClient().from('app_errors') as any)
+    .select('id', { count: 'exact', head: true })
+    .is('resolved_at', null)
+
   const tabs: SettingsTab[] = [
     { value: 'categories', label: 'Категории' },
     { value: 'stores', label: 'Магазини' },
+    { value: 'fiscal', label: 'Касови апарати' },
     ...(deliveries ? [{ value: 'suppliers', label: 'Доставчици' }] : []),
     { value: 'min-qty', label: 'Мин. количества' },
     { value: 'ai', label: 'AI' },
     { value: 'email', label: 'Имейл' },
     { value: 'users', label: 'Потребители' },
     { value: 'logs', label: 'Логове' },
+    { value: 'errors', label: openErrors ? `Грешки (${openErrors})` : 'Грешки' },
     { value: 'backup', label: 'Бекъп' },
   ]
   const initialTab = tabs.some(t => t.value === tab) ? tab! : tabs[0].value
@@ -56,6 +67,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <TabsContent value="stores">
           <StoresManager />
         </TabsContent>
+        <TabsContent value="fiscal">
+          <FiscalDevicesManager />
+        </TabsContent>
         {deliveries && (
           <TabsContent value="suppliers">
             <SuppliersManager />
@@ -76,6 +90,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </TabsContent>
         <TabsContent value="logs">
           <AuditLogs />
+        </TabsContent>
+        <TabsContent value="errors">
+          <AppErrors />
         </TabsContent>
         <TabsContent value="backup">
           <BackupSettings />

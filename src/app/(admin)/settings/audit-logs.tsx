@@ -3,19 +3,12 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DateField } from '@/components/ui/date-field'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { usableDate, sofiaDayStartIso, sofiaDayEndIso } from '@/lib/date-ranges'
+import { ACTION_GROUPS, actionLabel } from '@/lib/audit-labels'
 
-const ACTION_LABELS: Record<string, string> = {
-  create_product: '📦 Създаден продукт', update_product: '✏️ Редактиран продукт', delete_product: '🗑️ Изтрит продукт',
-  restock: '📥 Зареждане', transfer: '🔄 Трансфер', sale: '🛒 Продажба', sale_void: '↩️ Сторнирана продажба',
-  request_create: '📋 Заявка', request_fulfill: '✅ Изпълнена заявка', request_confirm: '✔️ Потвърдена заявка', request_reject: '❌ Отказана заявка',
-  user_create: '👤 Създаден потребител', user_update: '✏️ Редактиран потребител', user_deactivate: '🚫 Деактивиран', user_activate: '♻️ Активиран отново',
-  settings_update: '⚙️ Настройки', error: '❌ Грешка',
-  login: '🔑 Вход', logout: '🚪 Изход',
-}
 
 export function AuditLogs() {
   const [logs, setLogs] = useState<any[]>([])
@@ -72,8 +65,13 @@ export function AuditLogs() {
               <SelectTrigger className="w-[200px] h-8 text-xs"><SelectValue placeholder="Всички действия" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__">Всички действия</SelectItem>
-                {Object.entries(ACTION_LABELS).filter(([k]) => !['login','logout'].includes(k)).map(([k, v]) => (
-                  <SelectItem key={k} value={k}>{v}</SelectItem>
+                {ACTION_GROUPS.map(g => (
+                  <SelectGroup key={g.title}>
+                    <SelectLabel className="text-[11px] text-muted-foreground">{g.title}</SelectLabel>
+                    {Object.entries(g.actions).map(([k, v]) => (
+                      <SelectItem key={k} value={k}>{v}</SelectItem>
+                    ))}
+                  </SelectGroup>
                 ))}
               </SelectContent>
             </Select>
@@ -84,6 +82,7 @@ export function AuditLogs() {
               <SelectContent>
                 <SelectItem value="__all__">Всички</SelectItem>
                 <SelectItem value="login">Вход</SelectItem>
+                <SelectItem value="logout">Изход</SelectItem>
               </SelectContent>
             </Select>
           )}
@@ -95,7 +94,7 @@ export function AuditLogs() {
           <div className="text-center py-8 text-muted-foreground text-xs">Зареждане...</div>
         ) : logs.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground text-xs">
-            Няма записи. Логовете се създават при: зареждане, трансфер, заявки, настройки, потребители.
+            Няма записи за този избор.
           </div>
         ) : type === 'action' ? (
           <div className="rounded-lg border overflow-hidden">
@@ -113,7 +112,7 @@ export function AuditLogs() {
                   <tr key={l.id} className="border-b last:border-0 hover:bg-slate-50/50">
                     <td className="px-4 py-2 text-xs text-muted-foreground whitespace-nowrap">{sofiaDateTime(l.created_at)}</td>
                     <td className="px-4 py-2 text-xs">{l.user_name || '—'}</td>
-                    <td className="px-4 py-2 text-xs">{ACTION_LABELS[l.action] || l.action}</td>
+                    <td className="px-4 py-2 text-xs">{actionLabel(l.action)}</td>
                     <td className="px-4 py-2 text-xs text-muted-foreground">{l.details || l.entity_type || '—'}</td>
                   </tr>
                 ))}
@@ -137,7 +136,7 @@ export function AuditLogs() {
                   <tr key={l.id} className="border-b last:border-0 hover:bg-slate-50/50">
                     <td className="px-4 py-2 text-xs text-muted-foreground whitespace-nowrap">{sofiaDateTime(l.created_at)}</td>
                     <td className="px-4 py-2 text-xs">{l.user_name || l.details || '—'}</td>
-                    <td className="px-4 py-2 text-xs">{ACTION_LABELS[l.action] || l.action}</td>
+                    <td className="px-4 py-2 text-xs">{actionLabel(l.action)}</td>
                     <td className="px-4 py-2 text-xs">
                       <Badge variant="secondary" className={`text-[10px] ${l.status === 'success' ? 'bg-green-100 text-green-800' : l.status === 'failed' ? 'bg-red-100 text-red-800' : 'bg-slate-100'}`}>
                         {l.status === 'success' ? '✅ Успех' : l.status === 'failed' ? '❌ Грешка' : l.status || '—'}
