@@ -1,7 +1,7 @@
 -- Tests for migration 20261216_backup_runs (log of the full nightly backup).
 -- Run after the migration, in the SQL Editor. The one made-up row is written
 -- inside a sub-transaction that is rolled back, so nothing stays.
--- Every row should read passed = true (7 rows).
+-- Every row should read passed = true (9 rows).
 
 create or replace function pg_temp.br_probe() returns text language plpgsql as $$
 declare v text;
@@ -38,4 +38,10 @@ select 'service_role can read', has_table_privilege('service_role', 'public.back
 union all
 select 'postgres can write a run', pg_temp.br_probe() = 'ok/r2'
 union all
-select 'unknown status refused', pg_temp.br_bad_status() = '23514';
+select 'unknown status refused', pg_temp.br_bad_status() = '23514'
+union all
+select 'photo columns exist', (select count(*) = 2 from information_schema.columns
+  where table_schema = 'public' and table_name = 'backup_runs' and column_name in ('files', 'files_bytes'))
+union all
+select 'success mail off by default', (select column_default = 'false' and is_nullable = 'NO' from information_schema.columns
+  where table_schema = 'public' and table_name = 'email_settings' and column_name = 'backup_success_mail');

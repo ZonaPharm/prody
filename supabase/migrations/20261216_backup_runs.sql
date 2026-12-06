@@ -9,6 +9,10 @@
 --
 -- Nobody in the app writes here; only the Action (postgres) and the server
 -- (service_role, read only).
+--
+-- Also adds email_settings.backup_success_mail (default off): the nightly
+-- backup e-mail goes out only when something is wrong, unless an admin ticks
+-- „Прати имейл и при успех“ in Настройки → Бекъпи.
 
 create table if not exists public.backup_runs (
   id bigint generated always as identity primary key,
@@ -27,6 +31,10 @@ create table if not exists public.backup_runs (
   restore_checked boolean not null default false,
   -- Tables the backup role could not read, so their rows are not in the file.
   not_included text,
+  -- Storage files (product photos) copied to R2: how many are there in total
+  -- after the run, and their size. Null when the photo step did not run.
+  files integer,
+  files_bytes bigint,
   error text,
   run_url text
 );
@@ -36,6 +44,11 @@ create index if not exists backup_runs_finished_at_idx on public.backup_runs (fi
 alter table public.backup_runs enable row level security;
 revoke all on public.backup_runs from public, anon, authenticated;
 grant select on public.backup_runs to service_role;
+
+-- Whether the nightly backup e-mails also go out when everything worked
+-- (Настройки → Бекъпи). Off: the admins hear only about problems.
+alter table public.email_settings
+  add column if not exists backup_success_mail boolean not null default false;
 
 comment on table public.backup_runs is
   'Full nightly backup runs (GitHub Action full-backup.yml). Read by /api/cron/backup for the morning e-mail and the alert.';

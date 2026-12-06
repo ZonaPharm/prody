@@ -10,7 +10,7 @@ import { assessFullBackup, fullBackupSummaryHtml, needsFullBackupAlert, type Ful
 export async function loadFullBackupRuns(limit = 14): Promise<FullBackupRun[]> {
   const admin = createAdminClient()
   const { data, error } = await (admin.from('backup_runs') as any)
-    .select('started_at, finished_at, status, stored_in, object_key, size_bytes, tables, total_rows, restore_checked, not_included, error, run_url')
+    .select('started_at, finished_at, status, stored_in, object_key, size_bytes, tables, total_rows, restore_checked, not_included, files, files_bytes, error, run_url')
     .order('finished_at', { ascending: false })
     .limit(limit)
   if (error) {

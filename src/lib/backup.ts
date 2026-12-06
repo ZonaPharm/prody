@@ -115,12 +115,17 @@ export async function runBackup(extraHtml = ''): Promise<BackupResult> {
       }
     }
 
-    // 4. Email backup to admin users only
+    // 4. Email backup to admin users only — and only when an admin asked for
+    //    the success mail (Настройки → Бекъпи, email_settings.backup_success_mail).
+    //    Problems are mailed separately and always: reportBackupFailure,
+    //    sendIntegrityAlert, sendFullBackupAlert.
     try {
       const { data: settings } = await (admin.from('email_settings') as any)
         .select('*').limit(1).single()
 
-      if (settings) {
+      if (settings && settings.backup_success_mail !== true) {
+        emailResult = 'not sent: success mail is off (Настройки → Бекъпи)'
+      } else if (settings) {
         const { data: admins } = await (admin.from('users') as any)
           .select('email').eq('role', 'admin').not('is_active', 'is', false)
         const adminEmails = (admins || []).map((u: any) => u.email).filter(Boolean)

@@ -13,15 +13,21 @@ There are two backups:
    checksum of every row, from the same snapshot as the dump). On Sundays also
    restored into a brand-new local Supabase project the way a real recovery goes.
    Stored in Cloudflare R2 `prody-backups` (EU), 90 days, newest 30 always kept.
-   Each run writes a row to `public.backup_runs`; the 03:00 UTC Vercel job puts its
-   state at the top of the morning e-mail and e-mails the admins separately when
-   last night has no good backup. Also shown in Настройки → Бекъпи.
+   The product photos (Storage files of the public buckets) are copied to the same
+   bucket under `storage/<bucket>/…`, only new or changed ones each night, never
+   deleted from R2 (not encrypted: they are public on the website anyway).
+   Each run writes a row to `public.backup_runs`; the 03:00 UTC Vercel job e-mails
+   the admins when last night has no good backup or something needs attention.
+   Shown in Настройки → Бекъпи.
+   **E-mails:** only on problems. „Прати имейл и при успех“ in Настройки → Бекъпи
+   (`email_settings.backup_success_mail`, default off) turns the daily success
+   e-mail with the JSON backup attached back on.
 2. **In-app JSON backup** — Vercel cron at 3:00 AM UTC → Supabase Storage
    `db-backups` + email, 7 days. Rows of the app's tables only (no auth, no
    structure). Handy for looking something up; not a disaster-recovery backup.
 
-Not in either: the Storage FILES (product photos in the `products` bucket) —
-only their list is in the database.
+Private Storage buckets other than `db-backups` would need the service key to copy;
+there are none today, and the run reports any that appear.
 
 ## Full backup: restore after a disaster
 
@@ -40,8 +46,16 @@ You need: the `.tar.gpg` file (Cloudflare → R2 → prody-backups → daily/), 
    One transaction: on any error nothing changes. At the end it checks every table
    against the backup's fingerprint and every API-role privilege against the
    backup's list, and fails loudly on any difference.
-4. Copy the photos (Storage files), point Vercel's `NEXT_PUBLIC_SUPABASE_URL` and keys
-   at the new project, set its Auth Site URL / redirect URLs, redeploy.
+4. Photos: in the new project create a Storage S3 access key (Project Settings →
+   Storage → S3 Connection), then
+   ```bash
+   R2_ENDPOINT=… R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… R2_BUCKET=prody-backups \
+   TARGET_S3_ENDPOINT=https://<ref>.supabase.co/storage/v1/s3 TARGET_S3_REGION=eu-central-1 \
+   TARGET_S3_KEY_ID=… TARGET_S3_SECRET=… scripts/full-backup/restore-photos.sh products
+   ```
+5. Point Vercel's `NEXT_PUBLIC_SUPABASE_URL` and keys at the new project, set its Auth
+   Site URL / redirect URLs, redeploy. `product_images.url` holds full URLs with the old
+   project ref: update them to the new ref (one `update … set url = replace(url, old, new)`).
 
 Everyone logs in with their old password (auth.users comes back with the hashes).
 
@@ -51,7 +65,8 @@ To only look inside a backup:
 
 Tested 2026-12-06 on a local Supabase copy: 110 tables identical, old passwords
 log in, RLS and the `on_auth_user_created` trigger work, 411 privilege checks
-match; also with sales being written during the dump.
+match; also with sales being written during the dump. Photos: copied to an S3 bucket
+(only new ones on the second run) and back into a new local project, all served again.
 
 ## In-app JSON backup
 

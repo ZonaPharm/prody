@@ -19,6 +19,9 @@ export interface FullBackupRun {
   total_rows: number | null
   restore_checked: boolean
   not_included: string | null
+  /** Storage files (photos) in R2 after the run; null when that step did not run. */
+  files: number | null
+  files_bytes: number | null
   error: string | null
   run_url: string | null
 }
@@ -99,7 +102,8 @@ export function assessFullBackup(runs: FullBackupRun[], now: Date): FullBackupAs
     level: 'ok',
     message: `Пълен бекъп: ${sofia(lastGood.finished_at)}, ${lastGood.tables ?? '?'} таблици, ` +
       `${(lastGood.total_rows ?? 0).toLocaleString('bg-BG')} реда, ${sizeText(lastGood.size_bytes)}, ` +
-      `възстановяването е проверено, пази се в ${placeText(lastGood.stored_in)}.`,
+      `възстановяването е проверено, пази се в ${placeText(lastGood.stored_in)}` +
+      (lastGood.files != null ? `; снимки: ${lastGood.files} (${sizeText(lastGood.files_bytes)}).` : '.'),
     lastGood,
     latest,
   }

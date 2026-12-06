@@ -8,7 +8,7 @@ function run(finished: string, over: Partial<FullBackupRun> = {}): FullBackupRun
   return {
     started_at: finished, finished_at: finished, status: 'ok', stored_in: 'r2',
     object_key: 'daily/x.tar.gpg', size_bytes: 5 * 1024 * 1024, tables: 112, total_rows: 60000,
-    restore_checked: true, not_included: null, error: null, run_url: 'https://github.com/x/runs/1',
+    restore_checked: true, not_included: null, files: 963, files_bytes: 217 * 1024 * 1024, error: null, run_url: 'https://github.com/x/runs/1',
     ...over,
   }
 }
@@ -20,6 +20,7 @@ describe('assessFullBackup', () => {
     expect(a.lastGood?.finished_at).toBe('2026-12-07T00:45:00Z')
     expect(a.message).toContain('112 таблици')
     expect(a.message).toContain('Cloudflare R2')
+    expect(a.message).toContain('снимки: 963 (217.0 MB)')
     expect(needsFullBackupAlert(a)).toBe(false)
   })
 

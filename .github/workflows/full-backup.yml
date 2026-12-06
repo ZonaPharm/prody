@@ -11,6 +11,8 @@
 #      logins and privileges checked (scripts/full-backup/restore.sh).
 #   4. Stored in the Cloudflare R2 bucket for 90 days. If R2 is not set up or
 #      fails, kept as a GitHub artifact instead, so the night is never lost.
+#      The product photos (Storage files) are copied to R2 too, only new ones
+#      each night (scripts/full-backup/photos-sync.sh).
 #   5. The outcome is written to public.backup_runs. The app's nightly job reads
 #      it: the morning e-mail says how the backup went, and the admins are
 #      warned when there is no good backup from the last night.
@@ -147,6 +149,25 @@ jobs:
           fi
           scripts/full-backup/r2-upload.sh "$OUT/${{ steps.backup.outputs.FILE }}"
 
+      # Product photos (Storage files) to R2, only the new ones. Not encrypted:
+      # they are public on the website anyway.
+      - name: Снимки → Cloudflare R2
+        id: photos
+        if: always() && steps.backup.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo "::warning::R2 тайните не са добавени: снимките не са копирани."
+            exit 1
+          fi
+          scripts/full-backup/photos-sync.sh "$OUT"
+          cat "$OUT/photos.env" >> "$GITHUB_OUTPUT"
+
       # Fallback: the backup is good, R2 did not take it. Keep it here, encrypted.
       - name: Запазване в GitHub (резервно)
         id: artifact
@@ -161,7 +182,7 @@ jobs:
 
       - name: Чистене
         if: always()
-        run: rm -rf "$OUT/check"
+        run: rm -rf "$OUT/check" "$OUT/photos"
 
       - name: Запис на резултата в базата
         if: always()
@@ -178,6 +199,10 @@ jobs:
           FULL_RESTORE_SKIPPED: ${{ steps.full_restore.outputs.skipped }}
           R2_OK: ${{ steps.r2.outcome }}
           ARTIFACT_OK: ${{ steps.artifact.outcome }}
+          PHOTOS_OK: ${{ steps.photos.outcome }}
+          FILES: ${{ steps.photos.outputs.FILES }}
+          FILES_BYTES: ${{ steps.photos.outputs.FILES_BYTES }}
+          PHOTOS_NOT_COVERED: ${{ steps.photos.outputs.PHOTOS_NOT_COVERED }}
         run: |
           [ -n "$STARTED_AT" ] || STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           RESTORE_CHECKED=false; STORED_IN=""; OBJECT_KEY=""; ERROR=""
@@ -193,8 +218,10 @@ jobs:
             if [ "$STORED_IN" = "github" ]; then STATUS=warning; ERROR="Не е качен в Cloudflare R2; пази се в GitHub 30 дни."; fi
             if [ -n "$NOT_INCLUDED" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Без права за четене, не са в бекъпа: $NOT_INCLUDED"; fi
             if [ "$FULL_RESTORE_OK" = "failure" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Неделната проверка с нов Supabase проект не мина."; fi
+            if [ "$PHOTOS_OK" != "success" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Снимките не се копираха в R2."; fi
+            if [ -n "$PHOTOS_NOT_COVERED" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Частни бакети без копие на файловете: $PHOTOS_NOT_COVERED"; fi
           fi
-          export STATUS STORED_IN OBJECT_KEY RESTORE_CHECKED ERROR STARTED_AT
+          export STATUS STORED_IN OBJECT_KEY RESTORE_CHECKED ERROR STARTED_AT FILES FILES_BYTES
           scripts/full-backup/record-run.sh || echo "::warning::Резултатът не можа да се запише в базата."
           echo "Резултат: $STATUS ${ERROR}"
           [ "$STATUS" != "failed" ]
