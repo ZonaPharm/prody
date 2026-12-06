@@ -45,6 +45,7 @@ export function StoresManager() {
   const [stores, setStores] = useState<Store[]>([])
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
+  const [phone, setPhone] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -70,6 +71,7 @@ export function StoresManager() {
     const { error: insertError } = await supabase.from('stores').insert({
       name: name.trim(),
       address: address.trim() || null,
+      phone: phone.trim() || null,
     } as any)
     if (insertError) {
       setError(insertError.message)
@@ -78,6 +80,7 @@ export function StoresManager() {
     }
     setName('')
     setAddress('')
+    setPhone('')
     await fetchStores()
     setLoading(false)
   }
@@ -149,6 +152,10 @@ export function StoresManager() {
         <div className="flex-1">
           <label className="text-sm font-medium mb-1 block">Адрес (незадължително)</label>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Адрес" />
+        </div>
+        <div className="flex-1">
+          <label className="text-sm font-medium mb-1 block">Телефон (излиза и на бона с карта)</label>
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0888 123 456" inputMode="tel" />
         </div>
         <Button onClick={handleAdd} disabled={loading || !name.trim()}>Добави</Button>
       </div>
