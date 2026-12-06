@@ -44,6 +44,7 @@ describe('keys', () => {
     expect(courierClient('pigeon', { PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's' }).client?.carrier).toBe('pigeon')
     expect(pigeonKeys({ PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's' })?.baseUrl).toBe('https://api.pigeonexpress.com/v1')
     expect(pigeonKeys({ PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's', PIGEON_DEMO: '1' })?.baseUrl).toBe('https://api-demo.pigeonexpress.com/v1')
+    expect(pigeonKeys({ PIGEON_API_KEY: ' "k1" ', PIGEON_API_SECRET: "'s1'" })).toMatchObject({ apiKey: 'k1', apiSecret: 's1' })
     expect(courierClient('pigeon', {}).reason).toBe('Няма ключ за Пиджън: въведете товарителницата на ръка.')
   })
 })

@@ -19,7 +19,8 @@ export type PigeonKeys = { apiKey: string; apiSecret: string; baseUrl: string }
 
 type Env = Record<string, string | undefined>
 
-const val = (env: Env, name: string) => (env[name] ?? '').trim()
+/** Trimmed; quotes around a pasted value are dropped too. */
+const val = (env: Env, name: string) => (env[name] ?? '').trim().replace(/^(["'])([\s\S]*)\1$/, '$2').trim()
 const on = (env: Env, name: string) => ['1', 'true', 'yes'].includes(val(env, name).toLowerCase())
 
 export function econtKeys(env: Env = process.env): EcontKeys | null {

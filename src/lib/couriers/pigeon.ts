@@ -100,10 +100,14 @@ export function pigeonClient(keys: PigeonKeys, fetchImpl: Fetch = fetch, env: Re
     }
     if (res.status === 401) {
       // As their plugin does: say which environment the keys were tried against.
+      // Their own words go along (missing vs invalid), and the key length: a key and a
+      // secret pasted into the wrong boxes or cut short show there. Nothing of the key itself.
       const demo = keys.baseUrl.includes('api-demo.')
-      throw new CourierError(demo
-        ? 'Пиджън не прие ключа в тестовата среда (PIGEON_DEMO=1). Ако ключовете са за реалната, махнете PIGEON_DEMO; иначе проверете PIGEON_API_KEY и PIGEON_API_SECRET.'
-        : 'Пиджън не прие ключа в реалната среда. Ако ключовете са тестови, добавете PIGEON_DEMO=1; иначе проверете PIGEON_API_KEY и PIGEON_API_SECRET.')
+      const said = typeof json?.message === 'string' && json.message.trim() ? ` Пиджън: „${json.message.trim()}“.` : ''
+      const lengths = ` (ключ ${keys.apiKey.length} знака, секрет ${keys.apiSecret.length} знака)`
+      throw new CourierError((demo
+        ? 'Пиджън не прие ключа в тестовата среда (PIGEON_DEMO=1). Ако ключовете са за реалната, махнете PIGEON_DEMO; иначе проверете PIGEON_API_KEY и PIGEON_API_SECRET'
+        : 'Пиджън не прие ключа в реалната среда. Ако ключовете са тестови, добавете PIGEON_DEMO=1; иначе проверете PIGEON_API_KEY и PIGEON_API_SECRET') + lengths + '.' + said)
     }
     if (res.status === 409) throw new CourierError('Пиджън още обработва същата заявка. Изчакайте няколко секунди и опитайте пак.')
     if (res.status === 429) throw new CourierError('Пиджън: твърде много заявки. Опитайте след минута.')
