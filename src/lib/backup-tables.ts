@@ -97,6 +97,7 @@ export const ORDER_BY: Record<string, readonly string[]> = {
   meeting_invitees: ['meeting_id', 'user_id'],
   leave_substitutes: ['user_id', 'substitute_id'],
   leave_allowances: ['user_id', 'year'],
+  stock_ledger_baseline: ['product_id', 'store_id'],
 }
 
 export function orderColumns(table: string): readonly string[] {
