@@ -124,6 +124,24 @@ describe('buildProductHistory', () => {
     expect(one.entries[0].detail).toBe('липсва входящата половина')
   })
 
+  it('joins the two halves of an old transfer written a second apart', () => {
+    const old = buildProductHistory({
+      movements: [
+        mv({ type: 'transfer_out', quantity: -3, store_id: OFFICE, source_store_id: VARNA, created_at: '2026-10-01T08:00:00.100Z' }),
+        mv({ type: 'transfer_in', quantity: 3, store_id: VARNA, source_store_id: OFFICE, created_at: '2026-10-01T08:00:01.400Z' }),
+        // Another transfer the same way a minute later stays its own line.
+        mv({ type: 'transfer_out', quantity: -1, store_id: OFFICE, source_store_id: VARNA, created_at: '2026-10-01T08:01:00.000Z' }),
+        mv({ type: 'transfer_in', quantity: 1, store_id: VARNA, source_store_id: OFFICE, created_at: '2026-10-01T08:01:00.900Z' }),
+      ],
+      sales: [], corrections: [], stockNow: new Map([[OFFICE, -4], [VARNA, 4]]), lookups,
+    })
+    expect(old.entries.map(e => [e.kind, e.detail, e.changes.map(c => c.qty).join('/')])).toEqual([
+      ['transfer', null, '-1/1'],
+      ['transfer', null, '-3/3'],
+    ])
+    expect(old.gaps).toEqual([])
+  })
+
   it('labels a voided sale and its сторно', () => {
     const v = buildProductHistory({
       movements: [

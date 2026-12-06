@@ -162,6 +162,51 @@ function transferKey(m: MovementRow): string {
   return [m.created_at, from ?? '', to ?? '', m.delivery_id ?? '', m.shipment_id ?? '', m.created_by ?? ''].join('|')
 }
 
+/** Seconds apart the two halves of a transfer written from the browser can be. */
+const OLD_TRANSFER_GAP_S = 10
+
+/**
+ * Transfers before 10.11.2026 were written from the browser, the two halves in
+ * separate calls, a second or two apart (staging: 460 of 483). Join each half
+ * that has no partner at the same moment with the nearest unused other half:
+ * same stores the other way round, same person, same units, within seconds.
+ */
+function pairOldTransfers(groups: Map<string, MovementRow[]>): void {
+  type Half = { key: string; rows: MovementRow[]; t: number; from: string; to: string; who: string; units: number }
+  const halves = (type: string): Half[] => {
+    const out: Half[] = []
+    for (const [key, rows] of groups) {
+      if (!key.startsWith('T|') || rows.some(r => r.type !== type)) continue
+      const r = rows[0]
+      const isOut = type === 'transfer_out'
+      out.push({
+        key, rows, t: Date.parse(r.created_at),
+        from: (isOut ? r.store_id : r.source_store_id) ?? '',
+        to: (isOut ? r.source_store_id : r.store_id) ?? '',
+        who: r.created_by ?? '',
+        units: Math.abs(rows.reduce((s, x) => s + x.quantity, 0)),
+      })
+    }
+    return out
+  }
+  const outs = halves('transfer_out')
+  const ins = halves('transfer_in')
+  const used = new Set<string>()
+  for (const o of outs) {
+    let best: Half | null = null
+    for (const i of ins) {
+      if (used.has(i.key) || i.from !== o.from || i.to !== o.to || i.who !== o.who || i.units !== o.units) continue
+      const gap = Math.abs(i.t - o.t)
+      if (gap > OLD_TRANSFER_GAP_S * 1000) continue
+      if (!best || gap < Math.abs(best.t - o.t)) best = i
+    }
+    if (!best) continue
+    used.add(best.key)
+    groups.set(o.key, [...o.rows, ...best.rows])
+    groups.delete(best.key)
+  }
+}
+
 type Draft = Omit<HistoryEntry, 'changes'> & { deltas: { storeId: string; qty: number }[]; order: number }
 
 function joinDetail(parts: (string | null | undefined | false)[]): string | null {
@@ -192,6 +237,7 @@ export function buildProductHistory(input: {
     if (list) list.push(m)
     else groups.set(k, [m])
   }
+  pairOldTransfers(groups)
 
   const salesWithMovement = new Set<string>()
   for (const m of movements) if (m.type === 'sell' && m.sale_id) salesWithMovement.add(m.sale_id)
