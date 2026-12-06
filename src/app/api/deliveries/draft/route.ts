@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesGate, parseBody, rpcFailure } from '@/lib/deliveries/api'
 import { draftSaveSchema } from '@/lib/deliveries/schemas'
 import { missingLabelKind, setProductsLabelKind } from '@/lib/deliveries/label-kind-compat'
+import { logAction } from '@/lib/audit'
 
 /**
  * Autosave of a draft delivery: the whole draft (header, lines, plan) in one
@@ -62,5 +63,12 @@ export async function POST(request: Request) {
   })
 
   if (error) return rpcFailure('save_delivery_draft', error, 'Черновата не можа да се запази')
+  // Only when the draft is started: the screen autosaves it after every edit.
+  if (!id && data?.id) {
+    await logAction({
+      action: 'delivery_draft_created', userId: gate.user.id, userName: gate.user.display_name,
+      entityType: 'delivery', entityId: data.id, details: draft.order_ref || undefined,
+    })
+  }
   return NextResponse.json(data)
 }

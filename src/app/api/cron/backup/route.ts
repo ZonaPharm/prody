@@ -8,6 +8,8 @@ import { checkFullBackup, sendFullBackupAlert } from '@/lib/full-backup-check'
 import { fullBackupSummaryHtml } from '@/lib/full-backup-status'
 import { sendErrorAlert } from '@/lib/errors/alert'
 import { cleanupOldErrors } from '@/lib/errors/server'
+import { dailyOkAlert } from '@/lib/discord/format'
+import { sendDiscordAlert } from '@/lib/discord/send'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -75,6 +77,14 @@ export async function GET(request: NextRequest) {
   // forget the ones not seen for 90 days. Neither throws.
   await sendErrorAlert({ force: true })
   const errorsDeleted = await cleanupOldErrors()
+
+  // „Сутрин всичко е наред“ in Discord, when ticked: one line, so that its
+  // absence is itself the alarm. Never throws.
+  const { count: openErrors } = await (createAdminClient().from('app_errors') as any)
+    .select('id', { count: 'exact', head: true })
+    .is('resolved_at', null)
+    .then((r: any) => r, () => ({ count: null }))
+  await sendDiscordAlert(dailyOkAlert({ fullBackup, appBackup: result, integrity, openErrors: openErrors ?? null }, process.env.NEXT_PUBLIC_SITE_URL))
 
   const statusCode = result.status === 'ok' ? 200 : 500
   return NextResponse.json({ ...result, integrity, fullBackup: { level: fullBackup.level, message: fullBackup.message }, couriers, errorsDeleted }, { status: statusCode })

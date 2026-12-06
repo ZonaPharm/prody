@@ -16,6 +16,8 @@
 #   5. The outcome is written to public.backup_runs. The app's nightly job reads
 #      it: the morning e-mail says how the backup went, and the admins are
 #      warned when there is no good backup from the last night.
+#   6. In turn it checks that the app's nightly job ran in the last 26 hours,
+#      and says so in Discord if not (scripts/full-backup/app-cron-check.sh).
 #
 # This repository is public: its Action logs and artifacts can be seen by
 # anyone. Nothing here prints data, and the backup only ever leaves the runner
@@ -227,3 +229,10 @@ jobs:
           scripts/full-backup/record-run.sh || echo "::warning::Резултатът не можа да се запише в базата."
           echo "Резултат: $STATUS ${ERROR}"
           [ "$STATUS" != "failed" ]
+
+      # The app's own nightly job (Vercel cron) sends every other alert, so if
+      # it does not run at all, only something outside it can tell. Reads only.
+      - name: Проверка дали нощната задача на приложението е минала
+        if: always()
+        continue-on-error: true
+        run: scripts/full-backup/app-cron-check.sh

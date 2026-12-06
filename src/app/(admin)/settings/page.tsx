@@ -14,6 +14,7 @@ import { EmailSettings } from './email-settings'
 import { UsersManager } from './users-manager'
 import { AuditLogs } from './audit-logs'
 import { AppErrors } from './app-errors'
+import { DiscordSettings } from './discord-settings'
 import { BackupSettings } from './backup-settings'
 import { ExternalImages } from './external-images'
 import { SuppliersManager } from './suppliers-manager'
@@ -45,6 +46,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     { value: 'users', label: 'Потребители' },
     { value: 'logs', label: 'Логове' },
     { value: 'errors', label: openErrors ? `Грешки (${openErrors})` : 'Грешки' },
+    { value: 'alerts', label: 'Известия' },
     { value: 'backup', label: 'Бекъп' },
   ]
   const initialTab = tabs.some(t => t.value === tab) ? tab! : tabs[0].value
@@ -93,6 +95,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </TabsContent>
         <TabsContent value="errors">
           <AppErrors />
+        </TabsContent>
+        <TabsContent value="alerts">
+          <DiscordSettings />
         </TabsContent>
         <TabsContent value="backup">
           <BackupSettings />

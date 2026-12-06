@@ -1,5 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { BackupResult } from '@/lib/backup'
+import { appBackupAlert } from '@/lib/discord/format'
+import { sendDiscordAlert } from '@/lib/discord/send'
 
 /**
  * Tells the admins a backup did not work.
@@ -12,6 +14,8 @@ import type { BackupResult } from '@/lib/backup'
  * into a crashed request, and the caller has already done the real work.
  */
 export async function reportBackupFailure(result: BackupResult): Promise<void> {
+  // Discord first and on its own: it does not depend on the mail settings.
+  await sendDiscordAlert(appBackupAlert(result, process.env.NEXT_PUBLIC_SITE_URL))
   try {
     const admin = createAdminClient()
 

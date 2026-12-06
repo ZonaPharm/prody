@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { logFromBrowser } from '@/lib/audit-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -68,16 +69,17 @@ export function StoresManager() {
     setError('')
     setLoading(true)
     const supabase = createClient()
-    const { error: insertError } = await supabase.from('stores').insert({
+    const { data: created, error: insertError } = await (supabase.from('stores') as any).insert({
       name: name.trim(),
       address: address.trim() || null,
       phone: phone.trim() || null,
-    } as any)
+    }).select('id').single()
     if (insertError) {
       setError(insertError.message)
       setLoading(false)
       return
     }
+    if (created?.id) logFromBrowser('store_created', created.id)
     setName('')
     setAddress('')
     setPhone('')
@@ -114,6 +116,7 @@ export function StoresManager() {
       setError(updateError.message)
       return
     }
+    logFromBrowser('store_updated', storeId)
     setEditingId(null)
     await fetchStores()
   }
@@ -133,7 +136,9 @@ export function StoresManager() {
         prev.map((s) => (s.id === store.id ? { ...s, is_active: !updated } : s))
       )
       setError(updateError.message)
+      return
     }
+    logFromBrowser(updated ? 'store_activated' : 'store_deactivated', store.id)
   }
 
   return (

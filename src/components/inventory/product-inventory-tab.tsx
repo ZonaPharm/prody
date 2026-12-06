@@ -36,7 +36,8 @@ export function ProductInventoryTab({ productId, productName, stores, autoRestoc
       .finally(() => setLoading(false))
   }, [productId, refreshKey])
 
-  if (loading) {
+  // Only the first load replaces the card: a reload after a fix keeps the open tab.
+  if (loading && !data) {
     return (
       <Card id="product-stock">
         <CardContent className="flex items-center justify-center py-12">
@@ -65,21 +66,10 @@ export function ProductInventoryTab({ productId, productName, stores, autoRestoc
     batches: s.batches,
   }))
 
-  const movements = (data?.movements || []).map((m: any) => ({
-    id: m.id,
-    type: m.type,
-    quantity: m.quantity,
-    unit_cost: m.unit_cost,
-    unit_price: m.unit_price,
-    store_name: m.store?.name || '—',
-    notes: m.notes,
-    created_at: m.created_at,
-  }))
-
   return (
     <Card id="product-stock" className="scroll-mt-4">
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
-        <CardTitle className="text-lg">{deliveries ? 'Наличност, движения и доставки' : 'Складова наличност и движения'}</CardTitle>
+        <CardTitle className="text-lg">{deliveries ? 'Наличност, история и доставки' : 'Наличност и история'}</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
           <TransferForm
             productId={productId}
@@ -99,14 +89,14 @@ export function ProductInventoryTab({ productId, productName, stores, autoRestoc
         <Tabs key={initialTab} defaultValue={deliveries || initialTab !== 'deliveries' ? initialTab : 'stock'}>
           <TabsList>
             <TabsTrigger value="stock">По магазини</TabsTrigger>
-            <TabsTrigger value="movements">Движения</TabsTrigger>
+            <TabsTrigger value="movements">История</TabsTrigger>
             {deliveries && <TabsTrigger value="deliveries">Доставки ({deliveries.count})</TabsTrigger>}
           </TabsList>
           <TabsContent value="stock" className="pt-4">
             <StockPerStore data={stockPerStore} />
           </TabsContent>
           <TabsContent value="movements" className="pt-4">
-            <MovementHistory data={movements} />
+            <MovementHistory productId={productId} refreshKey={refreshKey} onChanged={refresh} />
           </TabsContent>
           {deliveries && (
             <TabsContent value="deliveries" className="pt-4">

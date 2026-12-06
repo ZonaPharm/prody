@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesGate, parseBody, rpcFailure } from '@/lib/deliveries/api'
 import { orderSaveSchema } from '@/lib/supplier-orders/schemas'
+import { logAction } from '@/lib/audit'
 
 /**
  * Save a draft order to a supplier (new or existing), the whole draft in one
@@ -29,5 +30,12 @@ export async function POST(request: Request) {
     },
   })
   if (error) return rpcFailure('save_supplier_order', error, 'Поръчката не можа да се запази')
+  // Only the first save: the editor saves the same order again on every change.
+  if (!id && data?.id) {
+    await logAction({
+      action: 'supplier_order_created', userId: gate.user.id, userName: gate.user.display_name,
+      entityType: 'supplier_order', entityId: data.id, details: data.number ? `ПР-${data.number}` : undefined,
+    })
+  }
   return NextResponse.json(data)
 }

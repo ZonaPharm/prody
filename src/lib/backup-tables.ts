@@ -44,11 +44,15 @@ export const TABLES = [
   'stock_batches',
   'sale_groups',
   'sales',
+  'stock_movement_fixes',
   'stock_movements',
   'stock_requests',
   'request_events',
   'request_notes',
   'stock_corrections',
+  'stock_counts',
+  'stock_count_lines',
+  'stock_ledger_baseline',
   'sales_hints',
   'fiscal_devices',
   'fiscal_unp_blocks',
@@ -68,6 +72,7 @@ export const TABLES = [
   'ai_usage',
   'ai_actions',
   'email_settings',
+  'discord_settings',
   'audit_logs',
   'backup_runs',
   'app_errors',
@@ -94,6 +99,7 @@ export const ORDER_BY: Record<string, readonly string[]> = {
   meeting_invitees: ['meeting_id', 'user_id'],
   leave_substitutes: ['user_id', 'substitute_id'],
   leave_allowances: ['user_id', 'year'],
+  stock_ledger_baseline: ['product_id', 'store_id'],
 }
 
 export function orderColumns(table: string): readonly string[] {

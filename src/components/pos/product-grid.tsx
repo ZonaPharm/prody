@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Search, Package, Star, Send, Plus } from 'lucide-react'
+import { Search, Package, Star, Send, Plus, X } from 'lucide-react'
 import { Note } from '@/components/ui/text'
 import { CategoryPills } from './category-pills'
 import { ProductInfoButton } from '@/components/products/product-info'
@@ -25,10 +25,35 @@ interface ProductGridProps {
   outOfStock?: Product[]
   /** Pieces of each product already in the cart (src/lib/pos/grid.ts cartCounts). */
   inCart?: Record<string, number>
+  /** Changes after each recorded sale: the search starts empty for the next customer. */
+  resetKey?: number
 }
 
-export function ProductGrid({ products, categories, frequentlySold, onAddToCart, outOfStock, inCart = {} }: ProductGridProps) {
+/** A mouse and keyboard (a computer), not a phone, where focusing the field pops up the keyboard. */
+function finePointer(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches
+}
+
+export function ProductGrid({ products, categories, frequentlySold, onAddToCart, outOfStock, inCart = {}, resetKey = 0 }: ProductGridProps) {
   const [search, setSearch] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  // A sale was recorded: the next customer starts with the whole list.
+  const [lastReset, setLastReset] = useState(resetKey)
+  if (resetKey !== lastReset) {
+    setLastReset(resetKey)
+    setSearch('')
+  }
+  // Added from a search: on a computer the cursor goes back to the search with
+  // the word selected, so the next name is simply typed over it (the old word
+  // used to stay and had to be deleted by hand). The list still shows the
+  // matches, for a second product from the same search.
+  const addFromList = (product: Product) => {
+    onAddToCart(product)
+    if (search && finePointer()) {
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+  }
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   // Drawn a page at a time (src/lib/pos/grid.ts); a new search or category starts again at the top.
@@ -128,6 +153,8 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
+            ref={searchRef}
+            data-testid="till-search"
             placeholder="Търсене по име или сканирайте баркод..."
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -137,10 +164,21 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                 handleScan(search)
               }
             }}
-            className="pl-9 h-11 text-base lg:h-10 lg:text-sm bg-white"
+            className="pl-9 pr-11 h-11 text-base lg:h-10 lg:text-sm bg-white"
             autoComplete="off"
             enterKeyHint="search"
           />
+          {search && (
+            <button
+              type="button"
+              aria-label="Изчисти търсенето"
+              data-testid="till-search-clear"
+              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-slate-100 hover:text-foreground"
+              onClick={() => { setSearch(''); if (finePointer()) searchRef.current?.focus() }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* The suppliers: one line, the rest under "Покажи още". */}
@@ -167,7 +205,7 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                   'flex items-center gap-2 shrink-0 rounded-full border bg-white px-3 py-2 text-sm hover:bg-slate-50 active:bg-slate-100 transition-colors',
                   inCart[product.id] && 'border-emerald-400 bg-emerald-50',
                 )}
-                onClick={() => onAddToCart(product)}
+                onClick={() => addFromList(product)}
               >
                 {product.image_url ? (
                   <img src={getImageSrc(product.image_url)} alt="" className="h-6 w-6 rounded object-cover" />
@@ -213,7 +251,7 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                         type="button"
                         aria-label={`Добави ${product.name}`}
                         className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        onClick={() => onAddToCart(product)}
+                        onClick={() => addFromList(product)}
                       />
                       <div className="pointer-events-none relative h-14 w-14 shrink-0 bg-slate-100 rounded-md flex items-center justify-center overflow-hidden sm:h-auto sm:w-full sm:aspect-square sm:mb-2">
                         {product.image_url ? (
