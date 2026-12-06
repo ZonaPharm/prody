@@ -12,7 +12,8 @@ import { sofiaTime, sofiaDate } from '@/lib/date-utils'
 import { getImageSrc } from '@/lib/images'
 import { ProductInfoButton } from '@/components/products/product-info'
 import { NOT_REQUESTABLE_TEXT, type NotRequestable } from '@/lib/requests/office-stock'
-import { Empty, Hint, Note, PageHeader } from '@/components/ui/text'
+import { Empty, Hint, Meta, Note, PageHeader } from '@/components/ui/text'
+import { splitMyRequests, STALE_DAYS } from '@/lib/requests/my-list'
 
 interface Product {
   id: string; name: string; price: number | null; category_id?: string | null
@@ -87,6 +88,9 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
   const [sending, setSending] = useState(false)
   const [basketOpen, setBasketOpen] = useState(false)
   const [detail, setDetail] = useState<MyRequest | null>(null)
+  // „Моите заявки“: what is still moving first; finished and long-quiet ones folded away.
+  const mine = splitMyRequests(myRequests)
+  const [showOlder, setShowOlder] = useState(false)
   const [events, setEvents] = useState<any[]>([])
   const [notes, setNotes] = useState<any[]>([])
   const [noteText, setNoteText] = useState('')
@@ -249,8 +253,8 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
             }`}>
             <span className="sm:hidden">{t.short}</span>
             <span className="hidden sm:inline">{t.label}</span>
-            {t.key === 'my' && myRequests.length > 0 && (
-              <span className="text-[10px] bg-blue-500 text-white px-1.5 py-0.5 rounded-full">{myRequests.length}</span>
+            {t.key === 'my' && mine.open.length > 0 && (
+              <span className="text-[10px] bg-blue-500 text-white px-1.5 py-0.5 rounded-full">{mine.open.length}</span>
             )}
             {t.key === 'low' && lowStockItems.length > 0 && (
               <span className="text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded-full">{lowStockItems.length}</span>
@@ -463,25 +467,23 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
           {myRequests.length === 0 ? (
             <Empty className="py-12">Нямате заявки</Empty>
           ) : (
-            myRequests.map(r => (
-              <div key={r.id}
-                className="flex items-center justify-between p-3 border rounded-lg bg-white cursor-pointer hover:border-blue-300 hover:shadow-sm transition-all"
-                onClick={() => openDetail(r)}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium truncate">{r.product_name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {r.quantity} бр. · {sofiaDate(r.created_at)}{' '}
-                    {sofiaTime(r.created_at)}
-                  </p>
+            <>
+              {mine.open.length === 0 && (
+                <Empty className="py-8">Нямате отворени заявки</Empty>
+              )}
+              {mine.open.map(r => <MyRequestRow key={r.id} r={r} onOpen={openDetail} />)}
+              {mine.older.length > 0 && (
+                <div className="pt-2">
+                  <Button variant="outline" className="h-11 w-full sm:w-auto" data-testid="my-requests-older" onClick={() => setShowOlder(v => !v)}>
+                    {showOlder ? 'Скрий по-старите' : `По-стари (${mine.older.length})`}
+                  </Button>
+                  {!showOlder && (
+                    <Meta className="mt-1">Приключени или без движение над {STALE_DAYS} дни.</Meta>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <Badge className={`text-[10px] ${STATUS_COLOR[r.status]}`}>
-                    {STATUS_LABEL[r.status]}
-                  </Badge>
-                </div>
-              </div>
-            ))
+              )}
+              {showOlder && mine.older.map(r => <MyRequestRow key={r.id} r={r} onOpen={openDetail} muted />)}
+            </>
           )}
         </div>
       )}
@@ -636,6 +638,29 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** One request in „Моите заявки“: product, pieces, when, and where it is now. */
+function MyRequestRow({ r, onOpen, muted = false }: { r: MyRequest; onOpen: (r: MyRequest) => void; muted?: boolean }) {
+  return (
+    <div
+      className={`flex items-center justify-between p-3 border rounded-lg bg-white cursor-pointer hover:border-blue-300 hover:shadow-sm transition-all ${muted ? 'opacity-70' : ''}`}
+      onClick={() => onOpen(r)}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium truncate">{r.product_name}</p>
+        <p className="text-xs text-muted-foreground">
+          {r.quantity} бр. · {sofiaDate(r.created_at)}{' '}
+          {sofiaTime(r.created_at)}
+        </p>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <Badge className={`text-[10px] ${STATUS_COLOR[r.status]}`}>
+          {STATUS_LABEL[r.status]}
+        </Badge>
+      </div>
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { SellerLayoutClient } from './layout-client'
 import { deliveriesActive } from '@/lib/deliveries/feature'
 import { countWaitingShipments } from '@/lib/deliveries/work'
+import { staleCutoff } from '@/lib/requests/my-list'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { taskBadge } from '@/lib/deliveries/tasks-data'
 import { canSell, canWorkDeliveries, rolesOf, rolesText } from '@/lib/roles'
@@ -31,6 +32,9 @@ export default async function SellerLayout({ children }: { children: React.React
       .select('*', { count: 'exact', head: true })
       .eq('requested_by', user.id)
       .eq('status', 'delivered')
+      // Only recent ones: requests left „Доставена“ since the switch to Пратки
+      // kept the dot on for good (src/lib/requests/my-list.ts).
+      .gte('delivered_at', staleCutoff())
     requestBadge = count || 0
   } catch {}
 

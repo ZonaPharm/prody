@@ -5,19 +5,66 @@ import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { CartItem } from './cart-types'
 import { Minus, Plus, X, ShoppingCart } from 'lucide-react'
+import { parseTypedQty } from '@/lib/pos/grid'
+import { cn } from '@/lib/utils'
+
+/**
+ * The number of pieces in a cart row. It can be typed („10“ for ten packs)
+ * instead of pressing + ten times; − and + still work around it.
+ */
+function QtyBox({ qty, name, onSetQty, className }: { qty: number; name: string; onSetQty: (qty: number) => void; className?: string }) {
+  const [text, setText] = useState(String(qty))
+  // − / + and new scans change the number from outside.
+  const [shown, setShown] = useState(qty)
+  if (qty !== shown) {
+    setShown(qty)
+    setText(String(qty))
+  }
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label={`Брой ${name}`}
+      data-testid="cart-qty"
+      value={text}
+      onFocus={e => e.currentTarget.select()}
+      onChange={e => {
+        setText(e.target.value)
+        const n = parseTypedQty(e.target.value)
+        if (n !== null) onSetQty(n)
+      }}
+      onBlur={() => setText(String(qty))}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+      className={cn('rounded-md border border-transparent bg-transparent text-center font-semibold tabular-nums hover:border-slate-300 focus:border-primary focus:bg-white focus:outline-none', className)}
+    />
+  )
+}
+
+/** Pay in cash or by card: one tap records the sale (phone drawer and computer cart alike). */
+function PayButtons({ disabled, onPay, className }: { disabled: boolean; onPay: (method: 'cash' | 'card') => void; className?: string }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Button className={cn('bg-blue-600 text-base hover:bg-blue-700', className)} data-testid="pay-cash" disabled={disabled} onClick={() => onPay('cash')}>
+        💵 В брой
+      </Button>
+      <Button className={cn('bg-emerald-600 text-base hover:bg-emerald-700', className)} data-testid="pay-card" disabled={disabled} onClick={() => onPay('card')}>
+        💳 С карта
+      </Button>
+    </div>
+  )
+}
 
 interface CartSidebarProps {
   items: CartItem[]
   onAdd: (productId: string) => void
   onRemove: (productId: string) => void
   onSetQty: (productId: string, qty: number) => void
-  onSubmit: () => void
+  /** Records the sale paid this way. */
+  onSubmit: (method: 'cash' | 'card') => void
   submitting: boolean
-  paymentMethod?: string
-  onPaymentMethodChange?: (method: string) => void
 }
 
-export function CartSidebar({ items, onAdd, onRemove, onSetQty, onSubmit, submitting, paymentMethod, onPaymentMethodChange }: CartSidebarProps) {
+export function CartSidebar({ items, onAdd, onRemove, onSetQty, onSubmit, submitting }: CartSidebarProps) {
   const total = items.reduce((sum, i) => sum + i.qty * (i.product.price ?? 0), 0)
 
   return (
@@ -53,25 +100,25 @@ export function CartSidebar({ items, onAdd, onRemove, onSetQty, onSubmit, submit
                   </p>
                 </div>
 
-                <div className="flex items-center gap-0.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <Button
                     variant="outline"
                     size="icon"
-                    className="h-6 w-6"
+                    className="h-8 w-8"
+                    aria-label="Едно по-малко"
                     onClick={() => item.qty <= 1 ? onRemove(item.product.id) : onSetQty(item.product.id, item.qty - 1)}
                   >
-                    <Minus className="h-2.5 w-2.5" />
+                    <Minus className="h-3.5 w-3.5" />
                   </Button>
-                  <span className="w-6 text-center text-sm font-medium tabular-nums">
-                    {item.qty}
-                  </span>
+                  <QtyBox qty={item.qty} name={item.product.name} onSetQty={n => onSetQty(item.product.id, n)} className="h-8 w-10 text-sm" />
                   <Button
                     variant="outline"
                     size="icon"
-                    className="h-6 w-6"
+                    className="h-8 w-8"
+                    aria-label="Едно повече"
                     onClick={() => onAdd(item.product.id)}
                   >
-                    <Plus className="h-2.5 w-2.5" />
+                    <Plus className="h-3.5 w-3.5" />
                   </Button>
                 </div>
 
@@ -100,14 +147,14 @@ export function CartSidebar({ items, onAdd, onRemove, onSetQty, onSubmit, submit
           <span>Общо</span>
           <span className="tabular-nums">{total.toFixed(2)} €</span>
         </div>
-        <Button
-          className="w-full"
-          size="lg"
-          disabled={items.length === 0 || submitting}
-          onClick={() => onSubmit()}
-        >
-          {submitting ? 'Записване...' : 'Завърши продажба'}
-        </Button>
+        {submitting ? (
+          <Button className="h-12 w-full" disabled>Записване…</Button>
+        ) : (
+          <>
+            {items.length > 0 && <p className="text-sm text-muted-foreground">Как плаща клиентът? Натискането записва продажбата.</p>}
+            <PayButtons className="h-12" disabled={items.length === 0} onPay={onSubmit} />
+          </>
+        )}
       </div>
     </div>
   )
@@ -186,7 +233,7 @@ export function CartBottomBar({ items, onAdd, onRemove, onSetQty, onSubmit, subm
                       onClick={() => item.qty <= 1 ? onRemove(item.product.id) : onSetQty(item.product.id, item.qty - 1)}>
                       <Minus className="h-4 w-4" />
                     </Button>
-                    <span className="w-7 text-center text-base font-semibold tabular-nums">{item.qty}</span>
+                    <QtyBox qty={item.qty} name={item.product.name} onSetQty={n => onSetQty(item.product.id, n)} className="h-10 w-11 text-base" />
                     <Button variant="outline" size="icon" className="h-10 w-10" aria-label="Едно повече"
                       onClick={() => onAdd(item.product.id)}>
                       <Plus className="h-4 w-4" />
@@ -205,14 +252,7 @@ export function CartBottomBar({ items, onAdd, onRemove, onSetQty, onSubmit, subm
                 <span className="tabular-nums">{total.toFixed(2)} €</span>
               </div>
               <p className="text-sm text-muted-foreground">Как плаща клиентът? Натискането записва продажбата.</p>
-              <div className="grid grid-cols-2 gap-2">
-                <Button className="h-14 text-base bg-blue-600 hover:bg-blue-700" data-testid="pay-cash" disabled={submitting || items.length === 0} onClick={() => pay('cash')}>
-                  💵 В брой
-                </Button>
-                <Button className="h-14 text-base bg-emerald-600 hover:bg-emerald-700" data-testid="pay-card" disabled={submitting || items.length === 0} onClick={() => pay('card')}>
-                  💳 С карта
-                </Button>
-              </div>
+              <PayButtons className="h-14" disabled={submitting || items.length === 0} onPay={pay} />
             </div>
           </div>
         </>,
