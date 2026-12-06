@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // product saved from the catalogue form). Who did it comes from the session.
 
 const PRODUCT = '44444444-4444-4444-8444-444444444444'
-const SELLER = { id: '66666666-6666-4666-8666-666666666666', display_name: 'Продавач Ботев', is_active: true }
+const SELLER = { id: '66666666-6666-4666-8666-666666666666', display_name: 'Продавач Ботев', is_active: true, role: 'seller', roles: ['seller'] }
+const ADMIN = { id: '11111111-1111-4111-8111-111111111111', display_name: 'Мира', is_active: true, role: 'admin', roles: ['admin', 'ceo'] }
+const STORE = '55555555-5555-4555-8555-555555555555'
 
 const mocks = vi.hoisted(() => ({
   user: null as null | { id: string },
@@ -12,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   product: null as null | Record<string, unknown>,
   logAction: vi.fn(),
   logAuth: vi.fn(),
+  tables: [] as string[],
 }))
 
 function chain(result: unknown) {
@@ -29,7 +32,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({ from: () => chain({ data: mocks.product, error: null }) }),
+  createAdminClient: () => ({ from: (t: string) => { mocks.tables.push(t); return chain({ data: mocks.product, error: null }) } }),
 }))
 vi.mock('@/lib/audit', () => ({ logAction: mocks.logAction, logAuth: mocks.logAuth }))
 
@@ -45,6 +48,7 @@ describe('POST /api/audit-logs', () => {
     mocks.product = { id: PRODUCT, name: 'Крем за ръце' }
     mocks.logAction.mockClear()
     mocks.logAuth.mockClear()
+    mocks.tables = []
   })
 
   it('logs a login with the name from the session and the browser', async () => {
@@ -85,5 +89,30 @@ describe('POST /api/audit-logs', () => {
     mocks.profile = { ...SELLER, is_active: false }
     expect((await POST(req({ action: 'login' }))).status).toBe(403)
     expect(mocks.logAuth).not.toHaveBeenCalled()
+  })
+
+  it('a store or category from Настройки: admins only, checked in its own table', async () => {
+    mocks.product = { id: STORE, name: 'Ботев' }
+    expect((await POST(req({ action: 'store_deactivated', entityId: STORE }))).status).toBe(403)
+    expect(mocks.logAction).not.toHaveBeenCalled()
+
+    mocks.user = { id: ADMIN.id }
+    mocks.profile = ADMIN
+    expect((await POST(req({ action: 'store_deactivated', entityId: STORE, name: 'друго' }))).status).toBe(200)
+    expect(mocks.tables).toEqual(['stores'])
+    expect(mocks.logAction).toHaveBeenCalledWith({
+      action: 'store_deactivated', userId: ADMIN.id, userName: 'Мира', entityType: 'store', entityId: STORE, details: 'Ботев',
+    })
+  })
+
+  it('a deleted category is logged only when it is really gone, with the name from the screen', async () => {
+    mocks.user = { id: ADMIN.id }
+    mocks.profile = ADMIN
+    mocks.product = { id: STORE, name: 'Козметика' }
+    expect((await POST(req({ action: 'category_deleted', entityId: STORE, name: 'Козметика' }))).status).toBe(404)
+    mocks.product = null
+    expect((await POST(req({ action: 'category_deleted', entityId: STORE, name: '  Козметика ' }))).status).toBe(200)
+    expect(mocks.logAction).toHaveBeenCalledTimes(1)
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'category_deleted', entityType: 'category', details: 'Козметика' }))
   })
 })

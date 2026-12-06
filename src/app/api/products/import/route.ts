@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { logAction } from '@/lib/audit'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
@@ -81,5 +82,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  await logAction({
+    action: 'products_imported', userId: user.id,
+    details: `Внесени ${imported}, пропуснати ${skipped}, грешки ${errors.length}`,
+  })
   return NextResponse.json({ imported, skipped, errors })
 }

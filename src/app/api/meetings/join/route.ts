@@ -7,6 +7,7 @@ import { commonRoom, meetingsConfig, meetingUrl, signJitsiToken, TOKEN_TTL_SEC }
 import { canJoin, COMMON_ROOM_NAME } from '@/lib/meetings/meetings'
 import { getMeeting, isInvited, recordJoin } from '@/lib/meetings/data'
 import { meetingsUser } from '@/lib/meetings/api-user'
+import { logAction } from '@/lib/audit'
 
 /**
  * „Влез“: checks that this person may enter now and gives a token for that one
@@ -51,6 +52,10 @@ export async function POST(request: Request) {
   }
 
   await recordJoin(admin, meetingId, room, me.id)
+  await logAction({
+    action: 'meeting_joined', userId: me.id, userName: me.display_name ?? undefined,
+    entityType: 'meeting', entityId: meetingId ?? undefined, details: subject,
+  })
   const name = me.display_name || me.email || 'Prody'
   const now = Math.floor(Date.now() / 1000)
   const jwt = signJitsiToken(cfg, room, { id: me.id, name, email: me.email, moderator: isAdmin }, now)

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { logFromBrowser } from '@/lib/audit-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -63,15 +64,16 @@ export function CategoriesManager() {
     setError('')
     setLoading(true)
     const supabase = createClient()
-    const { error: insertError } = await supabase.from('categories').insert({
+    const { data: created, error: insertError } = await (supabase.from('categories') as any).insert({
       name: name.trim(),
       parent_id: parentId,
-    } as any)
+    }).select('id').single()
     if (insertError) {
       setError(insertError.message)
       setLoading(false)
       return
     }
+    if (created?.id) logFromBrowser('category_created', created.id)
     setName('')
     setParentId(null)
     await fetchCategories()
@@ -94,6 +96,7 @@ export function CategoriesManager() {
       .eq('id', id)
     setLoading(false)
     if (updateError) { setError(updateError.message); return }
+    logFromBrowser('category_updated', id)
     setEditingId(null)
     await fetchCategories()
   }
@@ -125,6 +128,7 @@ export function CategoriesManager() {
         : deleteError.message)
       return
     }
+    logFromBrowser('category_deleted', id, categories.find(c => c.id === id)?.name)
     await fetchCategories()
   }
 

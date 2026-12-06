@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { ACTION_LABELS, AUTH_LABELS, actionLabel } from './audit-labels'
+import { BROWSER_ACTIONS } from './audit-client'
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
@@ -37,6 +38,10 @@ describe('„Логове“ names every action the code writes', () => {
   it('has a label for each of them', () => {
     const missing = [...actionsInCode()].filter(a => !ACTION_LABELS[a])
     expect(missing).toEqual([])
+  })
+
+  it('has the actions the browser logs through /api/audit-logs', () => {
+    expect(Object.keys(BROWSER_ACTIONS).filter(a => !ACTION_LABELS[a])).toEqual([])
   })
 
   it('has the till operations, whose name is built from the kind', () => {
