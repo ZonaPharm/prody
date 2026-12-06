@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/hooks/use-toast'
 import { Product } from './cart-types'
@@ -17,6 +17,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { cartCounts } from '@/lib/pos/grid'
+import { attemptFor, cartKey, savedMessage, type SaleAttempt } from '@/lib/pos/sale-attempt'
 import { clearCover, coverStartStore, needsCoverQuestion, readCover, saveCover } from '@/lib/pos/cover'
 import { sofiaToday } from '@/lib/date-utils'
 import { Note } from '@/components/ui/text'
@@ -56,6 +57,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
   // Sales recorded on this screen: the product list empties its search after each one.
   const [saleCount, setSaleCount] = useState(0)
+  // The id of the sale being sent; kept until the server confirms it (see sale-attempt.ts).
+  const pendingSale = useRef<SaleAttempt | null>(null)
   const [selectedStoreId, setSelectedStoreId] = useState(defaultStoreId)
 
   const handleStoreChange = (storeId: string) => {
@@ -178,19 +181,27 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         quantity: i.qty,
         unit_price: i.product.price ?? 0,
       }))
+      const attempt = attemptFor(pendingSale.current, cartKey(selectedStoreId, items), () => crypto.randomUUID())
+      pendingSale.current = attempt
 
-      const res = await fetch('/api/sales/group', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ store_id: selectedStoreId, items, payment_method: method }),
-      })
-
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error || 'Грешка при записване')
+      let res: Response
+      try {
+        res = await fetch('/api/sales/group', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ store_id: selectedStoreId, items, payment_method: method, sale_group_id: attempt.id }),
+        })
+      } catch {
+        // The answer is lost: the sale may or may not be in. The same id goes
+        // again on the next tap, so it cannot be recorded twice.
+        throw new Error('Няма връзка. Натиснете пак: продажбата няма да се запише два пъти.')
       }
 
-      toast({ title: 'Продажбата е записана' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Грешка при записване')
+
+      pendingSale.current = null
+      toast({ title: savedMessage(data) })
       saleDone()
     } catch (err: any) {
       toast({ title: err.message || 'Грешка при записване', variant: 'destructive' })
