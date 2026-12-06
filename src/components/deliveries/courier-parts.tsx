@@ -175,6 +175,8 @@ function HandoverDialog({ trip, carrier, drivers, today, onClose }: {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>Как кашоните стигат до {name}</DialogTitle></DialogHeader>
 
+        {/* One body block: DialogContent has two rows (header, body); more children overlap when the dialog is taller than the screen. */}
+        <div className="space-y-4">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {([['dropoff', 'Занасяме в офис', `Наш човек ги носи в офис на ${name}`], ['pickup', `${name} идва в Офис`, 'Куриерът ги взима от нас']] as const).map(([m, label, hint]) => (
             <button key={m} type="button" onClick={() => setMode(m)}
@@ -265,6 +267,7 @@ function HandoverDialog({ trip, carrier, drivers, today, onClose }: {
           <Button onClick={save} disabled={busy || !hoursOk}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Запиши
           </Button>
+        </div>
         </div>
       </DialogContent>
     </Dialog>
