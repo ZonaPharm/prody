@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { UNP_RE } from './unp'
-import { toCents } from './erpnet'
+import { cleanFooterLine, RECEIPT_FOOTER_MAX_LINES, toCents } from './erpnet'
 
 /**
  * What the fiscal API routes accept. Checked on the server before anything reaches
@@ -88,7 +88,20 @@ export const deviceSchema = z.object({
   is_active: z.boolean().default(true),
 })
 
-export const deviceUpdateSchema = deviceSchema.partial().omit({ store_id: true })
+/** The store's text at the end of the receipt (cleaned like the till cleans it). */
+const receiptFooter = z
+  .array(z.string().max(200))
+  .max(RECEIPT_FOOTER_MAX_LINES, `Най-много ${RECEIPT_FOOTER_MAX_LINES} реда`)
+  .transform(lines => {
+    const clean = lines.map(cleanFooterLine)
+    while (clean.length && !clean[clean.length - 1]) clean.pop()
+    return clean
+  })
+
+export const deviceUpdateSchema = deviceSchema.partial().omit({ store_id: true }).extend({
+  receipt_footer: receiptFooter.optional(),
+  receipt_seller_line: z.boolean().optional(),
+})
 
 const KLEN_TYPES = ['sale', 'zreport', 'deposit', 'withdraw', 'xreport', 'service', 'invoice', 'reversal', 'credit-note', 'other'] as const
 

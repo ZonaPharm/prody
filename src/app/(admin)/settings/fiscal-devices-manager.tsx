@@ -10,6 +10,7 @@ import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { BridgeError, deviceStatus, listPrinters } from '@/lib/fiscal/bridge'
 import { isDatecsX, type BridgePrinter } from '@/lib/fiscal/erpnet'
 import { TerminalLinkPanel } from '@/components/pos/fiscal/terminal-link'
+import { ReceiptTextEditor } from './receipt-text-editor'
 
 interface Store { id: string; name: string; is_active: boolean; is_transit?: boolean }
 interface Device {
@@ -23,6 +24,9 @@ interface Device {
   model: string | null
   card_terminal: boolean
   is_active: boolean
+  /** Before migration 20261220_receipt_footer: missing. */
+  receipt_footer?: string[] | null
+  receipt_seller_line?: boolean | null
 }
 
 type Form = { bridge_url: string; printer_id: string; serial_number: string; model: string; operator: string; operator_password: string; card_terminal: boolean }
@@ -42,6 +46,7 @@ export function FiscalDevicesManager() {
   const [found, setFound] = useState<BridgePrinter[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string; storeId: string } | null>(null)
+  const [textFor, setTextFor] = useState<string | null>(null)
 
   async function load() {
     const supabase = createClient()
@@ -177,8 +182,13 @@ export function FiscalDevicesManager() {
                       {busy === `check-${device.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Провери'}
                     </Button>
                   )}
+                  {device && !isEditing && textFor !== store.id && (
+                    <Button size="sm" variant="outline" className="h-9" onClick={() => { setTextFor(store.id); setEditing(null); setMessage(null) }} data-testid="receipt-text-open">
+                      Текст на бона
+                    </Button>
+                  )}
                   {!isEditing && (
-                    <Button size="sm" variant="outline" className="h-9" onClick={() => startEdit(store.id, device)}>
+                    <Button size="sm" variant="outline" className="h-9" onClick={() => { setTextFor(null); startEdit(store.id, device) }}>
                       {device ? 'Промени' : 'Добави'}
                     </Button>
                   )}
@@ -249,6 +259,21 @@ export function FiscalDevicesManager() {
                     <Button variant="outline" className="h-11" onClick={() => setEditing(null)}>Отказ</Button>
                   </div>
                 </div>
+              )}
+
+              {device && textFor === store.id && !isEditing && (
+                <ReceiptTextEditor
+                  deviceId={device.id}
+                  storeName={store.name}
+                  initialLines={device.receipt_footer ?? []}
+                  initialSellerLine={!!device.receipt_seller_line}
+                  onCancel={() => setTextFor(null)}
+                  onSaved={() => {
+                    setTextFor(null)
+                    setMessage({ ok: true, storeId: store.id, text: 'Текстът е записан. Излиза на следващия бон (касата да се презареди).' })
+                    void load()
+                  }}
+                />
               )}
 
               {message && message.storeId === store.id && <Note tone={message.ok ? 'success' : 'danger'} small>{message.text}</Note>}

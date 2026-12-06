@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { BridgeError, printReceipt, printServiceReceipt } from '@/lib/fiscal/bridge'
-import { buildReceiptRequest, devicePaymentType, terminalOnDevice, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
+import { buildReceiptRequest, receiptFooterLines, devicePaymentType, terminalOnDevice, receiptTotal, VAT_GROUPS, type PaymentMethod, type ReceiptLine, type VatGroup } from '@/lib/fiscal/erpnet'
 import { addBlock, BLOCK_SIZE, EMPTY_POOL, poolLeft, REFILL_BELOW, takeUnp, type UnpBlock, type UnpPool } from '@/lib/fiscal/unp'
 import {
   enqueue, isRetryable, markAttempt, readQueue, removeFromQueue, syncBody, writeQueue,
@@ -75,7 +75,7 @@ export function cartLines(items: CartItem[]): ReceiptLine[] {
   }))
 }
 
-export function useFiscalTill({ device, userId, storeId }: { device: TillDevice | null; userId: string; storeId: string }) {
+export function useFiscalTill({ device, userId, storeId, sellerName = null }: { device: TillDevice | null; userId: string; storeId: string; sellerName?: string | null }) {
   const [online, setOnline] = useState(true)
   const [queue, setQueue] = useState<QueuedSale[]>([])
   const [numbersLeft, setNumbersLeft] = useState<number | null>(null)
@@ -197,7 +197,10 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
     const paymentType = devicePaymentType(payment, device)
     // The device sends the sum to the card terminal and waits for the customer.
     const onTerminal = payment === 'card' && terminalOnDevice(device)
-    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password, comments: extra.slip })
+    const request = buildReceiptRequest({ unp: taken.unp, lines, payment, paymentType, operator: device.operator, operatorPassword: device.operator_password, comments: extra.slip,
+      // The store's own text (Настройки → Касови апарати), after the payment and the card data.
+      footer: receiptFooterLines({ lines: device.receipt_footer, sellerLine: device.receipt_seller_line, sellerName }),
+    })
     const receiptId = crypto.randomUUID()
     const soldAt = new Date().toISOString()
     const base: Omit<QueuedFiscal, 'receipt_number' | 'receipt_datetime' | 'fiscal_memory_serial' | 'confirmed_by_hand'> = {
@@ -254,7 +257,7 @@ export function useFiscalTill({ device, userId, storeId }: { device: TillDevice 
       }
       return { status: 'unreachable', error: e instanceof Error ? e.message : 'Няма връзка с касовия апарат' }
     }
-  }, [device, userId, storeId, refill, keep])
+  }, [device, userId, storeId, sellerName, refill, keep])
 
   /** A sale the server refused: send it again (after the cause was fixed, e.g. a product reactivated). */
   const retryRejected = useCallback(async (saleGroupId: string) => {

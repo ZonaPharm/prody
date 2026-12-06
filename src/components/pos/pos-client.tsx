@@ -41,6 +41,8 @@ interface POSClientProps {
   /** The seller's own store (Настройки → Потребители); null for an admin looking as a seller. */
   homeStoreId?: string | null
   userId?: string
+  /** Printed as „Обслужи Ви: …“ when the store's receipt text asks for it. */
+  sellerName?: string | null
   /** The store's касов апарат (Настройки → Касови апарати); without one the till records sales as before. */
   fiscalDevice?: TillDevice | null
   /** Отпуски: the store this seller stands in at today (approved leave), if any. */
@@ -51,7 +53,7 @@ function coverStorage() {
   try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
 }
 
-export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', fiscalDevice = null, assignedCoverStoreId = null }: POSClientProps) {
+export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', sellerName = null, fiscalDevice = null, assignedCoverStoreId = null }: POSClientProps) {
   const router = useRouter()
   const { toast } = useToast()
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
@@ -91,7 +93,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
   const inCart = cartCounts(cart.items)
   const dailyHints = useDailyHints(selectedStoreId, userId)
-  const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId })
+  const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId, sellerName })
   // With a касов апарат the till must also open without internet.
   useTillOffline(!!fiscalDevice)
   // Copies each receipt and report from the device into Prody, as text (КЛЕН).
