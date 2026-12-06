@@ -5,10 +5,12 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { SellerLayoutClient } from './layout-client'
 import { deliveriesActive } from '@/lib/deliveries/feature'
 import { countWaitingShipments } from '@/lib/deliveries/work'
+import { staleCutoff } from '@/lib/requests/my-list'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { taskBadge } from '@/lib/deliveries/tasks-data'
 import { canSell, canWorkDeliveries, rolesOf, rolesText } from '@/lib/roles'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
+import { meetingsEnabled } from '@/lib/meetings/jitsi'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,6 +32,9 @@ export default async function SellerLayout({ children }: { children: React.React
       .select('*', { count: 'exact', head: true })
       .eq('requested_by', user.id)
       .eq('status', 'delivered')
+      // Only recent ones: requests left „Доставена“ since the switch to Пратки
+      // kept the dot on for good (src/lib/requests/my-list.ts).
+      .gte('delivered_at', staleCutoff())
     requestBadge = count || 0
   } catch {}
 
@@ -56,6 +61,10 @@ export default async function SellerLayout({ children }: { children: React.React
     // Офис + Продавач (e.g. sells in Офис and prepares the goods): a way to Доставки.
     ...(user.role !== 'admin' && canWorkDeliveries(user) && deliveriesEnabledFor(user.email)
       ? [{ href: '/deliveries', label: 'Доставки' }] : []),
+    // Отпуски: everybody asks for leave and sees who is off.
+    { href: '/my-leave', label: 'Отпуски' },
+    // „Срещи“ (video): only once our Jitsi is set up (src/lib/meetings/jitsi.ts).
+    ...(meetingsEnabled() ? [{ href: '/my-meetings', label: 'Срещи' }] : []),
   ]
   const isAdminImpersonating = user.role === 'admin' && effectiveRole === 'seller'
 

@@ -7,6 +7,8 @@ import {
   buildConfirmBody,
   buildPackBody,
   checklistSummary,
+  storeDifferences,
+  storeReceiptStatement,
   type RowState,
 } from '@/lib/deliveries/checklist'
 import { formatDeliveryNumber, formatMoney, formatShipmentNumber } from '@/lib/deliveries/format'
@@ -76,6 +78,10 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
     }
   }
 
+  const differences = mode === 'store'
+    ? storeDifferences(lines.map(l => ({ id: l.id, name: l.product_name, qty: l.qty })), state)
+    : []
+
   const disabledReason = missing > 0
     ? `Остават ${missing} ${missing === 1 ? 'неотметнат ред' : 'неотметнати реда'}`
     : needBoxes ? 'Напишете броя кашони' : undefined
@@ -96,8 +102,8 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
                   {mode === 'pack' && l.delivery_number != null ? ` · ${formatDeliveryNumber(l.delivery_number)}` : ''}
                   {mode === 'pack' && l.plan_id == null ? ' · от Офис' : ''}
                 </div>
-                <div className="text-sm"><span className="font-semibold">{l.qty} бр.</span></div>
-                {s?.problem && <ProblemText step={mode} problem={s.problem} />}
+                <div className="text-sm">{mode === 'store' && <span className="text-muted-foreground">Изпратени </span>}<span className="font-semibold">{l.qty} бр.</span></div>
+                {s?.problem && <ProblemText step={mode} problem={s.problem} expected={l.qty} />}
               </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 md:justify-end">
@@ -114,7 +120,8 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
         summary={done ? checklistSummary(done, units, problems) : 'Нищо не е отметнато'}
         statement={mode === 'pack'
           ? `Тези бройки са в кашоните за ${storeName} (пратка ${formatShipmentNumber(number)}).`
-          : `Получих това в ${storeName} (пратка ${formatShipmentNumber(number)}).`}
+          : storeReceiptStatement(storeName, number)}
+        warning={differences.length > 0 ? <StoreDifferencesBox differences={differences} /> : undefined}
         disabled={missing > 0 || needBoxes || signing}
         disabledReason={disabledReason}
         error={error}
@@ -146,9 +153,31 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
       )}
       {mode === 'store' && (
         <Note small>
-          Стоката вече е в наличността на обекта и се продава. С отметките потвърждавате, че е пристигнала. Ако нещо липсва, натиснете „Не е наред“: липсващите бройки излизат от наличността, докато админ не реши.
+          Стоката вече е в наличността на обекта и се продава. С отметките потвърждавате, че е пристигнала. Ако нещо липсва, натиснете „Не е наред“ и попълнете или колко сте получили, или колко липсват: другото се смята само. Липсващите бройки излизат от наличността, докато админ не реши.
         </Note>
       )}
+    </div>
+  )
+}
+
+/**
+ * In the signature dialog: every row that is not all there, with both numbers,
+ * so the seller reads once more what will be written before signing.
+ */
+function StoreDifferencesBox({ differences }: { differences: ReturnType<typeof storeDifferences> }) {
+  const missing = differences.reduce((n, d) => n + (d.expected - d.received), 0)
+  return (
+    <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" data-testid="sign-differences">
+      <p className="font-semibold">Проверете бройките. Ще запишете, че не е дошло всичко ({missing} бр.):</p>
+      <ul className="mt-1.5 space-y-1">
+        {differences.map(d => (
+          <li key={d.id}>
+            <span className="font-medium">{d.name}</span>
+            <span className="block tabular-nums">{d.text}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-red-800">Тези бройки излизат от наличността на магазина. Ако числото е грешно, натиснете „Назад“ и „Отмени“ на реда.</p>
     </div>
   )
 }

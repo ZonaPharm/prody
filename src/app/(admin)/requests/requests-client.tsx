@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useToast } from '@/hooks/use-toast'
 import { Check, Loader2, ArrowRightLeft, Package, Store, ChevronDown, ChevronRight, MessageSquare, Clock, AlertTriangle, CheckCircle2, PlusCircle, Search, X, Send, ChevronLeft } from 'lucide-react'
 import { sofiaTime, sofiaDateTime } from '@/lib/date-utils'
+import { adminStartTab, splitMyRequests, STALE_DAYS } from '@/lib/requests/my-list'
 
 interface Request {
   id: string
@@ -100,6 +101,23 @@ interface Batch {
   productCount: number
 }
 
+/** Requests sent together (same store, same second, same note) shown as one card. */
+function groupBatches(list: Request[]): Batch[] {
+  const map: Record<string, Request[]> = {}
+  list.forEach(r => {
+    const key = `${r.store_id}|${r.created_at?.substring(0, 19) || ''}|${r.notes || ''}`
+    if (!map[key]) map[key] = []
+    map[key].push(r)
+  })
+  return Object.entries(map).map(([key, entries]) => ({
+    key, store_id: entries[0].store_id, store_name: entries[0].store_name, status: entries[0].status,
+    comment: parseNotes(entries[0].notes).comment, created_at: entries[0].created_at, entries,
+    totalQty: entries.reduce((s, e) => s + e.quantity, 0), productCount: entries.length,
+  })).sort((a, b) => b.created_at.localeCompare(a.created_at))
+}
+
+const IN_PROGRESS = ['accepted', 'in_transit', 'delivered']
+
 export function RequestsClient({ requests: initialRequests, stores: initialStores, allProducts: initialProducts }: { requests: Request[], stores: any[], allProducts: any[] }) {
   const router = useRouter()
   const [requests, setRequests] = useState(initialRequests)
@@ -112,7 +130,13 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
   }, [initialRequests])
   const [loading, setLoading] = useState<string | null>(null)
   const [selectedBatch, setSelectedBatch] = useState<Batch | null>(null)
-  const [activeTab, setActiveTab] = useState('pending')
+  // Opens where there is something to do (src/lib/requests/my-list.ts adminStartTab).
+  const [activeTab, setActiveTab] = useState<'pending' | 'in_progress' | 'done'>(() => adminStartTab(
+    initialRequests.filter(r => r.status === 'pending').length,
+    splitMyRequests(initialRequests.filter(r => IN_PROGRESS.includes(r.status))).open.length,
+  ))
+  // „В процес“: requests with no movement for STALE_DAYS are folded under „По-стари“.
+  const [showStale, setShowStale] = useState(false)
   const [fulfillStore, setFulfillStore] = useState<{ store_id: string; store_name: string; entries: Request[] } | null>(null)
   const [stockData, setStockData] = useState<Record<string, any[]>>({})
   const [transferQtys, setTransferQtys] = useState<Record<string, Record<string, number>>>({})
@@ -402,19 +426,12 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
     }).sort((a, b) => b.created_at.localeCompare(a.created_at))
   }, [requests])
 
-  const inProgressBatches: Batch[] = useMemo(() => {
-    const map: Record<string, Request[]> = {}
-    requests.filter(r => ['accepted', 'in_transit', 'delivered'].includes(r.status)).forEach(r => {
-      const key = `${r.store_id}|${r.created_at?.substring(0, 19) || ''}|${r.notes || ''}`
-      if (!map[key]) map[key] = []
-      map[key].push(r)
-    })
-    return Object.entries(map).map(([key, entries]) => ({
-      key, store_id: entries[0].store_id, store_name: entries[0].store_name, status: entries[0].status,
-      comment: parseNotes(entries[0].notes).comment, created_at: entries[0].created_at, entries,
-      totalQty: entries.reduce((s, e) => s + e.quantity, 0), productCount: entries.length,
-    })).sort((a, b) => b.created_at.localeCompare(a.created_at))
-  }, [requests])
+  const inProgressSplit = useMemo(
+    () => splitMyRequests(requests.filter(r => IN_PROGRESS.includes(r.status))),
+    [requests],
+  )
+  const inProgressBatches: Batch[] = useMemo(() => groupBatches(inProgressSplit.open), [inProgressSplit])
+  const staleBatches: Batch[] = useMemo(() => groupBatches(inProgressSplit.older), [inProgressSplit])
 
   const historyBatches: Batch[] = useMemo(() => {
     const map: Record<string, Request[]> = {}
@@ -432,9 +449,9 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
 
   const filteredBatches = useMemo(() => {
     if (activeTab === 'pending') return batches
-    if (activeTab === 'in_progress') return inProgressBatches
+    if (activeTab === 'in_progress') return showStale ? [...inProgressBatches, ...staleBatches] : inProgressBatches
     return historyBatches
-  }, [activeTab, batches, inProgressBatches, historyBatches])
+  }, [activeTab, batches, inProgressBatches, staleBatches, showStale, historyBatches])
 
   // Auto-select first batch when switching tabs
   useEffect(() => {
@@ -446,7 +463,7 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
   }, [activeTab, filteredBatches])
 
   const pendingCount = requests.filter(r => r.status === 'pending').length
-  const inProgressCount = requests.filter(r => ['accepted', 'in_transit', 'delivered'].includes(r.status)).length
+  const inProgressCount = inProgressSplit.open.length
   const doneCount = requests.filter(r => ['confirmed', 'partial', 'fulfilled', 'rejected'].includes(r.status)).length
 
   return (
@@ -455,7 +472,7 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Заявки за зареждане</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            {pendingCount} чакащи · {inProgressCount} в процес · {doneCount} приключени
+            {pendingCount} чакащи · {inProgressCount} в процес{inProgressSplit.older.length > 0 ? ` (+${inProgressSplit.older.length} без движение)` : ''} · {doneCount} приключени
           </p>
         </div>
         <Button size="sm" onClick={() => setShowCreate(true)}>
@@ -463,7 +480,7 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
         </Button>
       </div>
 
-      {batches.length === 0 && inProgressBatches.length === 0 && historyBatches.length === 0 ? (
+      {batches.length === 0 && inProgressBatches.length === 0 && staleBatches.length === 0 && historyBatches.length === 0 ? (
         <div className="rounded-xl border bg-white p-16 text-center">
           <Package className="mx-auto h-12 w-12 text-slate-200 mb-4" />
           <p className="text-muted-foreground text-lg">Няма заявки</p>
@@ -497,7 +514,9 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
             </div>
 
             {filteredBatches.length === 0 ? (
-              <p className="text-muted-foreground text-sm text-center py-8">Няма заявки</p>
+              <p className="text-muted-foreground text-sm text-center py-8">
+                {activeTab === 'pending' ? 'Няма чакащи заявки. Новите от магазините идват тук.' : 'Няма заявки'}
+              </p>
             ) : (
               filteredBatches.map(b => (
                 <button key={b.key}
@@ -528,6 +547,14 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
                   <p className="text-xs text-muted-foreground mt-1">{b.productCount} продукта · {b.totalQty} бр.</p>
                 </button>
               ))
+            )}
+            {activeTab === 'in_progress' && staleBatches.length > 0 && (
+              <div className="pt-1">
+                <Button variant="outline" className="h-10 w-full" data-testid="requests-stale" onClick={() => setShowStale(v => !v)}>
+                  {showStale ? 'Скрий по-старите' : `По-стари без движение (${inProgressSplit.older.length})`}
+                </Button>
+                {!showStale && <p className="mt-1 text-xs text-muted-foreground">Без нова стъпка над {STALE_DAYS} дни.</p>}
+              </div>
             )}
           </div>
 

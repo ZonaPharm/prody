@@ -102,6 +102,9 @@ export type DetailItem = {
   supplier_id: string | null
   supplier_name: string | null
   doc_number: string | null
+  /** Партида и срок на годност, по желание (YYYY-MM-DD). */
+  lot_number: string | null
+  expiry_date: string | null
   pack_size: number
   quantity: number
   unit_cost: number
@@ -160,7 +163,7 @@ export type DeliveryDetail = {
 }
 
 const ITEM_COLUMNS =
-  'id, product_id, supplier_id, doc_number, pack_size, quantity, unit_cost, received_qty, labelled_qty, sort_order, ' +
+  'id, product_id, supplier_id, doc_number, lot_number, expiry_date, pack_size, quantity, unit_cost, received_qty, labelled_qty, sort_order, ' +
   'product:products(name, sku, price, status, needs_label, label_kind, images:product_images(url, is_primary, sort_order)), ' +
   'supplier:suppliers(name)'
 
@@ -252,6 +255,8 @@ export async function getDeliveryDetail(supabase: any, id: string): Promise<Deli
       supplier_id: i.supplier_id,
       supplier_name: i.supplier?.name ?? null,
       doc_number: i.doc_number,
+      lot_number: i.lot_number ?? null,
+      expiry_date: i.expiry_date ?? null,
       pack_size: i.pack_size,
       quantity: i.quantity,
       unit_cost: Number(i.unit_cost),
@@ -317,6 +322,8 @@ export type ProductDeliveryLine = {
   created_at: string
   supplier_name: string | null
   doc_number: string | null
+  lot_number: string | null
+  expiry_date: string | null
   quantity: number
   received_qty: number
   labelled_qty: number
@@ -334,7 +341,7 @@ export async function getProductDeliveries(supabase: any, productId: string, lim
   const { data: items, error } = await supabase
     .from('delivery_items')
     .select(
-      'id, quantity, received_qty, labelled_qty, doc_number, created_at, supplier:suppliers(name), ' +
+      'id, quantity, received_qty, labelled_qty, doc_number, lot_number, expiry_date, created_at, supplier:suppliers(name), ' +
         'delivery:deliveries!delivery_items_delivery_id_fkey!inner(id, number, status, created_at), ' +
         'plan:delivery_item_plan!delivery_item_plan_delivery_item_id_fkey(id, store_id, planned_qty, ready_qty, shipped_qty)',
     )
@@ -371,6 +378,8 @@ export async function getProductDeliveries(supabase: any, productId: string, lim
     created_at: r.delivery.created_at,
     supplier_name: r.supplier?.name ?? null,
     doc_number: r.doc_number,
+    lot_number: r.lot_number ?? null,
+    expiry_date: r.expiry_date ?? null,
     quantity: r.quantity,
     received_qty: r.received_qty,
     labelled_qty: r.labelled_qty ?? 0,

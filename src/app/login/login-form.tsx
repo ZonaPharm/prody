@@ -38,6 +38,13 @@ export default function LoginForm() {
       return
     }
 
+    // „Вход“ in „Логове“: who, when, from which browser. Never holds up the login.
+    await fetch('/api/audit-logs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'login' }),
+    }).catch(() => {})
+
     window.location.href = '/'
   }
 

@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesGate, parseBody, rpcFailure } from '@/lib/deliveries/api'
 import { draftSaveSchema } from '@/lib/deliveries/schemas'
-import { missingLabelKind } from '@/lib/deliveries/label-kind-compat'
+import { missingLabelKind, setProductsLabelKind } from '@/lib/deliveries/label-kind-compat'
+import { logAction } from '@/lib/audit'
 
 /**
  * Autosave of a draft delivery: the whole draft (header, lines, plan) in one
@@ -28,8 +29,10 @@ export async function POST(request: Request) {
   let kindsWritten = true
   for (const kind of new Set(kinds.values())) {
     const ids = [...kinds].filter(([, k]) => k === kind).map(([p]) => p)
-    // A draft has at most a few hundred products, changed ones far fewer: a short .in().
-    const { error: e } = await (admin.from('products') as any).update({ label_kind: kind }).in('id', ids).neq('label_kind', kind)
+    // A draft has at most a few hundred products, changed ones far fewer: a short list.
+    // Signed by this admin: a change across "Пълен етикет" also reaches units already
+    // received in other deliveries ("Етикетиране").
+    const { error: e } = await setProductsLabelKind(admin, gate.user.id, ids, kind)
     if (missingLabelKind(e)) { kindsWritten = false; break }
     if (e) return rpcFailure('products.label_kind', e, 'Етикетът на продукта не можа да се запази')
   }
@@ -47,6 +50,9 @@ export async function POST(request: Request) {
         product_id: i.product_id,
         supplier_id: i.supplier_id ?? null,
         doc_number: i.doc_number ?? null,
+        // Sent only when the screen sent them: a line without these keys keeps what it has.
+        ...(i.lot_number !== undefined ? { lot_number: i.lot_number || null } : {}),
+        ...(i.expiry_date !== undefined ? { expiry_date: i.expiry_date } : {}),
         pack_size: i.pack_size,
         quantity: i.quantity,
         unit_cost: i.unit_cost,
@@ -57,5 +63,12 @@ export async function POST(request: Request) {
   })
 
   if (error) return rpcFailure('save_delivery_draft', error, 'Черновата не можа да се запази')
+  // Only when the draft is started: the screen autosaves it after every edit.
+  if (!id && data?.id) {
+    await logAction({
+      action: 'delivery_draft_created', userId: gate.user.id, userName: gate.user.display_name,
+      entityType: 'delivery', entityId: data.id, details: draft.order_ref || undefined,
+    })
+  }
   return NextResponse.json(data)
 }

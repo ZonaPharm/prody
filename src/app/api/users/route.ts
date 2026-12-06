@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logAction } from '@/lib/audit'
-import { rolesText } from '@/lib/roles'
+import { ceoChangeError, rolesText } from '@/lib/roles'
 import { rolesFromBody, rolesRow, usersWriteError } from '@/lib/user-roles-db'
+import { listAuthUsers, withLastSignIn } from '@/lib/users/status'
 
 export async function GET() {
   const supabase = await createServerSupabaseClient()
@@ -18,7 +19,10 @@ export async function GET() {
     .select('*')
     .order('created_at', { ascending: false })
 
-  return NextResponse.json(data || [])
+  // The last sign-in is kept only by Supabase Auth; without it everybody
+  // looked like „Поканен“.
+  const authUsers = await listAuthUsers(admin as any)
+  return NextResponse.json(withLastSignIn(data || [], authUsers))
 }
 
 export async function POST(request: NextRequest) {
@@ -26,7 +30,7 @@ export async function POST(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { data: profile } = await (supabase.from('users') as any).select('role').eq('id', user.id).single()
+  const { data: profile } = await (supabase.from('users') as any).select('role, roles').eq('id', user.id).single()
   if (!profile || profile.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const body = await request.json()
@@ -38,6 +42,8 @@ export async function POST(request: NextRequest) {
   const admin = createAdminClient()
   const roles = rolesFromBody(body)
   if (!roles.ok) return NextResponse.json({ error: roles.error }, { status: 400 })
+  const ceoError = ceoChangeError(profile, null, roles.roles)
+  if (ceoError) return NextResponse.json({ error: ceoError }, { status: 403 })
 
   // Create auth user with email_confirm: true so they can log in immediately
   const { data: authUser, error: authError } = await admin.auth.admin.createUser({
@@ -76,7 +82,7 @@ export async function POST(request: NextRequest) {
     } catch { /* SMTP not configured or failed */ }
   }
 
-  await logAction({ action: 'user_create', userId: user.id, userName: user.email, entityType: 'user', entityId: authUser.user.id, details: `${display_name}: ${rolesText(roles.roles)}` }, supabase)
+  await logAction({ action: 'user_create', userId: user.id, userName: user.email, entityType: 'user', entityId: authUser.user.id, details: `${display_name}: ${rolesText(roles.roles)}` })
 
   return NextResponse.json({
     success: true,

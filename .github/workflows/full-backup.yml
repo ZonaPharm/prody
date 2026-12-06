@@ -1,0 +1,238 @@
+# Full backup of the production database, every night.
+#
+#   1. pg_dump of the WHOLE database (every schema and table, auth accounts
+#      included), with a row count and checksum of every table taken from the
+#      same snapshot (scripts/full-backup/backup.sh).
+#   2. Encrypted with BACKUP_PASSWORD (AES-256), decrypted again, and restored
+#      into an empty Postgres with Supabase's extensions; every table must come
+#      back identical (scripts/full-backup/restore-test.sh).
+#   3. On Sundays (and when started by hand with the box ticked) also restored
+#      into a brand-new local Supabase project the way a real recovery would go,
+#      logins and privileges checked (scripts/full-backup/restore.sh).
+#   4. Stored in the Cloudflare R2 bucket for 90 days. If R2 is not set up or
+#      fails, kept as a GitHub artifact instead, so the night is never lost.
+#      The product photos (Storage files) are copied to R2 too, only new ones
+#      each night (scripts/full-backup/photos-sync.sh).
+#   5. The outcome is written to public.backup_runs. The app's nightly job reads
+#      it: the morning e-mail says how the backup went, and the admins are
+#      warned when there is no good backup from the last night.
+#   6. In turn it checks that the app's nightly job ran in the last 26 hours,
+#      and says so in Discord if not (scripts/full-backup/app-cron-check.sh).
+#
+# This repository is public: its Action logs and artifacts can be seen by
+# anyone. Nothing here prints data, and the backup only ever leaves the runner
+# encrypted.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   PROD_DB_URL           Session pooler URI of production (Supabase > Connect >
+#                         Session pooler), database password filled in. Also
+#                         used by "Обнови staging от продукшън".
+#   BACKUP_PASSWORD       long passphrase for the encryption. Keep a copy outside
+#                         GitHub: without it no backup can be opened.
+#   R2_ENDPOINT           https://<account id>.r2.cloudflarestorage.com
+#   R2_ACCESS_KEY_ID      R2 API token with Object Read & Write on the bucket
+#   R2_SECRET_ACCESS_KEY
+#   R2_BUCKET             bucket name, e.g. prody-backups
+name: Пълен бекъп на базата
+
+on:
+  schedule:
+    # 00:37 UTC = 02:37 (winter) / 03:37 (summer) in Sofia, before the app's
+    # nightly job at 03:00 UTC reads the result. Off the hour: GitHub delays
+    # scheduled runs at the top of the hour.
+    - cron: '37 0 * * *'
+  workflow_dispatch:
+    inputs:
+      full_restore:
+        description: 'Провери и възстановяване в нов Supabase проект (около 5 мин. повече)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      # Throwaway Postgres with Supabase's extensions and roles, for the
+      # restore test. Same major version as production.
+      scratch:
+        image: supabase/postgres:17.6.1.178
+        env:
+          POSTGRES_PASSWORD: scratch
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -h localhost -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+    env:
+      SOURCE_DB_URL: ${{ secrets.PROD_DB_URL }}
+      BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Начало
+        id: start
+        # OUT is set here: the runner context is not allowed in a job's env.
+        run: |
+          echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "OUT=$RUNNER_TEMP/backup" >> "$GITHUB_ENV"
+
+      - name: Проверка на тайните
+        run: |
+          missing=""
+          [ -n "$SOURCE_DB_URL" ] || missing="$missing PROD_DB_URL"
+          [ -n "$BACKUP_PASSWORD" ] || missing="$missing BACKUP_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Липсват тайни:$missing (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          case "$SOURCE_DB_URL" in
+            *ocvmqlbfkloskabicxuw*) ;;
+            *) echo "::error::PROD_DB_URL не сочи към продукшън проекта (ocvmqlbfkloskabicxuw)."; exit 1 ;;
+          esac
+          case "$SOURCE_DB_URL" in
+            *:6543*) echo "::error::PROD_DB_URL е transaction pooler (порт 6543). Трябва Session pooler (порт 5432)."; exit 1 ;;
+          esac
+
+      - name: Инсталиране на pg_dump / psql 17
+        run: |
+          sudo apt-get install -y -qq postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Бекъп на цялата база
+        id: backup
+        run: |
+          scripts/full-backup/backup.sh "$OUT"
+          cat "$OUT/summary.env" >> "$GITHUB_OUTPUT"
+
+      - name: Възстановяване в празна база и проверка ред по ред
+        id: restore
+        env:
+          SCRATCH_DB_URL: postgresql://supabase_admin:scratch@localhost:55432/postgres
+        run: scripts/full-backup/restore-test.sh "$OUT/check"
+
+      - name: Възстановяване в нов Supabase проект (неделя)
+        id: full_restore
+        if: steps.restore.outcome == 'success'
+        continue-on-error: true
+        run: |
+          if [ "${{ inputs.full_restore }}" != "true" ] && [ "$(date -u +%u)" != "7" ]; then
+            echo "Не е неделя: тази проверка се пропуска."; echo "skipped=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/sb" && cd "$RUNNER_TEMP/sb"
+          npx --yes supabase@3 init --force > /dev/null
+          npx --yes supabase@3 start \
+            -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          cd "$GITHUB_WORKSPACE"
+          TARGET_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres TARGET_REF=127.0.0.1:54322 \
+            scripts/full-backup/restore.sh "$OUT/${{ steps.backup.outputs.FILE }}"
+
+      - name: Качване в Cloudflare R2
+        id: r2
+        if: steps.restore.outcome == 'success'
+        continue-on-error: true
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo "::warning::R2 тайните не са добавени: бекъпът остава в GitHub."
+            exit 1
+          fi
+          scripts/full-backup/r2-upload.sh "$OUT/${{ steps.backup.outputs.FILE }}"
+
+      # Product photos (Storage files) to R2, only the new ones. Not encrypted:
+      # they are public on the website anyway.
+      - name: Снимки → Cloudflare R2
+        id: photos
+        if: always() && steps.backup.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo "::warning::R2 тайните не са добавени: снимките не са копирани."
+            exit 1
+          fi
+          scripts/full-backup/photos-sync.sh "$OUT"
+          cat "$OUT/photos.env" >> "$GITHUB_OUTPUT"
+
+      # Fallback: the backup is good, R2 did not take it. Keep it here, encrypted.
+      - name: Запазване в GitHub (резервно)
+        id: artifact
+        if: steps.restore.outcome == 'success' && steps.r2.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.backup.outputs.FILE }}
+          path: ${{ env.OUT }}/${{ steps.backup.outputs.FILE }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Чистене
+        if: always()
+        run: rm -rf "$OUT/check" "$OUT/photos"
+
+      - name: Запис на резултата в базата
+        if: always()
+        env:
+          STARTED_AT: ${{ steps.start.outputs.at }}
+          FILE: ${{ steps.backup.outputs.FILE }}
+          SIZE: ${{ steps.backup.outputs.SIZE }}
+          TABLES: ${{ steps.backup.outputs.TABLES }}
+          ROWS: ${{ steps.backup.outputs.ROWS }}
+          NOT_INCLUDED: ${{ steps.backup.outputs.NOT_INCLUDED }}
+          BACKUP_OK: ${{ steps.backup.outcome }}
+          RESTORE_OK: ${{ steps.restore.outcome }}
+          FULL_RESTORE_OK: ${{ steps.full_restore.outcome }}
+          FULL_RESTORE_SKIPPED: ${{ steps.full_restore.outputs.skipped }}
+          R2_OK: ${{ steps.r2.outcome }}
+          ARTIFACT_OK: ${{ steps.artifact.outcome }}
+          PHOTOS_OK: ${{ steps.photos.outcome }}
+          FILES: ${{ steps.photos.outputs.FILES }}
+          FILES_BYTES: ${{ steps.photos.outputs.FILES_BYTES }}
+          PHOTOS_NOT_COVERED: ${{ steps.photos.outputs.PHOTOS_NOT_COVERED }}
+        run: |
+          [ -n "$STARTED_AT" ] || STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          RESTORE_CHECKED=false; STORED_IN=""; OBJECT_KEY=""; ERROR=""
+          [ "$RESTORE_OK" = "success" ] && RESTORE_CHECKED=true
+          if [ "$R2_OK" = "success" ]; then STORED_IN=r2; OBJECT_KEY="daily/$FILE"
+          elif [ "$ARTIFACT_OK" = "success" ]; then STORED_IN=github; OBJECT_KEY="$FILE"; fi
+
+          if [ "$BACKUP_OK" != "success" ]; then STATUS=failed; ERROR="Бекъпът не мина (pg_dump)."
+          elif [ "$RESTORE_OK" != "success" ]; then STATUS=failed; ERROR="Бекъпът не се възстанови или данните не съвпадат."
+          elif [ -z "$STORED_IN" ]; then STATUS=failed; ERROR="Бекъпът не можа да се запише никъде."
+          else
+            STATUS=ok
+            if [ "$STORED_IN" = "github" ]; then STATUS=warning; ERROR="Не е качен в Cloudflare R2; пази се в GitHub 30 дни."; fi
+            if [ -n "$NOT_INCLUDED" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Без права за четене, не са в бекъпа: $NOT_INCLUDED"; fi
+            if [ "$FULL_RESTORE_OK" = "failure" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Неделната проверка с нов Supabase проект не мина."; fi
+            if [ "$PHOTOS_OK" != "success" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Снимките не се копираха в R2."; fi
+            if [ -n "$PHOTOS_NOT_COVERED" ]; then STATUS=warning; ERROR="${ERROR:+$ERROR }Частни бакети без копие на файловете: $PHOTOS_NOT_COVERED"; fi
+          fi
+          export STATUS STORED_IN OBJECT_KEY RESTORE_CHECKED ERROR STARTED_AT FILES FILES_BYTES
+          scripts/full-backup/record-run.sh || echo "::warning::Резултатът не можа да се запише в базата."
+          echo "Резултат: $STATUS ${ERROR}"
+          [ "$STATUS" != "failed" ]
+
+      # The app's own nightly job (Vercel cron) sends every other alert, so if
+      # it does not run at all, only something outside it can tell. Reads only.
+      - name: Проверка дали нощната задача на приложението е минала
+        if: always()
+        continue-on-error: true
+        run: scripts/full-backup/app-cron-check.sh

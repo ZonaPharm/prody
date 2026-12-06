@@ -30,3 +30,27 @@ export async function selectWithLabelKind<T>(
   if (!missingLabelKind(first.error)) return first
   return run(withoutLabelKind(columns))
 }
+
+const MISSING_FUNCTION = new Set(['PGRST202', '42883'])
+
+/**
+ * The server's write of a product's label kind. Through set_products_label_kind
+ * (migration 20261201_label_kind_change), which also tells the database who changed it:
+ * a change across "Пълен етикет" then reaches the received units of the deliveries
+ * (back to "Етикетиране" or out of it), signed by that user. Before that migration has
+ * run: a plain update, as before.
+ */
+export async function setProductsLabelKind(
+  db: any,
+  userId: string,
+  productIds: string[],
+  kind: string,
+): Promise<{ error: unknown }> {
+  if (productIds.length === 0) return { error: null }
+  const { error } = await db.rpc('set_products_label_kind', { p_user: userId, p_product_ids: productIds, p_kind: kind })
+  if (!error) return { error: null }
+  const e = error as PgError
+  if (!MISSING_FUNCTION.has(e?.code ?? '') || !/set_products_label_kind/.test(e?.message ?? '')) return { error }
+  const plain = await db.from('products').update({ label_kind: kind }).in('id', productIds).neq('label_kind', kind)
+  return { error: plain.error ?? null }
+}

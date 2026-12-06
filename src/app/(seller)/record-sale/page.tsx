@@ -7,8 +7,10 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAll } from '@/lib/fetch-all'
 import { orderCategoriesByUse } from '@/lib/pos/categories'
 import { POSClient } from '@/components/pos/pos-client'
+import { coverStoreToday } from '@/lib/leave/data'
 import { Product } from '@/components/pos/cart-types'
 import { AlertTriangle } from 'lucide-react'
+import { tillDevice } from '@/lib/fiscal/server'
 
 type Store = { id: string; name: string }
 
@@ -40,7 +42,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
 
   type TillProduct = {
     id: string; name: string; price: number | null; quantity_on_hand: number; category_id: string | null
-    barcode?: string | null; internal_barcode?: string | null
+    barcode?: string | null; internal_barcode?: string | null; vat_group?: string | null
   }
   const readActive = (cols: string) => fetchAll<TillProduct>(() => (admin.from('products') as any)
     .select(cols)
@@ -67,6 +69,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     { data: categories },
     images,
     { data: recentSales },
+    coverStoreId,
   ] = await Promise.all([
     storesRead,
     // Products with stock in THIS store from stock_batches (admin bypasses RLS)
@@ -81,7 +84,13 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     // With the barcodes, so the till can scan. Until migration
     // 20261112_product_internal_barcode runs the internal code is missing: the
     // till then loads without the codes rather than not at all.
-    readActive('id, name, price, quantity_on_hand, category_id, barcode, internal_barcode')
+    // ДДС група (vat_group) is printed on the receipt; before migration
+    // 20261211_fiscal_devices it is missing and the till reads without it.
+    readActive('id, name, price, quantity_on_hand, category_id, barcode, internal_barcode, vat_group')
+      .catch((err: unknown) => {
+        console.error('record-sale: products with VAT group', err)
+        return readActive('id, name, price, quantity_on_hand, category_id, barcode, internal_barcode')
+      })
       .catch((err: unknown) => {
         console.error('record-sale: products with barcodes', err)
         return readActive('id, name, price, quantity_on_hand, category_id')
@@ -115,6 +124,9 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
       .eq('voided', false)
       .order('created_at', { ascending: false })
       .limit(20),
+    // Отпуски: standing in for a colleague today (approved leave) opens the till on
+    // their store without asking. Never in the way of selling: a failure is "no".
+    coverStoreToday(admin, user.id).catch(() => null),
   ])
 
   if (!stores || stores.length === 0) {
@@ -127,6 +139,9 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
   }
 
   const defaultStoreId = (await storeIdRead) as string
+  // The store's касов апарат, if it has one switched on: then the till prints the
+  // receipt itself (and sells without internet). Without one, nothing changes.
+  const fiscalDevice = defaultStoreId ? await tillDevice(defaultStoreId) : null
 
   const storeProductIds = new Set((storeBatches || []).map((b: any) => b.product_id))
   const perStoreQty: Record<string, number> = {}
@@ -160,6 +175,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     image_url: null,
     barcode: p.barcode ?? null,
     internal_barcode: p.internal_barcode ?? null,
+    vat_group: p.vat_group ?? null,
   }))
 
   const imageMap: Record<string, string> = {}
@@ -182,6 +198,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     image_url: imageMap[p.id] || null,
     barcode: p.barcode ?? null,
     internal_barcode: p.internal_barcode ?? null,
+    vat_group: p.vat_group ?? null,
   }))
 
   // Frequently sold: seller's last unique products + fill from store products
@@ -230,6 +247,8 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
       defaultStoreId={defaultStoreId!}
       homeStoreId={user.store_id}
       userId={user.id}
+      fiscalDevice={fiscalDevice}
+      assignedCoverStoreId={coverStoreId}
       outOfStock={outOfStockFinal as Product[]}
     />
   )

@@ -4,8 +4,10 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireDeliveriesAdmin } from '@/lib/deliveries/page-gate'
 import { isUuid } from '@/lib/deliveries/api'
 import { countOpenProblems } from '@/lib/deliveries/work'
+import { getStoreOptions } from '@/lib/deliveries/queries'
 import { DeliveriesTabs } from '@/components/deliveries/deliveries-tabs'
 import { OrderEditor } from '@/components/supplier-orders/order-editor'
+import { getCategories } from '@/lib/db/categories'
 import { OrderView } from '@/components/supplier-orders/order-view'
 import { getOrderDetail, getSupplierContacts } from '@/lib/supplier-orders/queries'
 import { getOrderSignature, orderDocFrom } from '@/lib/supplier-orders/doc'
@@ -26,8 +28,9 @@ export default async function OrderPage({ params, searchParams }: {
 
   const supabase = await createServerSupabaseClient()
   const admin = createAdminClient()
-  const [order, signature, mail] = await Promise.all([
+  const [order, stores, signature, mail] = await Promise.all([
     getOrderDetail(supabase, id),
+    getStoreOptions(supabase),
     getOrderSignature(admin),
     (admin.from('email_settings') as any).select('smtp_host, smtp_port, smtp_user, smtp_pass, sender_email').eq('id', 1).maybeSingle(),
   ])
@@ -35,7 +38,7 @@ export default async function OrderPage({ params, searchParams }: {
   const mailReady = mailNotReady(mail.data) === null
 
   if (order.status === 'draft') {
-    const suppliers = await getSupplierContacts(supabase)
+    const [suppliers, categories] = await Promise.all([getSupplierContacts(supabase), getCategories()])
     return (
       <OrderEditor
         initial={{
@@ -44,12 +47,15 @@ export default async function OrderPage({ params, searchParams }: {
           updated_at: order.updated_at,
           supplier_id: order.supplier.id,
           notes: order.notes ?? '',
-          lines: order.lines.map(l => ({ product: l.product, quantity: l.quantity, note: l.note })),
+          share_plan: order.share_plan,
+          lines: order.lines.map(l => ({ product: l.product, quantity: l.quantity, note: l.note, plan: l.plan })),
         }}
         suppliers={suppliers}
+        stores={stores}
         signature={signature}
         mailReady={mailReady}
         senderName={user.display_name}
+        categories={(categories as any[]).map(c => ({ id: c.id, name: c.name }))}
       />
     )
   }
@@ -60,7 +66,8 @@ export default async function OrderPage({ params, searchParams }: {
       <DeliveriesTabs active="orders" problems={problems} />
       <OrderView
         order={order}
-        text={orderText(orderDocFrom(order, signature, order.sender ?? user.display_name))}
+        stores={stores}
+        text={orderText(orderDocFrom(order, signature, order.sender ?? user.display_name, stores))}
         mailReady={mailReady}
         justSent={sent === 'email' || sent === 'manual' ? sent : null}
       />

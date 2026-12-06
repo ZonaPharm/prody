@@ -32,9 +32,26 @@
   „Обнови staging от продукшън“ (ръчен старт; `scripts/refresh-staging.sh`, тайни `PROD_DB_URL` и
   `STAGING_DB_URL`). Продът само се чете; staging се подменя в една транзакция.
 - `NEXT_PUBLIC_SITE_URL` е общ за preview и production: „Изход“ от preview праща към входа на прода.
-- Cron на Vercel: `/api/cron/backup` в 03:00 UTC — бекъп към Storage `db-backups` плюс нощна проверка
+- **Пълен бекъп:** GitHub Action „Пълен бекъп на базата“ (`.github/workflows/full-backup.yml`,
+  `scripts/full-backup/`) всяка нощ в 00:37 UTC — `pg_dump` на цялата база, възстановяване и
+  сравнение ред по ред, криптиран в Cloudflare R2 `prody-backups` за 90 дни; резултатът е в
+  `public.backup_runs`. Възстановяване: `docs/BACKUP-RESTORE.md`.
+- Cron на Vercel: `/api/cron/backup` в 03:00 UTC — JSON бекъп към Storage `db-backups` плюс нощна проверка
   за цялост на данните (`src/lib/integrity-*.ts`). Удостоверява се с `Authorization: Bearer CRON_SECRET`.
   `/api/cron/*` е публичен в `src/proxy.ts`, затова всеки cron route трябва сам да проверява тайната.
+
+## Грешки и дневник
+
+- **Грешки** влизат в `app_errors` (Настройки → Грешки): необработените от сървъра чрез
+  `src/instrumentation.ts` (`onRequestError`), всеки `console.error` на сървъра, и грешките в браузъра
+  през `POST /api/errors`. Една и съща грешка се брои (`count`), не се повтаря. Имейл до адресите от
+  екрана при нова грешка, най-много веднъж на час; нощният cron праща чакащите и трие по-стари от 90 дни.
+  Код: `src/lib/errors/`. Не пиши `console.error` в цикъл за очаквани неща: всеки ред става грешка.
+- **Дневник на действията** (`audit_logs`): само през `logAction` / `logAuth` от `src/lib/audit.ts`.
+  Те пишат със service ключа; таблицата не приема записи от сесията на не-админ.
+  Ново действие → име в `src/lib/audit-labels.ts` (тестът там чете кода и пада, ако липсва).
+  Входът и запис на продукт от браузъра минават през `POST /api/audit-logs` (човекът е от сесията).
+- Логовете на Vercel (Hobby) се пазят 1 час; обобщението по грешки (`get_runtime_errors`) — 7 дни.
 
 ## Git и деплой
 

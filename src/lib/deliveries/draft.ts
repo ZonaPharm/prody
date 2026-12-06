@@ -1,4 +1,5 @@
 import type { LabelKind } from '@/lib/label-kind'
+import { parseExpiry } from '@/lib/products/lots'
 
 /**
  * The entry screen's state and how it becomes the body of an autosave.
@@ -19,6 +20,9 @@ export type DraftLineState = {
   }
   supplier_id: string | null
   doc_number: string
+  /** Партида and срок на годност as typed (by choice; „05.2027“ or „31.05.2027“). */
+  lot_number: string
+  expiry: string
   quantity: string
   pack_size: string
   unit_cost: string
@@ -52,6 +56,7 @@ export function lineProblem(line: DraftLineState): string | null {
   const pack = line.pack_size.trim() === '' ? 1 : parseQty(line.pack_size)
   if (pack == null || pack < 1) return 'бройки в кутия'
   if (parseMoney(line.unit_cost) == null) return 'доставна цена'
+  if (!parseExpiry(line.expiry).ok) return 'срок на годност (напр. 05.2027)'
   for (const v of Object.values(line.plan)) {
     if (v.trim() !== '' && parseQty(v) == null) return 'разпределение'
   }
@@ -69,6 +74,7 @@ export function lineMissing(line: DraftLineState): string[] {
   const pack = line.pack_size.trim() === '' ? 1 : parseQty(line.pack_size)
   if (pack == null || pack < 1) out.push('бройки в кутия')
   if (parseMoney(line.unit_cost) == null) out.push('цена')
+  if (!parseExpiry(line.expiry).ok) out.push('верен срок на годност')
   if (Object.values(line.plan).some(v => v.trim() !== '' && parseQty(v) == null)) out.push('разпределение')
   return out
 }
@@ -97,6 +103,9 @@ export function toDraftPayload(header: DraftHeaderState, lines: DraftLineState[]
       product_id: l.product.id,
       supplier_id: l.supplier_id,
       doc_number: l.doc_number.trim() || null,
+      lot_number: l.lot_number.trim() || null,
+      // A date being typed ("05.20") is not sent: the saved one stays until it reads as a date.
+      ...(() => { const e = parseExpiry(l.expiry); return e.ok ? { expiry_date: e.iso } : {} })(),
       pack_size: l.pack_size.trim() === '' ? 1 : (parseQty(l.pack_size) ?? 1),
       quantity: parseQty(l.quantity) ?? 0,
       unit_cost: parseMoney(l.unit_cost) ?? 0,
@@ -126,6 +135,6 @@ export function saveBlocker(lines: DraftLineState[]): string | null {
   const incomplete = lines.findIndex(l => lineProblem(l) != null)
   if (incomplete >= 0) return `Ред ${incomplete + 1} („${lines[incomplete].product.name}“): липсва ${lineProblem(lines[incomplete])}`
   const over = lines.findIndex(l => lineOverPlanned(l) > 0)
-  if (over >= 0) return `Ред ${over + 1} („${lines[over].product.name}“): разпределено е повече от количеството`
+  if (over >= 0) return `Ред ${over + 1} („${lines[over].product.name}“): за магазините е разпределено повече, отколкото е дошло. Намалете магазините.`
   return null
 }

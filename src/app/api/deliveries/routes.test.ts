@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   deliveryStatus: 'expected',
   adminRpc: vi.fn(),
   adminInsert: vi.fn(),
+  items: [] as { id: string; quantity: number; received_qty: number }[],
+  itemsError: null as unknown,
   adminUpdates: [] as { table: string; row: unknown; ids?: unknown }[],
   updateError: null as unknown,
   insertErrors: [] as unknown[],
@@ -36,7 +38,7 @@ vi.mock('@/lib/supabase/server', () => ({
     auth: { getUser: async () => ({ data: { user: mocks.user } }) },
     from: (table: string) => {
       if (table === 'users') return query({ data: mocks.profile })
-      if (table === 'delivery_items') return query({ data: mocks.itemInDelivery ? { id: ITEM } : null })
+      if (table === 'delivery_items') return query({ data: mocks.itemInDelivery ? { id: ITEM, delivery: { status: mocks.deliveryStatus } } : null })
       if (table === 'suppliers') return query({ data: { name: 'Temu' } })
       if (table === 'deliveries') return query({ data: { status: mocks.deliveryStatus } })
       throw new Error(`unexpected table ${table}`)
@@ -47,6 +49,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     rpc: mocks.adminRpc,
     from: (table: string) => ({
+      select: () => ({ eq: () => Promise.resolve(table === 'delivery_items' ? { data: mocks.itemsError ? null : mocks.items, error: mocks.itemsError } : { data: null, error: null }) }),
       insert: (row: unknown) => {
         mocks.adminInsert(row)
         const error = mocks.insertErrors.shift() ?? null
@@ -66,8 +69,9 @@ vi.mock('@/lib/audit', () => ({ logAction: mocks.logAction }))
 import { POST as draftPOST } from './draft/route'
 import { POST as savePOST } from './[id]/save/route'
 import { POST as receivePOST } from './[id]/receive/route'
-import { POST as cancelPOST } from './[id]/cancel/route'
+import { GET as cancelGET, POST as cancelPOST } from './[id]/cancel/route'
 import { PATCH as planPATCH } from './[id]/items/[itemId]/plan/route'
+import { PATCH as lotPATCH } from './[id]/items/[itemId]/lot/route'
 import { POST as productPOST } from './products/route'
 
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Request
@@ -88,6 +92,8 @@ describe('delivery API routes', () => {
     mocks.adminUpdates.length = 0
     mocks.updateError = null
     mocks.insertErrors = []
+    mocks.items = []
+    mocks.itemsError = null
     vi.stubEnv('DELIVERIES_ENABLED', 'all')
     mocks.user = { id: ADMIN.id }
     mocks.profile = { ...ADMIN }
@@ -159,24 +165,86 @@ describe('delivery API routes', () => {
       })
     })
 
+    it('a new draft is logged once; the autosaves after it are not', async () => {
+      await draftPOST(req(draftBody))
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_draft_created', entityId: DELIVERY, details: 'PO-1' }))
+      mocks.logAction.mockClear()
+      await draftPOST(req({ ...draftBody, id: DELIVERY, expected_updated_at: 't' }))
+      expect(mocks.logAction).not.toHaveBeenCalled()
+    })
+
+    it('passes партида and срок only when the screen sent them', async () => {
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].lot_number = ' A12 '
+      body.draft.items[0].expiry_date = '2027-05-31'
+      expect((await draftPOST(req(body))).status).toBe(200)
+      const sent = mocks.adminRpc.mock.calls.at(-1)![1].p_draft.items[0]
+      expect([sent.lot_number, sent.expiry_date]).toEqual(['A12', '2027-05-31'])
+
+      mocks.adminRpc.mockClear()
+      body.draft.items[0].lot_number = ''
+      body.draft.items[0].expiry_date = null
+      await draftPOST(req(body))
+      const cleared = mocks.adminRpc.mock.calls.at(-1)![1].p_draft.items[0]
+      expect([cleared.lot_number, cleared.expiry_date]).toEqual([null, null])
+    })
+
+    it('refuses a срок that is no date', async () => {
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].expiry_date = '2027-02-31'
+      const res = await draftPOST(req(body))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/Срокът на годност/)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
+    })
+
     it('"Етикет" changed on the entry screen is written to the product before the draft', async () => {
       const body = structuredClone(draftBody) as any
       body.draft.items[0].label_kind = 'price'
       body.draft.items[0].needs_label = false
       const res = await draftPOST(req(body))
       expect(res.status).toBe(200)
-      expect(mocks.adminUpdates).toEqual([{ table: 'products', row: { label_kind: 'price' }, ids: [PRODUCT] }])
+      // Signed by the admin, so units already received follow the new kind.
+      expect(mocks.adminRpc.mock.calls[0]).toEqual(['set_products_label_kind', { p_user: ADMIN.id, p_product_ids: [PRODUCT], p_kind: 'price' }])
+      expect(mocks.adminUpdates).toEqual([])
       // needs_label is left to the database (derived from the kind).
-      expect(mocks.adminRpc.mock.calls[0][1].p_draft.items[0].needs_label).toBeNull()
+      expect(mocks.adminRpc.mock.calls[1][0]).toBe('save_delivery_draft')
+      expect(mocks.adminRpc.mock.calls[1][1].p_draft.items[0].needs_label).toBeNull()
+    })
+
+    it('before migration 20261201_label_kind_change the kind is a plain update', async () => {
+      mocks.adminRpc.mockImplementation(async (fn: string) => fn === 'set_products_label_kind'
+        ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.set_products_label_kind(p_kind, p_product_ids, p_user) in the schema cache' } }
+        : { data: { id: DELIVERY, updated_at: 't', items: [] }, error: null })
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].label_kind = 'price'
+      const res = await draftPOST(req(body))
+      expect(res.status).toBe(200)
+      expect(mocks.adminUpdates).toEqual([{ table: 'products', row: { label_kind: 'price' }, ids: [PRODUCT] }])
+      expect(mocks.adminRpc.mock.calls[1][1].p_draft.items[0].needs_label).toBeNull()
+    })
+
+    it('a failed kind change stops the save', async () => {
+      mocks.adminRpc.mockImplementation(async (fn: string) => fn === 'set_products_label_kind'
+        ? { data: null, error: { code: 'P0001', message: 'Непознат потребител' } }
+        : { data: { id: DELIVERY, updated_at: 't', items: [] }, error: null })
+      const body = structuredClone(draftBody) as any
+      body.draft.items[0].label_kind = 'full'
+      const res = await draftPOST(req(body))
+      expect(res.status).not.toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(1)
     })
 
     it('before the label_kind migration the choice goes through needs_label', async () => {
+      mocks.adminRpc.mockImplementation(async (fn: string) => fn === 'set_products_label_kind'
+        ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.set_products_label_kind in the schema cache' } }
+        : { data: { id: DELIVERY, updated_at: 't', items: [] }, error: null })
       mocks.updateError = { code: '42703', message: 'column products.label_kind does not exist' }
       const body = structuredClone(draftBody) as any
       body.draft.items[0].label_kind = 'price'
       const res = await draftPOST(req(body))
       expect(res.status).toBe(200)
-      expect(mocks.adminRpc.mock.calls[0][1].p_draft.items[0].needs_label).toBe(false)
+      expect(mocks.adminRpc.mock.calls[1][1].p_draft.items[0].needs_label).toBe(false)
     })
 
     it('400 for a line without quantity or with a negative cost', async () => {
@@ -206,14 +274,59 @@ describe('delivery API routes', () => {
     })
   })
 
-  describe('save', () => {
-    it('numbers the delivery and logs it', async () => {
-      mocks.adminRpc.mockResolvedValue({ data: 124, error: null })
+  describe('save = receive', () => {
+    it('numbers the delivery and puts every line into Офис in full, in the same request', async () => {
+      mocks.items = [
+        { id: ITEM, quantity: 10, received_qty: 0 },
+        { id: PRODUCT, quantity: 3, received_qty: 0 },
+      ]
+      mocks.adminRpc.mockImplementation(async (fn: string) =>
+        fn === 'save_delivery' ? { data: 124, error: null } : { data: { received: 13, auto_ready: 3, signals: 0 }, error: null })
       const res = await savePOST(req({}), params({ id: DELIVERY }))
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ success: true, number: 124 })
-      expect(mocks.adminRpc).toHaveBeenCalledWith('save_delivery', { p_delivery_id: DELIVERY, p_user: ADMIN.id })
-      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_saved', details: 'Д-000124' }), expect.anything())
+      expect(await res.json()).toEqual({ success: true, number: 124, received: 13, auto_ready: 3 })
+      expect(mocks.adminRpc).toHaveBeenNthCalledWith(1, 'save_delivery', { p_delivery_id: DELIVERY, p_user: ADMIN.id })
+      expect(mocks.adminRpc).toHaveBeenNthCalledWith(2, 'receive_delivery_checked', {
+        p_delivery_id: DELIVERY,
+        p_user: ADMIN.id,
+        p_lines: [{ item_id: ITEM, qty: 10 }, { item_id: PRODUCT, qty: 3 }],
+        p_signals: [],
+      })
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_saved', details: 'Д-000124' }))
+      expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_received', details: '13 бр. в Офис, при въвеждането' }))
+    })
+
+    it('a draft that cannot be saved is not received', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'Доставката няма редове' } })
+      const res = await savePOST(req({}), params({ id: DELIVERY }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('Доставката няма редове')
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(1)
+    })
+
+    it('when receiving fails the delivery stays saved and the answer says so, so the screen opens „Получаване“', async () => {
+      mocks.items = [{ id: ITEM, quantity: 10, received_qty: 0 }]
+      mocks.adminRpc.mockImplementation(async (fn: string) =>
+        fn === 'save_delivery'
+          ? { data: 125, error: null }
+          : { data: null, error: { code: 'P0001', message: 'Трябва да има точно един активен склад (обект с is_warehouse), а има 0' } })
+      const res = await savePOST(req({}), params({ id: DELIVERY }))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        success: true,
+        number: 125,
+        received: 0,
+        receive_error: 'Трябва да има точно един активен склад (обект с is_warehouse), а има 0',
+      })
+      expect(mocks.logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'delivery_received' }))
+    })
+
+    it('when the lines cannot be read, nothing is received and the answer says so', async () => {
+      mocks.itemsError = { code: '08006', message: 'connection lost' }
+      mocks.adminRpc.mockResolvedValue({ data: 126, error: null })
+      const res = await savePOST(req({}), params({ id: DELIVERY }))
+      expect(await res.json()).toEqual({ success: true, number: 126, received: 0, receive_error: 'connection lost' })
+      expect(mocks.adminRpc).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -264,6 +377,31 @@ describe('delivery API routes', () => {
       expect(mocks.adminRpc).not.toHaveBeenCalled()
     })
 
+    it('партида и срок of a saved line: set_delivery_item_lot, logged', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { id: ITEM, lot_number: 'B7', expiry_date: '2027-05-31' }, error: null })
+      const res = await lotPATCH(req({ lot_number: ' B7 ', expiry_date: '2027-05-31' }), params({ id: DELIVERY, itemId: ITEM }))
+      expect(res.status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('set_delivery_item_lot', { p_item_id: ITEM, p_user: ADMIN.id, p_lot_number: 'B7', p_expiry_date: '2027-05-31' })
+      expect(mocks.logAction).toHaveBeenCalledTimes(1)
+      expect(await res.json()).toEqual({ success: true, lot_number: 'B7', expiry_date: '2027-05-31' })
+    })
+
+    it('партида и срок: empty clears, a bad date, another delivery or a draft are refused', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { id: ITEM, lot_number: null, expiry_date: null }, error: null })
+      expect((await lotPATCH(req({ lot_number: '', expiry_date: null }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('set_delivery_item_lot', { p_item_id: ITEM, p_user: ADMIN.id, p_lot_number: null, p_expiry_date: null })
+
+      mocks.adminRpc.mockClear()
+      expect((await lotPATCH(req({ expiry_date: '05.2027' }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(400)
+      expect((await lotPATCH(req({ lot_number: 'x'.repeat(61) }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(400)
+      mocks.itemInDelivery = false
+      expect((await lotPATCH(req({ lot_number: 'A' }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(404)
+      mocks.itemInDelivery = true
+      mocks.deliveryStatus = 'draft'
+      expect((await lotPATCH(req({ lot_number: 'A' }), params({ id: DELIVERY, itemId: ITEM }))).status).toBe(409)
+      expect(mocks.adminRpc).not.toHaveBeenCalled()
+    })
+
     it('leaves the plan of a draft to the draft screen', async () => {
       mocks.deliveryStatus = 'draft'
       const res = await planPATCH(req({ rows: [{ store_id: STORE, planned_qty: 3 }] }), params({ id: DELIVERY, itemId: ITEM }))
@@ -276,6 +414,28 @@ describe('delivery API routes', () => {
       mocks.adminRpc.mockResolvedValue({ data: null, error: null })
       expect((await cancelPOST(req({ reason: 'Грешна фактура' }), params({ id: DELIVERY }))).status).toBe(200)
       expect(mocks.adminRpc).toHaveBeenCalledWith('cancel_delivery', { p_delivery_id: DELIVERY, p_user: ADMIN.id, p_reason: 'Грешна фактура' })
+    })
+
+    it('cancel passes the accepted shortfall only when given', async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { removed: 18, short: 2 }, error: null })
+      const res = await cancelPOST(req({ reason: 'Грешна фактура', accept_short: true }), params({ id: DELIVERY }))
+      expect(res.status).toBe(200)
+      expect(mocks.adminRpc).toHaveBeenCalledWith('cancel_delivery',
+        { p_delivery_id: DELIVERY, p_user: ADMIN.id, p_reason: 'Грешна фактура', p_accept_short: true })
+      expect((await res.json()).result).toEqual({ removed: 18, short: 2 })
+      expect((await cancelPOST(req({ reason: 'Грешна фактура', accept_short: 'да' }), params({ id: DELIVERY }))).status).toBe(400)
+    })
+
+    it('cancel preview: rows from the database, null before the migration', async () => {
+      const row = { store_id: STORE, store_name: 'Ботев', is_warehouse: false, product_id: PRODUCT, product_name: 'Маска', to_take: 10, on_hand: 8, short: 2 }
+      mocks.adminRpc.mockResolvedValue({ data: [row], error: null })
+      const res = await cancelGET(req(null), params({ id: DELIVERY }))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ preview: [row] })
+      expect(mocks.adminRpc).toHaveBeenCalledWith('cancel_delivery_preview', { p_delivery_id: DELIVERY })
+      mocks.adminRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+      expect(await (await cancelGET(req(null), params({ id: DELIVERY }))).json()).toEqual({ preview: null })
+      expect((await cancelGET(req(null), params({ id: 'x' }))).status).toBe(404)
     })
   })
 

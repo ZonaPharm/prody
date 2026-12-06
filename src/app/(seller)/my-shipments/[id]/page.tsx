@@ -6,13 +6,17 @@ import { deliveriesActive } from '@/lib/deliveries/feature'
 import { isUuid } from '@/lib/deliveries/api'
 import { getShipment } from '@/lib/deliveries/work'
 import { formatShipmentNumber } from '@/lib/deliveries/format'
-import { SHIPMENT_STATUS_LABEL, SHIPMENT_STATUS_TONE, boxesText } from '@/lib/deliveries/trip-format'
+import { SHIPMENT_STATUS_TONE, boxesText, shipmentLabel } from '@/lib/deliveries/trip-format'
+import { CARRIER_NAME, isCarrier, trackingUrl } from '@/lib/deliveries/carriers'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { Button } from '@/components/ui/button'
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, PenLine, Truck, Wrench } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { shipmentPeople } from '@/lib/deliveries/store-people'
 import { ShipmentChecklist } from '@/components/deliveries/shipment-checklist'
+import { CollectCard } from '@/components/deliveries/courier-parts'
+import { storeReceiptStatement } from '@/lib/deliveries/checklist'
+import { shipmentCorrections, type ReceiptCorrection } from '@/lib/deliveries/store-arrivals-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,6 +43,11 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
   const units = shipment.lines.reduce((n, l) => n + l.qty, 0)
   const got = shipment.lines.reduce((n, l) => n + (l.received_qty ?? l.qty), 0)
   const missing = units - got
+  const courier = isCarrier(shipment.carrier) ? shipment.carrier : null
+  const track = trackingUrl(courier, shipment.waybill_number)
+  // An admin may later fix what the store recorded („Поправи приемането“): the store sees it here.
+  const corrections = shipment.status === 'sent' ? [] : await shipmentCorrections(shipment.id).catch(() => [])
+  const signedByMe = !!shipment.received_by && shipment.received_by === user.id
 
   return (
     <div className="space-y-4 max-w-6xl">
@@ -47,7 +56,7 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold">Пратка {formatShipmentNumber(shipment.number)}</h1>
-            <span className={cn('rounded-full border px-2 py-0.5 text-xs font-medium', SHIPMENT_STATUS_TONE[shipment.status])}>{SHIPMENT_STATUS_LABEL[shipment.status]}</span>
+            <span className={cn('rounded-full border px-2 py-0.5 text-xs font-medium', SHIPMENT_STATUS_TONE[shipment.status])}>{shipmentLabel(shipment)}</span>
           </div>
           <p className="text-sm text-muted-foreground">
             за {shipment.store_name} · {shipment.lines.length} {shipment.lines.length === 1 ? 'ред' : 'реда'}, {units} бр.
@@ -55,6 +64,39 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
           </p>
         </div>
       </div>
+
+      {courier && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-white px-4 py-3 text-sm">
+          <Truck className="h-4 w-4 shrink-0 text-slate-500" />
+          <span>Идва с <b>{CARRIER_NAME[courier]}</b>{shipment.waybill_number ? <>, товарителница <b className="tabular-nums">{shipment.waybill_number}</b></> : ''}</span>
+          {track && (
+            <a href={track} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              Проследи<ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+          {shipment.status === 'sent' && !shipment.arrived_at && (
+            <span className="basis-full text-muted-foreground">
+              Стоката е при куриера. Влиза във Вашата наличност, когато я получите и отметнете тук.
+            </span>
+          )}
+          {shipment.status === 'sent' && !shipment.arrived_at && shipment.carrier_status && (
+            <span className="basis-full text-xs text-muted-foreground">
+              {CARRIER_NAME[courier]}: {shipment.carrier_status}{shipment.carrier_status_at ? `, ${sofiaDateTime(shipment.carrier_status_at)}` : ''}
+            </span>
+          )}
+        </div>
+      )}
+
+      {courier && shipment.collect_note && (
+        <CollectCard
+          shipmentId={shipment.id}
+          note={shipment.collect_note}
+          toStore={shipment.collect_to_store}
+          carrierName={CARRIER_NAME[courier]}
+          doneAt={shipment.collect_done_at}
+          mine={shipment.collect_to_store_id === shipment.store_id}
+        />
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-4">
@@ -118,6 +160,14 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
                   </tbody>
                 </table>
               </div>
+              {shipment.received_at && (
+                <SignatureCard
+                  who={signedByMe ? 'Вие' : receiver}
+                  at={shipment.received_at}
+                  statement={storeReceiptStatement(shipment.store_name, shipment.number)}
+                />
+              )}
+              {corrections.length > 0 && <CorrectionsCard corrections={corrections} />}
             </>
           )}
         </div>
@@ -126,7 +176,14 @@ export default async function MyShipmentPage({ params }: { params: Promise<{ id:
           <h2 className="mb-3 text-sm font-semibold">Пътят на пратката</h2>
           <ol className="space-y-3">
             <Step done={reached(shipment.status, 'packed')} title="Опакована в Офис" when={shipment.packed_at} who={packer} />
-            <Step done={reached(shipment.status, 'sent')} title="Тръгнала с шофьора" when={shipment.sent_at} who={sender} note="От този момент стоката е във Вашата наличност." />
+            {courier ? (
+              <>
+                <Step done={reached(shipment.status, 'sent')} title={`Изпратена с ${CARRIER_NAME[courier]}`} when={shipment.sent_at} who={sender} note="Стоката е при куриера." />
+                <Step done={!!shipment.arrived_at} title="Получена в магазина" when={shipment.arrived_at} who={null} note="От този момент стоката е във Вашата наличност." />
+              </>
+            ) : (
+              <Step done={reached(shipment.status, 'sent')} title="Тръгнала с шофьора" when={shipment.sent_at} who={sender} note="От този момент стоката е във Вашата наличност." />
+            )}
             <Step
               done={reached(shipment.status, 'received')}
               current={shipment.status === 'sent'}
@@ -161,5 +218,40 @@ function Step({ done, current, title, when, who, note }: { done: boolean; curren
         {note && done && <p className="text-xs text-muted-foreground">{note}</p>}
       </div>
     </li>
+  )
+}
+
+/** The store's signature: who accepted, when, and the sentence they confirmed. */
+function SignatureCard({ who, at, statement }: { who: string | null; at: string; statement: string }) {
+  return (
+    <div className="flex gap-3 rounded-lg border bg-white p-4 text-sm" data-testid="signature">
+      <PenLine className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold">Подпис</p>
+        <p>{who === 'Вие' ? 'Подписахте Вие' : `Подписа ${who ?? 'продавач от магазина'}`}, {sofiaDateTime(at)}</p>
+        <p className="text-muted-foreground">С подписа: „{statement}“ Бройките, които са записани при подписа, са в колоната „Приети“.</p>
+      </div>
+    </div>
+  )
+}
+
+/** An admin's later fixes of the accepted counts, so the store knows its record changed and why. */
+function CorrectionsCard({ corrections }: { corrections: ReceiptCorrection[] }) {
+  return (
+    <div className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" data-testid="corrections">
+      <Wrench className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold">Поправено след подписа</p>
+        <p>Администратор е поправил приетите бройки. В таблицата горе са вече поправените.</p>
+        <ul className="space-y-1">
+          {corrections.map((c, i) => (
+            <li key={i}>
+              <span className="tabular-nums">{sofiaDateTime(c.at)}</span>{c.by ? ` · ${c.by}` : ''}: <b>{c.product}</b>, приети {c.from ?? '—'} → {c.to ?? '—'}{c.sent != null ? ` от ${c.sent}` : ''}
+              {c.note && <span className="text-amber-900/80">. Причина: {c.note}</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   )
 }

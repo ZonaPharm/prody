@@ -2,16 +2,21 @@ import { requireAdmin } from '@/lib/auth'
 import { getProduct } from '@/lib/db/products'
 import { getCategories } from '@/lib/db/categories'
 import { notFound } from 'next/navigation'
-import ProductForm from '@/components/products/product-form'
+import ProductForm, { type ProductFormTab } from '@/components/products/product-form'
 
 interface PageProps {
   params: Promise<{ id: string }>
+  searchParams: Promise<{ tab?: string }>
 }
 
-export default async function EditProductPage({ params }: PageProps) {
+const TABS: ProductFormTab[] = ['info', 'about', 'label', 'website']
+
+export default async function EditProductPage({ params, searchParams }: PageProps) {
   await requireAdmin()
 
   const { id } = await params
+  const { tab } = await searchParams
+  const initialTab = TABS.find(t => t === tab)
   const [product, categories] = await Promise.all([
     getProduct(id),
     getCategories(),
@@ -35,6 +40,9 @@ export default async function EditProductPage({ params }: PageProps) {
       <ProductForm
         initialData={{ ...product, label }}
         categories={categories as { id: string; name: string }[]}
+        initialTab={initialTab}
+        // From „Към сайта“: back to the product, where the button now sends it.
+        afterSaveHref={initialTab === 'website' ? `/catalog/${id}` : undefined}
       />
     </div>
   )

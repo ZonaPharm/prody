@@ -1,24 +1,44 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Loader2, Globe } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { useRouter } from 'next/navigation'
+import { siteMissing } from '@/lib/products/site-ready'
+import { cn } from '@/lib/utils'
 
 type Props = {
   productId: string
   wpTitle: string | null
   wpProductId: number | null
-  wpSyncedAt: string | null
+  className?: string
 }
 
-export function PushToWpButton({ productId, wpTitle, wpProductId, wpSyncedAt }: Props) {
+/**
+ * „Към сайта“ always looks like a normal button. When something the shop
+ * needs is missing, it opens the „За уебсайта“ tab, which says what to fill in,
+ * instead of sitting there grey and looking broken.
+ */
+export function PushToWpButton({ productId, wpTitle, wpProductId, className }: Props) {
   const [busy, setBusy] = useState(false)
   const { toast } = useToast()
   const router = useRouter()
 
-  const hasTitle = Boolean(wpTitle?.trim())
+  const ready = siteMissing({ wp_title: wpTitle }).length === 0
+  const label = wpProductId ? 'Обнови в сайта' : 'Към сайта'
+
+  if (!ready) {
+    return (
+      <Button variant="outline" className={className} asChild>
+        <Link href={`/catalog/${productId}/edit?tab=website`}>
+          <Globe className="mr-2 h-4 w-4" />
+          {label}
+        </Link>
+      </Button>
+    )
+  }
 
   const push = async () => {
     setBusy(true)
@@ -51,21 +71,9 @@ export function PushToWpButton({ productId, wpTitle, wpProductId, wpSyncedAt }: 
   }
 
   return (
-    <div className="flex flex-col items-start gap-1">
-      <Button size="sm" onClick={push} disabled={busy || !hasTitle}>
-        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}
-        {wpProductId ? 'Обнови в сайта' : 'Изпрати към сайта'}
-      </Button>
-      {!hasTitle && (
-        <p className="max-w-[15rem] text-xs text-muted-foreground">
-          Липсва заглавие за сайта — попълнете го в таб „За уебсайта“
-        </p>
-      )}
-      {wpSyncedAt && (
-        <p className="text-xs text-muted-foreground">
-          В сайта от {new Date(wpSyncedAt).toLocaleDateString('bg-BG')}
-        </p>
-      )}
-    </div>
+    <Button variant="outline" className={cn(className)} onClick={push} disabled={busy}>
+      {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}
+      {label}
+    </Button>
   )
 }

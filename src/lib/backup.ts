@@ -2,68 +2,10 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { gzipSync } from 'zlib'
 import { fetchAll } from '@/lib/fetch-all'
 import { isMissingTableError } from '@/lib/missing-table'
+import { TABLES, orderColumns } from '@/lib/backup-tables'
 
-// In foreign-key order: every table comes after the tables it references, so
-// a restore that inserts the file's tables in this order never hits a missing
-// parent. (users references auth.users, which is not in the backup: the auth
-// accounts must exist before users is restored.) The deliveries tables sit
-// between products/users and stock_batches, because stock_batches now
-// references delivery_items and stock_movements references deliveries and
-// shipments. delivery_events is append-only (a trigger rejects UPDATE and
-// DELETE): restore it with plain INSERTs into an empty table — see
-// docs/BACKUP-RESTORE.md.
-const TABLES = [
-  'categories',
-  'stores',
-  'users',
-  'products',
-  'product_images',
-  'labels',
-  'label_sheet_profiles',
-  'suppliers',
-  'deliveries',
-  'delivery_items',
-  'delivery_item_plan',
-  'trips',
-  'shipments',
-  'shipment_lines',
-  'delivery_signals',
-  'delivery_events',
-  'notifications',
-  'stock_batches',
-  'sales',
-  'stock_movements',
-  'stock_requests',
-  'request_events',
-  // Both were missing, so a restore would have lost every stock correction
-  // and every note on a request.
-  'request_notes',
-  'stock_corrections',
-  'email_settings',
-  'audit_logs',
-]
-
-/**
- * Added by 20261110_deliveries_schema. Until that migration is applied where
- * this code runs, these tables do not exist; skipping them then keeps the
- * nightly backup of everything else going instead of failing it. Any other
- * error on them still fails the backup like any table. Once the migration is
- * in production this set can go.
- */
-const TABLES_PENDING_MIGRATION = new Set([
-  'label_sheet_profiles',
-  'suppliers',
-  'deliveries',
-  'delivery_items',
-  'delivery_item_plan',
-  'trips',
-  'shipments',
-  'shipment_lines',
-  'delivery_signals',
-  'delivery_events',
-  // 20261112_deliveries_tasks_notifications
-  'notifications',
-])
+// Which tables, in what order, and how each is paged: src/lib/backup-tables.ts.
+// A test there fails when a migration adds a table this backup would miss.
 
 const BUCKET = 'db-backups'
 const RETENTION_DAYS = 7
@@ -102,11 +44,18 @@ export async function runBackup(extraHtml = ''): Promise<BackupResult> {
     // the data was never in the file, and its size looked plausible anyway.
     for (const table of TABLES) {
       try {
-        // Ordered, so the pages do not overlap or skip rows while sales are
-        // written during the backup. Every table here has an id column.
-        backup[table] = await fetchAll<any>(() => (admin.from(table) as any).select('*').order('id'))
+        // Ordered by the primary key, so the pages do not overlap or skip rows
+        // while sales are written during the backup.
+        backup[table] = await fetchAll<any>(() => {
+          let q = (admin.from(table) as any).select('*')
+          for (const col of orderColumns(table)) q = q.order(col)
+          return q
+        })
       } catch (tableErr: any) {
-        if (TABLES_PENDING_MIGRATION.has(table) && isMissingTableError(tableErr)) {
+        // A table that a migration has not created here yet (staging ahead of
+        // production, or the other way round) holds nothing to lose: noted in
+        // the e-mail as „още няма“, not a failure.
+        if (isMissingTableError(tableErr)) {
           absentTables.push(table)
           continue
         }
@@ -166,14 +115,19 @@ export async function runBackup(extraHtml = ''): Promise<BackupResult> {
       }
     }
 
-    // 4. Email backup to admin users only
+    // 4. Email backup to admin users only — and only when an admin asked for
+    //    the success mail (Настройки → Бекъпи, email_settings.backup_success_mail).
+    //    Problems are mailed separately and always: reportBackupFailure,
+    //    sendIntegrityAlert, sendFullBackupAlert.
     try {
       const { data: settings } = await (admin.from('email_settings') as any)
         .select('*').limit(1).single()
 
-      if (settings) {
+      if (settings && settings.backup_success_mail !== true) {
+        emailResult = 'not sent: success mail is off (Настройки → Бекъпи)'
+      } else if (settings) {
         const { data: admins } = await (admin.from('users') as any)
-          .select('email').eq('role', 'admin')
+          .select('email').eq('role', 'admin').not('is_active', 'is', false)
         const adminEmails = (admins || []).map((u: any) => u.email).filter(Boolean)
 
         if (adminEmails.length > 0) {

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, Coins, FileText, Hash, Loader2, Package, Plus, Store, Tag, Trash2, Truck, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CalendarClock, Check, ChevronDown, ChevronRight, Coins, FileText, Hash, Layers, Loader2, Package, Plus, Store, Tag, Trash2, Truck, type LucideIcon } from 'lucide-react'
 import type { DeliveryProduct } from '@/lib/deliveries/products'
 import {
   draftTotals,
@@ -25,14 +25,17 @@ import {
 } from '@/lib/deliveries/draft'
 import { formatMoney } from '@/lib/deliveries/format'
 import { planSummary } from '@/lib/deliveries/plan'
-import { sofiaTime } from '@/lib/date-utils'
+import { sofiaDateTime, sofiaToday, sofiaTime } from '@/lib/date-utils'
+import { EXPIRY_TONE, expiryTone, formatExpiry, LOT_MAX, parseExpiry } from '@/lib/products/lots'
 import { cn } from '@/lib/utils'
 import { ProductPicker, ProductThumb } from './product-picker'
 import { CatalogDialog } from './catalog-dialog'
 import { NewProductDialog } from './new-product-dialog'
 import { SupplierSelect, type SupplierOption } from './supplier-select'
 import { PlanEditor, planNumbers } from './plan-editor'
-import { Hint, Note, PageHeader, SectionTitle } from '@/components/ui/text'
+import { useStoreStock } from './use-store-stock'
+import { currentStockOf } from '@/lib/deliveries/store-stock'
+import { Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 import { compareWithOrder, diffSentence, formatOrderNumber, type OrderedLine } from '@/lib/supplier-orders/format'
 
 /** The order this draft delivery was made from ("Пристигна"), to check what came against it. */
@@ -68,7 +71,8 @@ function newKey() {
  * catalogue with ticks, or a new product); an empty row left as it is means
  * there are no more. Supplier and cost fill in from the product's last
  * delivery; the plan per store opens right under the line. Everything autosaves as one draft
- * (no stock moves); "Запиши доставката" gives it a number and it waits for receiving.
+ * (no stock moves); "Запиши и приеми" gives it a number and puts every line into Офис
+ * at once: what is typed in is what arrived, so there is no separate receiving step.
  */
 export function DeliveryEditor({
   initial,
@@ -76,12 +80,15 @@ export function DeliveryEditor({
   suppliers: initialSuppliers,
   categories,
   fromOrder = null,
+  userName = null,
 }: {
   initial: DraftInitial | null
   stores: StoreOption[]
   suppliers: SupplierOption[]
   categories: Option[]
   fromOrder?: FromOrder | null
+  /** Who signs the receiving (the signed-in account). */
+  userName?: string | null
 }) {
   const router = useRouter()
   const warehouse = stores.find(s => s.is_warehouse)
@@ -93,6 +100,8 @@ export function DeliveryEditor({
   const [header, setHeader] = useState<DraftHeaderState>(initial?.header ?? { order_ref: '', notes: '' })
   const [lines, setLines] = useState<DraftLineState[]>(initial?.lines ?? [])
   const [suppliers, setSuppliers] = useState<SupplierOption[]>(initialSuppliers)
+  // What each store holds now of the products on the lines, shown under the distribution.
+  const stockNow = useStoreStock(lines.map(l => l.product.id))
   const orderedQty = useMemo(() => new Map((fromOrder?.lines ?? []).map(o => [o.product_id, o.quantity])), [fromOrder])
   const orderDiff = useMemo(
     () => fromOrder
@@ -239,7 +248,7 @@ export function DeliveryEditor({
     touch()
   }
 
-  function addProducts(products: DeliveryProduct[]) {
+  function addProducts(products: DeliveryProduct[], quantity: number | null = null) {
     if (!products.length) return
     // A product already on the draft keeps the "Етикет" choice made there.
     const changed = new Map(lines.filter(l => l.label_changed).map(l => [l.product.id, l.label_kind]))
@@ -249,7 +258,9 @@ export function DeliveryEditor({
       product: { id: p.id, name: p.name, sku: p.sku, image: p.image, status: p.status, price: p.price },
       supplier_id: defaultSupplier ?? p.suggested.supplier_id,
       doc_number: defaultDoc,
-      quantity: '',
+      lot_number: '',
+      expiry: '',
+      quantity: quantity != null ? String(quantity) : '',
       pack_size: p.suggested.pack_size > 1 ? String(p.suggested.pack_size) : '',
       unit_cost: p.suggested.unit_cost != null ? String(p.suggested.unit_cost).replace('.', ',') : '',
       label_kind: changed.get(p.id) ?? p.label_kind,
@@ -306,7 +317,8 @@ export function DeliveryEditor({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Доставката не можа да се запише')
       savedVersion.current = version.current
-      router.push(`/deliveries/${id}`)
+      // Saved, but the stock could not go in: "Получаване" still does it by hand.
+      router.push(data.receive_error ? `/deliveries/${id}/receive` : `/deliveries/${id}`)
       router.refresh()
     } catch (e: any) {
       setFinishError(e.message)
@@ -354,7 +366,7 @@ export function DeliveryEditor({
       <PageHeader
         back={<Button asChild variant="ghost" size="icon"><Link href="/deliveries" aria-label="Назад"><ArrowLeft className="h-4 w-4" /></Link></Button>}
         title={deliveryId ? 'Чернова на доставка' : 'Нова доставка'}
-        intro="Черновата се пази сама и не променя наличностите."
+        intro="Въведете каквото дойде. Черновата се пази сама; стоката влиза в Офис чак при „Запиши и приеми“."
         actions={<SaveIndicator state={save} />}
       />
 
@@ -415,7 +427,7 @@ export function DeliveryEditor({
             <li>Поправете бройките, които са дошли различно (до всеки ред пише колко сме поръчали).</li>
             <li>Махнете с кошчето каквото не е дошло.</li>
             <li>Добавете дошлото извън поръчката: търсене, „Каталог“ или „Нов продукт“ отдолу.</li>
-            <li>Сложете цените и номера от фактурата, разпределете по магазини и запазете.</li>
+            <li>Сложете цените и номера от фактурата, разпределете по магазини и натиснете „Запиши и приеми“: стоката влиза в Офис.</li>
           </ol>
         </section>
       )}
@@ -428,9 +440,13 @@ export function DeliveryEditor({
             const problem = lineProblem(l)
             const missing = lineMissing(l)
             const over = lineOverPlanned(l)
-            const isOpen = openKeys.has(l.key)
+            // A line whose stores no longer fit (fewer came than ordered) stays open until fixed.
+            const isOpen = openKeys.has(l.key) || over > 0
             const dup = (productCount.get(l.product.id) ?? 0) > 1
             const costAbovePrice = cost != null && l.product.price != null && cost > l.product.price
+            const expiry = parseExpiry(l.expiry)
+            const expiryBad = !expiry.ok
+            const expiryWarn = expiry.ok && expiry.iso ? expiryTone(expiry.iso, sofiaToday()) : 'ok'
             const done = missing.length === 0 && over === 0
             return (
               <div key={l.key} data-line={l.key} className={cn('p-3 space-y-2', over > 0 && 'bg-red-50/40')} data-testid="delivery-line">
@@ -522,6 +538,24 @@ export function DeliveryEditor({
                         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); focusNextRow() } }}
                       />
                     </Field>
+                    <Field icon={Layers} label="Партида" title="Партидата от опаковката (по избор)">
+                      <Input className="h-9 w-28 bg-white" value={l.lot_number} disabled={fatal} maxLength={LOT_MAX}
+                        aria-label={`Партида на ред ${idx + 1}`}
+                        onChange={e => updateLine(l.key, { lot_number: e.target.value })} />
+                    </Field>
+                    <Field icon={CalendarClock} label="Годен до" title="Срокът на годност (по избор): месец 05.2027 или дата 31.05.2027">
+                      <Input
+                        className={cn('h-9 w-28 bg-white', expiryBad && 'border-red-500')}
+                        inputMode="numeric"
+                        placeholder="ММ.ГГГГ"
+                        aria-label={`Годен до, ред ${idx + 1}`}
+                        aria-invalid={expiryBad || undefined}
+                        value={l.expiry}
+                        disabled={fatal}
+                        onChange={e => updateLine(l.key, { expiry: e.target.value.replace(/[^0-9./-]/g, '') })}
+                        onBlur={() => { if (expiry.ok && expiry.iso && formatExpiry(expiry.iso) !== l.expiry) updateLine(l.key, { expiry: formatExpiry(expiry.iso) }) }}
+                      />
+                    </Field>
                     <div className="flex flex-col text-xs text-slate-600">
                       Сума
                       <span className="h-9 flex items-center text-sm tabular-nums">{formatMoney(qty * (cost ?? 0))}</span>
@@ -532,6 +566,12 @@ export function DeliveryEditor({
                     </Button>
                   </div>
                 </div>
+                {expiryWarn !== 'ok' && (
+                  <p className={cn('ml-10 text-xs flex items-center gap-1', EXPIRY_TONE[expiryWarn].text)}>
+                    <AlertTriangle className="h-3 w-3" />
+                    {expiryWarn === 'expired' ? 'Срокът на годност вече е минал. Проверете датата.' : 'Срокът на годност изтича до 3 месеца.'}
+                  </p>
+                )}
                 {costAbovePrice && (
                   <p className="ml-10 text-xs text-amber-700 flex items-center gap-1">
                     <AlertTriangle className="h-3 w-3" />Доставната цена е над продажната ({formatMoney(l.product.price)}).
@@ -552,6 +592,7 @@ export function DeliveryEditor({
                         warehouseName={warehouseName}
                         plan={l.plan}
                         onChange={plan => updateLine(l.key, { plan })}
+                        current={currentStockOf(l.product.id, stockNow.stock, stockNow.min, warehouse?.id) ?? null}
                         disabled={fatal}
                       />
                     </div>
@@ -576,7 +617,7 @@ export function DeliveryEditor({
                 />
               </div>
               <CatalogDialog categories={categories} stores={shopStores.concat(warehouse ? [warehouse] : [])} inDelivery={inDelivery} onAdd={addProducts} disabled={fatal} />
-              <NewProductDialog categories={categories} supplierId={defaultSupplier} onCreated={p => addProducts([p])} disabled={fatal} />
+              <NewProductDialog categories={categories} supplierName={suppliers.find(s => s.id === defaultSupplier)?.name ?? null} onCreated={(p, qty) => addProducts([p], qty)} disabled={fatal} />
             </div>
             <Hint small className="mt-1.5 ml-1">
               {lines.length === 0
@@ -590,7 +631,7 @@ export function DeliveryEditor({
       <div className="fixed bottom-[var(--bottom-nav-h)] left-0 right-0 lg:left-56 border-t bg-white/95 backdrop-blur px-4 py-3 z-20">
         <div className="max-w-7xl flex flex-wrap items-center gap-x-6 gap-y-2">
           <div className="text-sm tabular-nums">
-            <span className="font-medium">{totals.lines}</span> реда · <span className="font-medium">{totals.units}</span> бр. · <span className="font-medium">{formatMoney(totals.value)}</span>
+            <span className="font-medium">{totals.lines}</span> {totals.lines === 1 ? 'ред' : 'реда'} · <span className="font-medium">{totals.units}</span> бр. · <span className="font-medium">{formatMoney(totals.value)}</span>
           </div>
           {blocker && lines.length > 0 && <span className="text-xs text-amber-700">{blocker}</span>}
           {finishError && <span className="text-xs text-red-600">{finishError}</span>}
@@ -599,7 +640,7 @@ export function DeliveryEditor({
               <span className="sm:hidden">Изтрий</span><span className="hidden sm:inline">Изтрий черновата</span>
             </Button>
             <Button type="button" className="flex-1 sm:flex-none" onClick={() => setConfirmOpen(true)} disabled={!!blocker || finishing || fatal}>
-              {finishing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Запиши доставката
+              {finishing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Запиши и приеми
             </Button>
           </div>
         </div>
@@ -607,17 +648,19 @@ export function DeliveryEditor({
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Запис на доставката</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Запис и приемане</DialogTitle></DialogHeader>
           <div className="space-y-2 text-sm">
-            <p>{totals.lines} реда, {totals.units} бр., {formatMoney(totals.value)}.</p>
+            <p>{totals.lines} {totals.lines === 1 ? 'ред' : 'реда'}, {totals.units} бр., {formatMoney(totals.value)}.</p>
+            <p>С подписа си казвате: „Получих това от доставчика.“</p>
+            {userName && <Meta>{userName} · {sofiaDateTime(new Date())}</Meta>}
             <Note>
-              Доставката получава номер и чака получаване. Редовете вече не се променят; разпределението може да се сменя и след това.
-              Наличностите се променят чак при получаването.
+              Всички {totals.units} бр. влизат в {warehouseName} сега, без отделно получаване. Оттам продължават към етикетиране и магазините.
+              Редовете вече не се променят; разпределението може да се сменя и след това.
             </Note>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setConfirmOpen(false)}>Назад</Button>
-            <Button onClick={() => { setConfirmOpen(false); void finish() }}>Запиши</Button>
+            <Button onClick={() => { setConfirmOpen(false); void finish() }}>Подписвам</Button>
           </div>
         </DialogContent>
       </Dialog>

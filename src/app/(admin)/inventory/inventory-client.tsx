@@ -151,6 +151,9 @@ export function InventoryClient({ stores }: { stores: Store[] }) {
           product_id: selectedProduct.id,
           store_id: storeId,
           actual_quantity: parseInt(actualQuantity),
+          // What the screen showed: if a sale changed it meanwhile, the server
+          // refuses and the new number is loaded instead of being overwritten.
+          expected_quantity: systemTotal,
           reason,
           notes: notes || undefined,
         }),
@@ -168,6 +171,10 @@ export function InventoryClient({ stores }: { stores: Store[] }) {
       } else {
         const err = await res.json()
         toast({ title: err.error || 'Грешка', variant: 'destructive' })
+        if (err.changed) {
+          await loadStock(selectedProduct.id, storeId)
+          setStep('count')
+        }
       }
     } catch {
       toast({ title: 'Грешка при запис', variant: 'destructive' })
@@ -179,10 +186,6 @@ export function InventoryClient({ stores }: { stores: Store[] }) {
 
   return (
     <div className="space-y-6 w-full max-w-3xl">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Инвентаризация</h1>
-        <p className="text-muted-foreground text-sm mt-1">Корекция на наличностите</p>
-      </div>
 
       {/* Step indicator */}
       <div className="flex items-center gap-1 text-sm sm:gap-2">

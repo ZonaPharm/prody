@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/hooks/use-toast'
 import { Product } from './cart-types'
@@ -17,9 +17,19 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { cartCounts } from '@/lib/pos/grid'
+import { attemptFor, cartKey, savedMessage, type SaleAttempt } from '@/lib/pos/sale-attempt'
 import { clearCover, coverStartStore, needsCoverQuestion, readCover, saveCover } from '@/lib/pos/cover'
 import { sofiaToday } from '@/lib/date-utils'
 import { Note } from '@/components/ui/text'
+import { DailyHintsChip, DailyHintsDialog, useDailyHints } from './daily-hints'
+import type { TillDevice } from '@/lib/fiscal/server'
+import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
+import { PrintDialog, type PrintState } from './fiscal/fiscal-dialogs'
+import { FiscalChip, FiscalMenu } from './fiscal/fiscal-menu'
+import { useKlenMirror } from './fiscal/use-klen-mirror'
+import { receiptTotal, terminalOnDevice } from '@/lib/fiscal/erpnet'
+import { useTillOffline } from './fiscal/use-till-offline'
+import { CardPaymentDialog } from './fiscal/card-payment-dialog'
 
 interface POSClientProps {
   products: Product[]
@@ -31,16 +41,24 @@ interface POSClientProps {
   /** The seller's own store (Настройки → Потребители); null for an admin looking as a seller. */
   homeStoreId?: string | null
   userId?: string
+  /** The store's касов апарат (Настройки → Касови апарати); without one the till records sales as before. */
+  fiscalDevice?: TillDevice | null
+  /** Отпуски: the store this seller stands in at today (approved leave), if any. */
+  assignedCoverStoreId?: string | null
 }
 
 function coverStorage() {
   try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
 }
 
-export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '' }: POSClientProps) {
+export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', fiscalDevice = null, assignedCoverStoreId = null }: POSClientProps) {
   const router = useRouter()
   const { toast } = useToast()
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
+  // Sales recorded on this screen: the product list empties its search after each one.
+  const [saleCount, setSaleCount] = useState(0)
+  // The id of the sale being sent; kept until the server confirms it (see sale-attempt.ts).
+  const pendingSale = useRef<SaleAttempt | null>(null)
   const [selectedStoreId, setSelectedStoreId] = useState(defaultStoreId)
 
   const handleStoreChange = (storeId: string) => {
@@ -49,11 +67,12 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     params.set('store', storeId)
     router.push(`/record-sale?${params.toString()}`)
   }
-  const [paymentMethod, setPaymentMethod] = useState('')
-  const [showPaymentPopup, setShowPaymentPopup] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   // "Замествате ли днес в …?" (src/lib/pos/cover.ts): the payment method waiting for the answer.
   const [coverAsk, setCoverAsk] = useState<string | null>(null)
+  // A card terminal not wired to the касов апарат: charged first (by the till over
+  // Web Serial, or by hand), then the receipt prints.
+  const [cardAsk, setCardAsk] = useState<number | null>(null)
 
   // Standing in somewhere today: the till opens on that store.
   useEffect(() => {
@@ -61,7 +80,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     const to = coverStartStore({
       urlStoreId: new URLSearchParams(window.location.search).get('store'),
       homeStoreId,
-      confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()),
+      confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) ?? assignedCoverStoreId,
       storeIds: stores.map(s => s.id),
     })
     // Reads localStorage, so it can only run after mount; switches the till once.
@@ -71,6 +90,48 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   }, [])
 
   const inCart = cartCounts(cart.items)
+  const dailyHints = useDailyHints(selectedStoreId, userId)
+  const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId })
+  // With a касов апарат the till must also open without internet.
+  useTillOffline(!!fiscalDevice)
+  // Copies each receipt and report from the device into Prody, as text (КЛЕН).
+  const klen = useKlenMirror(fiscalDevice)
+  const [printState, setPrintState] = useState<PrintState>({ phase: 'idle' })
+  const [fiscalMenuOpen, setFiscalMenuOpen] = useState(false)
+  // The payment of the sale being printed, for „Опитай пак“.
+  const [printMethod, setPrintMethod] = useState<'cash' | 'card'>('cash')
+  // The card terminal's slip for that sale, printed on the receipt again on „Опитай пак“.
+  const [printSlip, setPrintSlip] = useState<string[] | undefined>(undefined)
+
+  /** The sale went through (recorded, or printed and queued): empty the cart. */
+  const saleDone = () => {
+    dispatch({ type: 'CLEAR' })
+    setSaleCount(n => n + 1)
+    // Back in the home store: the standing-in is over for today.
+    if (userId && selectedStoreId === homeStoreId) clearCover(coverStorage(), userId, sofiaToday())
+  }
+
+  /** With a касов апарат: print first, then record (now, or when the internet is back). */
+  const printAndRecord = async (method: 'cash' | 'card', slip?: string[]) => {
+    setPrintMethod(method)
+    setPrintSlip(slip)
+    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && terminalOnDevice(fiscalDevice) })
+    try {
+      const out = await fiscal.sell(cart.items, method, { slip })
+      if (out.status === 'printed') {
+        klen.readSoon()
+        setPrintState({ phase: 'idle' })
+        toast({ title: 'Бонът е отпечатан', description: out.warnings.length ? out.warnings.join('; ') : undefined })
+        saleDone()
+      } else if (out.status === 'unknown') {
+        setPrintState({ phase: 'unknown', error: out.error, pending: out.pending })
+      } else {
+        setPrintState({ phase: out.status, error: out.error })
+      }
+    } catch (err) {
+      setPrintState({ phase: 'refused', error: (err instanceof Error && err.message) || 'Бонът не можа да се подготви' })
+    }
+  }
 
   const handleAddToCart = (product: Product) => {
     dispatch({ type: 'ADD', product })
@@ -91,45 +152,57 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     dispatch({ type: 'SET_QTY', productId, qty })
   }
 
-  const handleSubmit = async (forcedMethod?: string) => {
+  // Cash or card is picked on the cart's own buttons, which also record the sale:
+  // one click, on the computer as on the phone (there used to be „Завърши
+  // продажба“ and then a second window asking how the customer pays).
+  const handleSubmit = async (method: string) => {
     if (cart.items.length === 0) return
+    if (!['cash', 'card'].includes(method)) return
 
-    const method = forcedMethod || paymentMethod
-    if (!method || !['cash', 'card'].includes(method)) {
-      setShowPaymentPopup(true)
-      return
-    }
-
-    if (userId && needsCoverQuestion({ homeStoreId, storeId: selectedStoreId, confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) })) {
-      setShowPaymentPopup(false)
+    if (userId && needsCoverQuestion({ homeStoreId, storeId: selectedStoreId, confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) ?? assignedCoverStoreId })) {
       setCoverAsk(method)
       return
     }
 
+    if (fiscal.enabled) {
+      if (method === 'card' && !terminalOnDevice(fiscalDevice)) {
+        setCardAsk(receiptTotal(cartLines(cart.items)))
+        return
+      }
+      setSubmitting(true)
+      try { await printAndRecord(method as 'cash' | 'card') } finally { setSubmitting(false) }
+      return
+    }
+
     setSubmitting(true)
-    setShowPaymentPopup(false)
     try {
       const items = cart.items.map(i => ({
         product_id: i.product.id,
         quantity: i.qty,
         unit_price: i.product.price ?? 0,
       }))
+      const attempt = attemptFor(pendingSale.current, cartKey(selectedStoreId, items), () => crypto.randomUUID())
+      pendingSale.current = attempt
 
-      const res = await fetch('/api/sales/group', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ store_id: selectedStoreId, items, payment_method: method }),
-      })
-
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error || 'Грешка при записване')
+      let res: Response
+      try {
+        res = await fetch('/api/sales/group', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ store_id: selectedStoreId, items, payment_method: method, sale_group_id: attempt.id }),
+        })
+      } catch {
+        // The answer is lost: the sale may or may not be in. The same id goes
+        // again on the next tap, so it cannot be recorded twice.
+        throw new Error('Няма връзка. Натиснете пак: продажбата няма да се запише два пъти.')
       }
 
-      toast({ title: 'Продажбата е записана' })
-      dispatch({ type: 'CLEAR' })
-      // Back in the home store: the standing-in is over for today.
-      if (userId && selectedStoreId === homeStoreId) clearCover(coverStorage(), userId, sofiaToday())
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Грешка при записване')
+
+      pendingSale.current = null
+      toast({ title: savedMessage(data) })
+      saleDone()
     } catch (err: any) {
       toast({ title: err.message || 'Грешка при записване', variant: 'destructive' })
     } finally {
@@ -147,6 +220,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
               <h1 className="text-2xl font-bold">Запиши продажба</h1>
               <p className="text-muted-foreground text-sm mt-1">Кликнете върху продукт за добавяне в количката</p>
             </div>
+            <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="ml-auto mr-3" />
+            {fiscal.enabled && <FiscalChip fiscal={fiscal} onClick={() => setFiscalMenuOpen(true)} className="mr-3" />}
             {stores.length > 1 && (
               <Select value={selectedStoreId} onValueChange={handleStoreChange}>
                 <SelectTrigger className="w-[200px]">
@@ -167,6 +242,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             onAddToCart={handleAddToCart}
             outOfStock={outOfStock}
             inCart={inCart}
+            resetKey={saleCount}
           />
         </div>
         <div className="hidden lg:block fixed right-6 top-6 bottom-6 w-[380px]">
@@ -175,10 +251,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             onAdd={handleAdd}
             onRemove={handleRemove}
             onSetQty={handleSetQty}
-            onSubmit={handleSubmit}
+            onSubmit={method => handleSubmit(method)}
             submitting={submitting}
-            paymentMethod={paymentMethod}
-            onPaymentMethodChange={setPaymentMethod}
           />
         </div>
       </div>
@@ -200,6 +274,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             </Select>
           )}
         </div>
+        {fiscal.enabled && <FiscalChip fiscal={fiscal} onClick={() => setFiscalMenuOpen(true)} className="-mt-1 mb-3 mr-2" />}
+        <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="-mt-1 mb-3" />
         <ProductGrid
           products={products}
           categories={categories}
@@ -207,6 +283,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           onAddToCart={handleAddToCart}
           outOfStock={outOfStock}
           inCart={inCart}
+          resetKey={saleCount}
         />
         <div className="fixed bottom-[var(--bottom-nav-h)] left-0 right-0 z-30">
           <CartBottomBar
@@ -220,37 +297,39 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         </div>
       </div>
 
-      {/* Payment method popup */}
-      {showPaymentPopup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setShowPaymentPopup(false)} />
-          <div className="relative bg-white rounded-xl shadow-2xl p-6 w-[300px] space-y-4">
-            <h3 className="text-lg font-bold text-center">Избери начин на плащане</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => handleSubmit('cash')}
-                className="p-4 rounded-lg border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition-colors text-center"
-              >
-                <div className="text-2xl mb-1">💵</div>
-                <div className="font-semibold">Кеш</div>
-              </button>
-              <button
-                onClick={() => handleSubmit('card')}
-                className="p-4 rounded-lg border-2 border-slate-200 hover:border-green-500 hover:bg-green-50 transition-colors text-center"
-              >
-                <div className="text-2xl mb-1">💳</div>
-                <div className="font-semibold">Карта</div>
-              </button>
-            </div>
-            <button
-              onClick={() => setShowPaymentPopup(false)}
-              className="w-full text-sm text-muted-foreground hover:text-foreground"
-            >
-              Отказ
-            </button>
-          </div>
-        </div>
+      <PrintDialog
+        state={printState}
+        onRetry={() => void printAndRecord(printMethod, printSlip)}
+        onCancel={() => setPrintState({ phase: 'idle' })}
+        onPrinted={async pending => {
+          await fiscal.confirmPrinted(pending)
+          klen.readSoon()
+          setPrintState({ phase: 'idle' })
+          toast({ title: 'Продажбата е записана' })
+          saleDone()
+        }}
+        onNotPrinted={() => setPrintState({ phase: 'refused', error: 'Бонът не излезе. Опитайте пак.' })}
+      />
+      {fiscalDevice && (
+        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} onPrinted={klen.readSoon} />
       )}
+
+      <DailyHintsDialog
+        hints={dailyHints.hints}
+        open={dailyHints.open && !coverAsk && cardAsk === null && printState.phase === 'idle'}
+        onClose={dailyHints.close}
+      />
+
+      <CardPaymentDialog
+        amount={cardAsk}
+        onClose={() => setCardAsk(null)}
+        onPaid={async (slip?: string[]) => {
+          setCardAsk(null)
+          setSubmitting(true)
+          try { await printAndRecord('card', slip) } finally { setSubmitting(false) }
+        }}
+      />
+
       <Dialog open={coverAsk !== null} onOpenChange={o => { if (!o) setCoverAsk(null) }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

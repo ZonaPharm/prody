@@ -1,7 +1,10 @@
 import { requireAdmin } from '@/lib/auth'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { Download } from 'lucide-react'
+import { Download, ReceiptText } from 'lucide-react'
 import { VoidSaleButton } from '@/components/sales/void-sale-button'
+import { ReceiptButton } from '@/components/fiscal/receipt-button'
+import { groupsWithReceipt } from '@/lib/fiscal/documents'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { SalesFilters } from './filters'
 import { sofiaToday, sofiaTime, sofiaDate } from '@/lib/date-utils'
 import { fetchAll } from '@/lib/fetch-all'
@@ -63,6 +66,8 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
   else if (sp.category) query = query.eq('product.category_id', sp.category)
 
   const { data: sales, count: totalCount } = await query
+  // Till sales with a receipt from the касов апарат get the receipt icon.
+  const withReceipt = await groupsWithReceipt(createAdminClient() as any, (sales || []).map((s: any) => s.sale_group_id))
   const totalPages = Math.ceil((totalCount || 0) / PAGE_SIZE)
   const hasMore = page < totalPages
   const hasPrev = page > 1
@@ -152,6 +157,11 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight">Продажби</h1>
+        <div className="flex flex-wrap gap-2">
+        <a href="/fiscal-reports" className="inline-flex items-center gap-2 rounded-md border bg-white px-4 py-2 text-sm hover:bg-slate-50 transition-colors">
+          <ReceiptText className="h-4 w-4" />
+          Касови отчети
+        </a>
         <a
           href={exportUrl}
           className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-md text-sm hover:bg-green-700 transition-colors"
@@ -159,6 +169,7 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
           <Download className="h-4 w-4" />
           Експорт в Excel
         </a>
+        </div>
       </div>
 
       <SalesFilters
@@ -288,6 +299,7 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
                   )}
                   <span className="ml-auto flex items-center gap-2 text-xs tabular-nums">
                     {dateStr} {time}
+                    {s.sale_group_id && withReceipt.has(s.sale_group_id) && <ReceiptButton saleGroupId={s.sale_group_id} />}
                     {!s.voided && <VoidSaleButton saleId={s.id} />}
                   </span>
                 </div>
@@ -304,7 +316,10 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
                 <span className="truncate text-muted-foreground">{s.seller?.display_name}</span>
                 <span className="text-muted-foreground">{s.payment_method === 'cash' ? 'Кеш' : s.payment_method === 'card' ? 'Карта' : s.payment_method ? 'Превод' : '—'}</span>
                 <span className="text-right font-semibold tabular-nums">{(s.quantity * Number(s.sale_price)).toFixed(2)} €</span>
-                <span className="flex justify-end">{!s.voided && <VoidSaleButton saleId={s.id} />}</span>
+                <span className="flex items-center justify-end gap-1">
+                  {s.sale_group_id && withReceipt.has(s.sale_group_id) && <ReceiptButton saleGroupId={s.sale_group_id} />}
+                  {!s.voided && <VoidSaleButton saleId={s.id} />}
+                </span>
               </div>
             </div>
           )

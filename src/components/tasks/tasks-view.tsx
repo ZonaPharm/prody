@@ -1,21 +1,27 @@
 import Link from 'next/link'
 import {
+  AlarmClock,
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  CalendarDays,
   Inbox,
   Package,
   Route,
   Store,
   Tag,
   Truck,
+  UserCheck,
   UserRound,
+  Video,
 } from 'lucide-react'
 import type { Task, TaskIcon, TaskTone } from '@/lib/deliveries/tasks'
 import type { NotificationRow } from '@/lib/deliveries/tasks-data'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import { MarkRead } from './mark-read'
+import { ClaimControl } from './claim-control'
+import { ManualDone } from './manual-done'
 import { Empty, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 
 /**
@@ -33,6 +39,8 @@ const ICON: Record<TaskIcon, React.ComponentType<{ className?: string }>> = {
   route: Route,
   user: UserRound,
   store: Store,
+  calendar: CalendarDays,
+  video: Video,
 }
 
 const TONE: Record<TaskTone, { card: string; icon: string; button: string; label: string }> = {
@@ -42,7 +50,13 @@ const TONE: Record<TaskTone, { card: string; icon: string; button: string; label
   coming: { card: 'border-slate-200', icon: 'bg-emerald-50 text-emerald-700', button: 'bg-white text-slate-900 border', label: 'text-emerald-700' },
 }
 
-export function TasksView({ tasks, notifications, intro }: { tasks: Task[]; notifications: NotificationRow[]; intro?: string }) {
+export function TasksView({ tasks, notifications, intro, me }: {
+  tasks: Task[]
+  notifications: NotificationRow[]
+  intro?: string
+  /** The person looking: their own taken tasks say „Поета от теб“. */
+  me: string
+}) {
   const now = tasks.filter(t => t.tone !== 'coming')
   const coming = tasks.filter(t => t.tone === 'coming')
   const unread = notifications.filter(n => !n.read_at).map(n => n.id)
@@ -56,14 +70,14 @@ export function TasksView({ tasks, notifications, intro }: { tasks: Task[]; noti
         {now.length === 0 ? (
           <Note tone="success">Няма какво да правиш сега.</Note>
         ) : (
-          <ul className="space-y-3">{now.map(t => <TaskCard key={t.key} task={t} />)}</ul>
+          <ul className="space-y-3">{now.map(t => <TaskCard key={t.key} task={t} me={me} />)}</ul>
         )}
       </section>
 
       {coming.length > 0 && (
         <section className="space-y-3" aria-labelledby="tasks-coming">
           <SectionTitle><span id="tasks-coming">Идва и предстои</span></SectionTitle>
-          <ul className="space-y-3">{coming.map(t => <TaskCard key={t.key} task={t} />)}</ul>
+          <ul className="space-y-3">{coming.map(t => <TaskCard key={t.key} task={t} me={me} />)}</ul>
         </section>
       )}
 
@@ -82,7 +96,7 @@ export function TasksView({ tasks, notifications, intro }: { tasks: Task[]; noti
   )
 }
 
-function TaskCard({ task }: { task: Task }) {
+export function TaskCard({ task, me }: { task: Task; me?: string }) {
   const Icon = ICON[task.icon]
   const tone = TONE[task.tone]
   return (
@@ -94,11 +108,20 @@ function TaskCard({ task }: { task: Task }) {
         <div className="min-w-0 flex-1 space-y-1">
           <p className={cn('text-xs font-semibold uppercase tracking-wide', tone.label)}>{task.label}</p>
           <p className="text-base font-semibold leading-snug text-slate-900 break-words">{task.title}</p>
-          {task.when && (
-            <p className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium',
-              task.tone === 'late' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800')}>
-              <CalendarClock className="h-4 w-4" />{task.when}
-            </p>
+          {(task.when || task.overdue) && (
+            <div className="flex flex-wrap gap-1.5">
+              {task.when && (
+                <p className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium',
+                  task.tone === 'late' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800')}>
+                  <CalendarClock className="h-4 w-4" />{task.when}
+                </p>
+              )}
+              {task.overdue && (
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-2.5 py-1 text-sm font-semibold text-red-800">
+                  <AlarmClock className="h-4 w-4" />{task.overdue}
+                </p>
+              )}
+            </div>
           )}
           {task.detail && <p className="text-sm text-slate-600">{task.detail}</p>}
           {task.items && task.items.length > 0 && (
@@ -108,6 +131,13 @@ function TaskCard({ task }: { task: Task }) {
           )}
         </div>
       </div>
+      {task.manual && me && <ManualDone id={task.manual.id} className="mt-3 sm:ml-14" />}
+      {task.claim && me && <ClaimControl claim={task.claim} me={me} className="mt-3 sm:ml-14" />}
+      {task.claim?.by && !me && (
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-800 sm:ml-14">
+          <UserCheck className="h-4 w-4" />Поета от {task.claim.byName || '—'}
+        </p>
+      )}
       {task.href && task.cta && (
         <Link
           href={task.href}

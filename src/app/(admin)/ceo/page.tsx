@@ -1,0 +1,97 @@
+import { requireCeo } from '@/lib/auth'
+import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
+import { loadTasks } from '@/lib/deliveries/tasks-data'
+import { hasRole } from '@/lib/roles'
+import type { Task } from '@/lib/deliveries/tasks'
+import { TaskCard } from '@/components/tasks/tasks-view'
+import { TurnoverSection } from '@/components/reports/turnover-section'
+import { PeriodBoard } from '@/components/ceo/period-board'
+import { sofiaToday } from '@/lib/date-utils'
+import { AdminsFiguresSwitch } from '@/components/ceo/admins-figures-switch'
+import { adminsSeeFigures } from '@/lib/reports/figures-access'
+import { Meta, Note, PageHeader } from '@/components/ui/text'
+import { MorningBrief } from '@/components/ceo/morning-brief'
+import { loadBrief } from '@/lib/ceo/brief-data'
+import { PeopleBoard } from '@/components/ceo/people-board'
+import { Fold } from '@/components/ui/fold'
+
+export const dynamic = 'force-dynamic'
+
+/**
+ * „Развитие“ — only for the CEO (Владимир, 2026-12-02): at one glance what
+ * waits or is not right, how the stores and the people do, profit and margin,
+ * what sells where and what stagnates. Admins see the computed sales figures
+ * only while the switch at the bottom lets them (lib/reports/figures-access).
+ */
+export default async function CeoPage() {
+  const user = await requireCeo()
+
+  // What waits now in the work (deliveries, labels, trips, problems): the same
+  // cards as „Задачи“, only the ones that ask for something.
+  let waiting: Task[] | null = null
+  if (deliveriesEnabledFor(user.email)) {
+    const { tasks } = await loadTasks(await createServerSupabaseClient(), createAdminClient(), {
+      role: 'admin', userId: user.id, storeId: null, officeOnly: false, isDriver: hasRole(user, 'driver'), isCeo: true,
+    }).catch(() => ({ tasks: [] as Task[] }))
+    waiting = tasks.filter(t => t.tone !== 'coming')
+  }
+  const [adminsSee, brief] = await Promise.all([
+    adminsSeeFigures(),
+    loadBrief(createAdminClient()).catch(e => {
+      console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+  ])
+  // „Чака Вас“: what only the CEO decides (leave to approve) and what is wrong.
+  const forYou = waiting?.filter(t => t.key.startsWith('leave-ask-') || t.tone === 'problem') ?? []
+  const rest = waiting?.filter(t => !forYou.includes(t)) ?? []
+  const day = new Date().toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', weekday: 'long', day: 'numeric', month: 'long' })
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Развитие" intro="С един поглед: какво чака, какво закъснява и кой какво прави, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
+
+      <section className="space-y-3" aria-labelledby="ceo-brief">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h2 id="ceo-brief" className="text-xl font-semibold text-slate-900">Сутрешен бриф</h2>
+          <Meta className="first-letter:uppercase">{day}</Meta>
+        </div>
+        {brief ? <MorningBrief data={brief} waiting={forYou} /> : (
+          <>
+            {forYou.length > 0 && <ul className="grid gap-3 lg:grid-cols-2">{forYou.map(t => <TaskCard key={t.key} task={t} />)}</ul>}
+            <Note tone="warn">Брифът не се зареди. Опреснете страницата.</Note>
+          </>
+        )}
+      </section>
+
+      {brief && !brief.tasksError && (
+        <Fold id="ceo-board" defaultOpen title="Табло по хора" count={`${brief.board.length + brief.manual.length} задачи · ${brief.free.length} свободни`}
+          hint="Кой какво има на свое име и кой е свободен. Местенето дава задачата.">
+          <PeopleBoard data={brief} />
+        </Fold>
+      )}
+
+      {waiting && rest.length > 0 && (
+        <details className="group rounded-xl border bg-white">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2 font-semibold text-slate-900">
+            <span>Всички задачи в работата сега</span>
+            <span className="text-sm font-normal text-slate-500">{rest.length}</span>
+          </summary>
+          <ul className="grid gap-3 p-3 lg:grid-cols-2">{rest.map(t => <TaskCard key={t.key} task={t} />)}</ul>
+        </details>
+      )}
+
+      <PeriodBoard today={sofiaToday()} />
+
+      <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
+        <TurnoverSection withProfit title="" />
+      </Fold>
+
+      <Fold id="ceo-admins" title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>
+        <AdminsFiguresSwitch initial={adminsSee} />
+      </Fold>
+    </div>
+  )
+}

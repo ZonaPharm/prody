@@ -8,6 +8,8 @@ function line(over: Partial<DraftLineState> = {}): DraftLineState {
     product: { id: 'p1', name: 'Крем', sku: null, image: null, status: 'active', price: 8.9 },
     supplier_id: 's1',
     doc_number: ' 123 ',
+    lot_number: '',
+    expiry: '',
     quantity: '100',
     pack_size: '',
     unit_cost: '5,40',
@@ -55,6 +57,8 @@ describe('a line', () => {
         product_id: 'p1',
         supplier_id: 's1',
         doc_number: '123',
+        lot_number: null,
+        expiry_date: null,
         pack_size: 1,
         quantity: 100,
         unit_cost: 5.4,
@@ -72,6 +76,22 @@ describe('a line', () => {
     const price = toDraftPayload({ order_ref: '', notes: '' }, [line({ needs_label: false, label_kind: 'price', label_changed: true })]).items[0]
     expect([price.label_kind, price.needs_label]).toEqual(['price', false])
     expect(toDraftPayload({ order_ref: '', notes: '' }, [line({ label_kind: 'price' })]).items[0].label_kind).toBeNull()
+  })
+})
+
+describe('партида и срок на годност', () => {
+  it('are sent trimmed, the date as YYYY-MM-DD; a month means its last day', () => {
+    const item = toDraftPayload({ order_ref: '', notes: '' }, [line({ lot_number: ' A12 ', expiry: '05.2027' })]).items[0]
+    expect([item.lot_number, item.expiry_date]).toEqual(['A12', '2027-05-31'])
+  })
+  it('a half-typed date is not sent (the saved one stays) and holds „Запиши“', () => {
+    const l = line({ expiry: '05.202' })
+    expect('expiry_date' in toDraftPayload({ order_ref: '', notes: '' }, [l]).items[0]).toBe(false)
+    expect(lineProblem(l)).toBe('срок на годност (напр. 05.2027)')
+    expect(lineMissing(l)).toEqual(['верен срок на годност'])
+  })
+  it('are by choice: empty is fine', () => {
+    expect(lineProblem(line({ lot_number: '', expiry: '' }))).toBeNull()
   })
 })
 
@@ -96,7 +116,7 @@ describe('the draft', () => {
   it('cannot be saved empty, with an incomplete line, or over-planned', () => {
     expect(saveBlocker([])).toBe('Добавете поне един ред')
     expect(saveBlocker([line({ unit_cost: '' })])).toMatch(/Ред 1 .*доставна цена/)
-    expect(saveBlocker([line({ quantity: '20' })])).toMatch(/Ред 1 .*разпределено е повече/)
+    expect(saveBlocker([line({ quantity: '20' })])).toMatch(/Ред 1 .*разпределено повече, отколкото е дошло. Намалете магазините/)
     expect(saveBlocker([line()])).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { checkFullBackup, loadFullBackupRuns } from '@/lib/full-backup-check'
 
 export const runtime = 'nodejs'
 
@@ -29,5 +30,18 @@ export async function GET() {
     }))
     .sort((a: any, b: any) => b.created.localeCompare(a.created))
 
-  return NextResponse.json({ backups })
+  // The full nightly backup (GitHub Action → Cloudflare R2): its state and the
+  // last runs. A failed read shows as a failed check, never breaks this list.
+  const [assessment, runs, mail] = await Promise.all([
+    checkFullBackup(),
+    loadFullBackupRuns(7).catch(() => []),
+    (admin.from('email_settings') as any).select('backup_success_mail').eq('id', 1).maybeSingle(),
+  ])
+
+  return NextResponse.json({
+    backups,
+    full: { level: assessment.level, message: assessment.message, runs },
+    // Before migration 20261216 the column is missing: reads as off.
+    successMail: mail?.data?.backup_success_mail === true,
+  })
 }

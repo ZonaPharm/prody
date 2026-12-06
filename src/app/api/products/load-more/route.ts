@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth'
 import { getProducts } from '@/lib/db/products'
+import { CATALOG_BATCH_SELECT, catalogStock } from '@/lib/products/catalog-stock'
+import { withoutDeliveryLot } from '@/lib/products/lots'
 
 export async function GET(req: NextRequest) {
   await requireAdmin()
@@ -29,23 +31,18 @@ export async function GET(req: NextRequest) {
   const productIds = (products || []).map((p: any) => p.id)
   const { data: storeBatches } = productIds.length > 0
     ? await (supabase.from('stock_batches') as any)
-        .select('product_id, quantity_remaining, store:stores(name)')
+        .select(CATALOG_BATCH_SELECT)
         .in('product_id', productIds)
         .order('store(name)')
     : { data: [] }
 
-  const stockMap: Record<string, { store_name: string; qty: number }[]> = {}
-  ;(storeBatches || []).forEach((b: any) => {
-    const storeName = b.store?.name || (Array.isArray(b.store) ? b.store[0]?.name : '—')
-    if (!stockMap[b.product_id]) stockMap[b.product_id] = []
-    const existing = stockMap[b.product_id].find(s => s.store_name === storeName)
-    if (existing) existing.qty += b.quantity_remaining
-    else stockMap[b.product_id].push({ store_name: storeName, qty: b.quantity_remaining })
-  })
+  // Each store's count, and the lots still in stock with their expiry date.
+  const { stock: stockMap, lots: lotsMap } = catalogStock(storeBatches || [], Object.fromEntries((products || []).map((p: any) => [p.id, withoutDeliveryLot(p)])))
 
   const productsWithStock = products.map((p: any) => ({
     ...p,
     store_stock: stockMap[p.id] || [],
+    lots: lotsMap[p.id] || [],
   }))
 
   return NextResponse.json({ products: productsWithStock, hasMore: products.length >= limit })

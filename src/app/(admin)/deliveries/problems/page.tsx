@@ -2,6 +2,9 @@ import Link from 'next/link'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { requireDeliveriesAdmin } from '@/lib/deliveries/page-gate'
 import { getProblems } from '@/lib/deliveries/work'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { getClaims } from '@/lib/deliveries/tasks-data'
+import { ClaimControl } from '@/components/tasks/claim-control'
 import {
   SIGNAL_REASON_LABEL,
   SIGNAL_RESOLUTION_LABEL,
@@ -15,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { DeliveriesTabs } from '@/components/deliveries/deliveries-tabs'
 import { ResolveButton } from '@/components/deliveries/resolve-dialog'
 import { Empty, PageHeader } from '@/components/ui/text'
+import { Button } from '@/components/ui/button'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,6 +34,9 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
   const supabase = await createServerSupabaseClient()
   const rows = await getProblems(supabase, filter)
   const open = filter === 'open' ? rows.length : rows.filter(r => r.status === 'open').length
+  // „Поемам“: who has taken which open problem (none before migration 20261209_task_claims).
+  const claims = await getClaims(createAdminClient(), rows.filter(r => r.status === 'open').map(r => r.id)).catch(() => [])
+  const claimOf = new Map(claims.filter(c => c.kind === 'problem').map(c => [c.ref_id, c]))
 
   return (
     <div className="space-y-4 max-w-7xl">
@@ -64,7 +71,14 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
                   <span className="font-medium">{SIGNAL_REASON_LABEL[r.reason as SignalReason] ?? r.reason}</span>
                   <span className="text-slate-600">· {SIGNAL_STEP_LABEL[r.step] ?? r.step}</span>
                   {r.product_name && <span>· {r.product_name}</span>}
-                  {r.status === 'open' && <span className="ml-auto"><ResolveButton signalId={r.id} step={r.step} title={title} userName={user.display_name} /></span>}
+                  {r.status === 'open' && (
+                    <span className="ml-auto flex flex-wrap gap-2">
+                      {r.step === 'store_receive' && r.shipment_id && (
+                        <Button asChild size="sm" variant="ghost"><Link href={`/deliveries/shipments/${r.shipment_id}/correct?from=problems`}>Грешно въведено? Поправи бройките</Link></Button>
+                      )}
+                      <ResolveButton signalId={r.id} step={r.step} title={title} userName={user.display_name} />
+                    </span>
+                  )}
                 </div>
                 <div className="text-slate-600 flex flex-wrap gap-x-3">
                   {r.delivery_id && <Link href={`/deliveries/${r.delivery_id}`} className="underline">{formatDeliveryNumber(r.delivery_number)}</Link>}
@@ -74,6 +88,10 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
                   {(r.qty_expected != null || r.qty_actual != null) && <span>очаквани {r.qty_expected ?? '—'} бр., реално {r.qty_actual ?? '—'} бр.</span>}
                 </div>
                 {r.note && <div className="text-slate-600">„{r.note}“</div>}
+                {r.status === 'open' && (
+                  <ClaimControl me={user.id} className="pt-1"
+                    claim={{ kind: 'problem', ref: r.id, by: claimOf.get(r.id)?.user_id ?? null, byName: claimOf.get(r.id)?.name ?? null }} />
+                )}
                 <div className="text-xs text-slate-500">
                   Подаден от {r.creator ?? '—'}, {sofiaDateTime(r.created_at)}
                   {r.signed.length > 0 && <> · по пътя: {r.signed.map(s => `${s.step} ${s.name}`).join(', ')}</>}

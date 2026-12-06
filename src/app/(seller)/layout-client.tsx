@@ -13,6 +13,8 @@ const SHORT: Record<string, string> = {
   '/my-requests': 'Заявки',
   '/my-shipments': 'Пратки',
   '/my-tasks': 'Задачи',
+  '/my-leave': 'Отпуски',
+  '/my-meetings': 'Срещи',
 }
 
 export function SellerLayoutClient({

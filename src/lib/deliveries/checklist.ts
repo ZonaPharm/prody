@@ -12,6 +12,8 @@
  * and say what is wrong.
  */
 
+import { formatShipmentNumber } from './format'
+
 export type Step = 'label' | 'pack' | 'store'
 
 export type ProblemKind = 'partial' | 'short' | 'damaged' | 'wrong_label' | 'wrong_product' | 'missing' | 'other'
@@ -46,7 +48,7 @@ export const KIND_LABEL: Record<Step, Partial<Record<ProblemKind, string>>> = {
     other: 'Друго',
   },
   store: {
-    short: 'По-малко',
+    short: 'Липсват бройки',
     damaged: 'Повредено',
     wrong_product: 'Грешен продукт',
     missing: 'Липсва изцяло',
@@ -86,8 +88,79 @@ export function problemError(step: Step, problem: Problem, expected: number): st
   const qty = problem.qty
   if (!Number.isInteger(qty) || qty < 0) return 'Въведете цяло число'
   if (step === 'label' && problem.kind === 'partial' && qty <= 0) return 'При „Частично“ готовите са поне 1'
-  if (qty >= expected) return `Трябва да е под ${expected} бр.`
+  if (qty >= expected) {
+    return step === 'store'
+      ? `Получените трябва да са по-малко от ${expected} бр. Ако са дошли всички, затворете и натиснете „Получено“.`
+      : `Трябва да е под ${expected} бр.`
+  }
   return null
+}
+
+// ---------------------------------------------------------------------------
+// The store's count: two numbers that add up to what was sent
+// ---------------------------------------------------------------------------
+
+/**
+ * In the store a number alone is ambiguous: a seller with 1 of 10 missing may type
+ * 9 (what came) or 1 (what is missing). So the store's dialog shows both boxes,
+ * linked: "Изпратени 10 = Получени [9] + Липсват [1]". Whichever the seller fills,
+ * the other follows. `have` is what stays in the store (the number sent to the server).
+ * Null: this step and kind ask for one number as before (or none).
+ */
+export function countLabels(step: Step, kind: ProblemKind): { have: string; rest: string } | null {
+  if (step !== 'store') return null
+  if (kind === 'damaged') return { have: 'Здрави', rest: 'Повредени' }
+  if (kind === 'short' || kind === 'other') return { have: 'Получени', rest: 'Липсват' }
+  return null
+}
+
+/** The other box from the one typed: expected − n, or '' while n is not a number from 0 to expected. */
+export function otherPart(expected: number, typed: string): string {
+  if (typed.trim() === '') return ''
+  const n = Number(typed)
+  if (!Number.isInteger(n) || n < 0 || n > expected) return ''
+  return String(expected - n)
+}
+
+function piece(n: number, one: string, many: string): string {
+  return `${n === 1 ? one : many} ${n}`
+}
+
+/**
+ * The row's line after "Не е наред" in the store, both numbers spelled out:
+ * "Получени 9 от 10 · липсва 1". Null for the other steps (they keep their own text).
+ */
+export function storeCountText(problem: Problem, expected: number): string | null {
+  const q = kindNeedsQty(problem.kind) ? problem.qty : 0
+  if (!Number.isInteger(q)) return null
+  const rest = expected - q
+  switch (problem.kind) {
+    case 'damaged':
+      return `Здрави ${q} от ${expected} · ${piece(rest, 'повреден', 'повредени')}`
+    case 'missing':
+      return `Липсва изцяло · получени 0 от ${expected}`
+    case 'wrong_product':
+      return `Грешен продукт · получени 0 от ${expected}`
+    default:
+      return `Получени ${q} от ${expected} · ${piece(rest, 'липсва', 'липсват')}`
+  }
+}
+
+export type StoreDifference = { id: string; name: string; expected: number; received: number; text: string }
+
+/** Every row of the store's checklist that is not all there, for the signature dialog. */
+export function storeDifferences(
+  lines: { id: string; name: string; qty: number }[],
+  state: Record<string, RowState>,
+): StoreDifference[] {
+  const out: StoreDifference[] = []
+  for (const l of lines) {
+    const p = state[l.id]?.problem
+    if (!p) continue
+    const received = kindNeedsQty(p.kind) ? p.qty : 0
+    out.push({ id: l.id, name: l.name, expected: l.qty, received, text: storeCountText(p, l.qty) ?? '' })
+  }
+  return out
 }
 
 /** The units a row stands for: all it expects when ticked, the typed number after "Не е наред". */
@@ -215,4 +288,12 @@ function plural(n: number, one: string, many: string): string {
 /** "12 реда, 340 бр., 1 проблем" — what the signature confirms. */
 export function checklistSummary(rows: number, units: number, problems: number): string {
   return `${rows} ${plural(rows, 'ред', 'реда')}, ${units} бр.${problems ? `, ${problems} ${plural(problems, 'проблем', 'проблема')}` : ''}`
+}
+
+/**
+ * What the store's signature says. The checklist shows it in the signature dialog
+ * and the accepted shipment shows it again, so the seller sees what they confirmed.
+ */
+export function storeReceiptStatement(storeName: string, number: number | null): string {
+  return `Получих това в ${storeName} (пратка ${formatShipmentNumber(number)}).`
 }
