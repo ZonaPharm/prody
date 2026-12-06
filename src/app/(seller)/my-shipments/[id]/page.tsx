@@ -228,7 +228,7 @@ function SignatureCard({ who, at, statement }: { who: string | null; at: string;
       <PenLine className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden />
       <div className="min-w-0 space-y-1">
         <p className="font-semibold">Подпис</p>
-        <p>{who === 'Вие' ? 'Подписахте Вие' : `Подписа ${who ?? 'продавач от магазина'}`}, {sofiaDateTime(at)}.</p>
+        <p>{who === 'Вие' ? 'Подписахте Вие' : `Подписа ${who ?? 'продавач от магазина'}`}, {sofiaDateTime(at)}</p>
         <p className="text-muted-foreground">С подписа: „{statement}“ Бройките, които са записани при подписа, са в колоната „Приети“.</p>
       </div>
     </div>

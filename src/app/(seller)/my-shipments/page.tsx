@@ -146,9 +146,9 @@ export default async function MyShipmentsPage({ searchParams }: { searchParams: 
         <section className="space-y-2">
           <h2 className="font-semibold">Подготвят се в Офис ({upcoming.length})</h2>
           <p className="text-sm text-muted-foreground">Офис вече подготвя тази стока за Вас: опакова я, после шофьорът я кара. Не я заявявайте отново. Влиза в наличността Ви, когато шофьорът тръгне.</p>
-          <ul className="grid gap-2 md:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
             {upcoming.map(r => (
-              <li key={r.id} className="rounded-lg border bg-white px-4 py-3 text-sm">
+              <li key={r.id} className="min-w-0 rounded-lg border bg-white px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-semibold tabular-nums">{formatShipmentNumber(r.number)}</span>
                   <span className={cn('rounded-full border px-2 py-0.5 text-xs', SHIPMENT_STATUS_TONE[r.status])}>
