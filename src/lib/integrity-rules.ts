@@ -24,7 +24,7 @@ export type IntegrityInput = {
   products: { id: string; name: string; status: string; quantity_on_hand: number | null }[]
   batches: { product_id: string; store_id: string; quantity_remaining: number }[]
   /** Sales old enough that their stock movement should already exist. */
-  recentSales: { id: string }[]
+  recentSales: { id: string; notes?: string | null }[]
   /** sale_id of every stock movement created over the same window. */
   movementSaleIds: string[]
   /**
@@ -169,9 +169,17 @@ function checkNoNegativeBatches({ batches, products }: IntegrityInput): Finding[
   }]
 }
 
+/**
+ * Written into sales.notes when a sale is recorded on purpose without taking
+ * stock: on 05.12.2026 five fiscal receipts printed from the preview (test
+ * buys, the goods stayed in the store) were added to prod so the reports match
+ * what went to NAP („Фискален бон N от превюто (без наличност)“).
+ */
+export const NO_STOCK_MARK = '(без наличност)'
+
 function checkSalesHaveMovements({ recentSales, movementSaleIds }: IntegrityInput): Finding[] {
   const moved = new Set(movementSaleIds)
-  const missing = recentSales.filter(s => !moved.has(s.id))
+  const missing = recentSales.filter(s => !moved.has(s.id) && !(s.notes ?? '').includes(NO_STOCK_MARK))
   if (missing.length === 0) return []
 
   return [{

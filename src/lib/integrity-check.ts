@@ -38,7 +38,7 @@ export async function runIntegrityCheck(): Promise<IntegrityReport> {
       fetchAll<any>(() => (admin.from('stock_batches') as any)
         .select('product_id, store_id, quantity_remaining').order('id')),
       fetchAll<any>(() => (admin.from('sales') as any)
-        .select('id').gte('created_at', salesFrom).lte('created_at', salesTo).order('id')),
+        .select('id, notes').gte('created_at', salesFrom).lte('created_at', salesTo).order('id')),
       fetchAll<any>(() => (admin.from('stock_movements') as any)
         .select('sale_id').not('sale_id', 'is', null).gte('created_at', movementsFrom).order('id')),
       loadDeliveries(admin, now),
