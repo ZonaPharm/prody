@@ -39,14 +39,21 @@ export interface FullBackupAssessment {
 }
 
 /**
- * The Action runs at 00:37 UTC and the app's check at 03:00 UTC, so a good
- * backup from last night is about 2.5 h old at check time, and the one from
- * the night before about 26.5 h. 26 h therefore means "last night's backup is
- * missing" while still allowing last night's run to start two hours late.
+ * The Action runs at 00:37 UTC (with fallback starts at 02:07 and 04:47 UTC
+ * when that one did not leave a backup) and the app's check at 03:00 UTC.
+ * "Last night" begins at 00:00 UTC; until 02:30 UTC the night is still under
+ * way, so the night before counts. A good backup made during the previous day
+ * (e.g. a manual run at noon) does not stand in for tonight's: on 07.12.2026
+ * the scheduled run never started, and an age limit of 26 h hid it because a
+ * manual run had finished 17 h earlier.
  */
-export const MAX_AGE_HOURS = 26
+export const NIGHT_GRACE_MINUTES = 150
 
-const HOUR = 3600_000
+/** The moment from which a backup counts as last night's. */
+export function lastNightStart(now: Date): Date {
+  const shifted = new Date(now.getTime() - NIGHT_GRACE_MINUTES * 60_000)
+  return new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()))
+}
 
 function usable(r: FullBackupRun): boolean {
   return (r.status === 'ok' || r.status === 'warning') && r.restore_checked && !!r.stored_in
@@ -67,9 +74,7 @@ export function assessFullBackup(runs: FullBackupRun[], now: Date): FullBackupAs
     }
   }
 
-  const ageHours = lastGood ? (now.getTime() - new Date(lastGood.finished_at).getTime()) / HOUR : Infinity
-
-  if (!lastGood || ageHours > MAX_AGE_HOURS) {
+  if (!lastGood || new Date(lastGood.finished_at).getTime() < lastNightStart(now).getTime()) {
     const since = lastGood ? `Последният добър е от ${sofia(lastGood.finished_at)}.` : 'Досега няма нито един добър.'
     const why = latest.status === 'failed' && latest.error ? ` Последният опит: ${latest.error}` : ''
     return {
