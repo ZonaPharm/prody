@@ -29,7 +29,7 @@ export type RevisionRow = {
   price: number | null
   stock: number
   onWay: number
-  /** Ever had a batch in this store: the products the store carries. */
+  /** Ever had a batch in this store (kept for the record; the list goes by stock). */
   inStore: boolean
   line: RevisionLine | null
 }
@@ -46,11 +46,14 @@ export function diffOf(row: Pick<RevisionRow, 'line'>): number | null {
 }
 
 /**
- * The products a revision of the store goes through: the ones it carries, plus
- * any other product already counted there (found by search).
+ * The products a revision of the store goes through: the ones the system says
+ * are on its shelf now (stock not on the way), plus any other product already
+ * counted there. Not the whole catalogue, and not products the store once had
+ * and sold out (Владимир, 07.12). A product found on the shelf that is not in
+ * the list is reached by search and counted from there (a surplus).
  */
 export function inScope(row: RevisionRow): boolean {
-  return row.inStore || row.line != null || row.stock > 0
+  return expectedOf(row) > 0 || row.line != null
 }
 
 function norm(s: string): string {
@@ -78,13 +81,13 @@ export function exactBarcode(rows: RevisionRow[], query: string): RevisionRow | 
 
 export function filterRows(
   rows: RevisionRow[],
-  opts: { query?: string; filter?: RevisionFilter; category?: string | null; allProducts?: boolean },
+  opts: { query?: string; filter?: RevisionFilter; category?: string | null },
 ): RevisionRow[] {
-  const { query = '', filter = 'all', category = null, allProducts = false } = opts
+  const { query = '', filter = 'all', category = null } = opts
   return rows.filter(r => {
     // A search reaches every product: something on the shelf may not be in the
     // store's list yet.
-    if (!allProducts && !query.trim() && !inScope(r)) return false
+    if (!query.trim() && !inScope(r)) return false
     if (category && (r.category || '') !== category) return false
     if (!matchesQuery(r, query)) return false
     const d = diffOf(r)
