@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { visiblePart, cartCounts, TILL_PAGE } from './grid'
+import { visiblePart, cartCounts, TILL_PAGE, parseTypedQty, MAX_TYPED_QTY } from './grid'
 
 describe('visiblePart', () => {
   const list = Array.from({ length: 150 }, (_, i) => i)
@@ -31,5 +31,24 @@ describe('cartCounts', () => {
   })
   it('an empty cart has no marks', () => {
     expect(cartCounts([])).toEqual({})
+  })
+})
+
+describe('parseTypedQty (a number typed into the cart)', () => {
+  it('takes whole numbers', () => {
+    expect(parseTypedQty('10')).toBe(10)
+    expect(parseTypedQty(' 3 ')).toBe(3)
+  })
+  it('keeps the old number while the box is empty or zero', () => {
+    expect(parseTypedQty('')).toBeNull()
+    expect(parseTypedQty('0')).toBeNull()
+  })
+  it('ignores anything that is not a whole number', () => {
+    expect(parseTypedQty('-2')).toBeNull()
+    expect(parseTypedQty('1.5')).toBeNull()
+    expect(parseTypedQty('abc')).toBeNull()
+  })
+  it('caps a slip of the finger', () => {
+    expect(parseTypedQty('100000')).toBe(MAX_TYPED_QTY)
   })
 })

@@ -14,6 +14,7 @@ export const DELETE_REFS = [
   { table: 'shipment_lines', label: 'пратки' },
   { table: 'supplier_order_items', label: 'поръчки към доставчик' },
   { table: 'stock_corrections', label: 'корекции на наличност' },
+  { table: 'stock_movement_fixes', label: 'поправени движения' },
 ] as const
 
 export type DeleteRefTable = (typeof DELETE_REFS)[number]['table']

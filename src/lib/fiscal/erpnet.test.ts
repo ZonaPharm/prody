@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReceiptRequest, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed, terminalOnDevice } from './erpnet'
+import { buildReceiptRequest, cleanFooterLine, centerLine, receiptFooterLines, buildReversalRequest, itemText, readDeviceResult, readPrinters, receiptTotal, ITEM_TEXT_MAX, devicePaymentType, operatorErrorAllowed, terminalOnDevice } from './erpnet'
 
 const UNP = 'DT279013-0001-0000042'
 
@@ -168,5 +168,35 @@ describe('buildReceiptRequest with the card slip', () => {
     })
     expect(r.items.slice(1)).toEqual([{ type: 'footer-comment', text: '-'.repeat(34) }, { type: 'footer-comment', text: 'ПЛАЩАНЕ С КАРТА'.padEnd(34) }, { type: 'footer-comment', text: 'AC B2DUJV RRN 1'.padEnd(34) }])
     expect(r.payments).toEqual([{ amount: 0.5, paymentType: 'card' }])
+  })
+})
+
+describe('the store text at the end of the receipt', () => {
+  it('cleans a line: no control characters or #, single spaces, at most 34', () => {
+    expect(cleanFooterLine('  Благодарим\tВи!  ')).toBe('Благодарим Ви!')
+    expect(cleanFooterLine('#промо#')).toBe('промо')
+    expect(cleanFooterLine('x'.repeat(50))).toHaveLength(34)
+  })
+  it('centers the lines, keeps gaps inside, drops empty ends and extra lines', () => {
+    const out = receiptFooterLines({ lines: ['', 'Благодарим Ви!', '', 'www.zonapharm.com', '', '6', '7'] })
+    expect(out.map(l => l.trim())).toEqual(['Благодарим Ви!', '', 'www.zonapharm.com'])
+    expect(out[0]).toBe(' '.repeat(10) + 'Благодарим Ви!')
+  })
+  it('puts the seller first only when switched on and the name is known', () => {
+    expect(receiptFooterLines({ lines: ['Благодарим Ви!'], sellerLine: true, sellerName: 'Мария' }).map(l => l.trim()))
+      .toEqual(['Обслужи Ви: Мария', 'Благодарим Ви!'])
+    expect(receiptFooterLines({ lines: [], sellerLine: true, sellerName: '' })).toEqual([])
+    expect(receiptFooterLines({ lines: null, sellerLine: false, sellerName: 'Мария' })).toEqual([])
+  })
+  it('prints after the payment, and after the card data with its own line', () => {
+    const lines = [{ name: 'Маска', quantity: 1, unitPrice: 0.5, vatGroup: 'Б' as const }]
+    const cash = buildReceiptRequest({ unp: UNP, lines, payment: 'cash', footer: receiptFooterLines({ lines: ['Благодарим Ви!', '', 'Лек ден'] }) })
+    expect(cash.items.slice(1).map(i => (i as { text: string }).text)).toEqual([
+      '-'.repeat(34), centerLine('Благодарим Ви!').padEnd(34), ' '.repeat(34), centerLine('Лек ден').padEnd(34),
+    ])
+    const card = buildReceiptRequest({ unp: UNP, lines, payment: 'card', comments: ['ПЛАЩАНЕ С КАРТА'], footer: ['Благодарим'] })
+    expect(card.items.slice(1).map(i => (i as { text: string }).text.trim())).toEqual(['-'.repeat(34), 'ПЛАЩАНЕ С КАРТА', '-'.repeat(34), 'Благодарим'])
+    const plain = buildReceiptRequest({ unp: UNP, lines, payment: 'cash', footer: [] })
+    expect(plain.items).toHaveLength(1)
   })
 })

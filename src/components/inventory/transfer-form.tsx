@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ArrowRightLeft, Loader2 } from 'lucide-react'
+import { defaultTransferFrom } from '@/lib/transfer-defaults'
 
 interface StoreInfo {
   id: string
@@ -29,6 +30,16 @@ export function TransferForm({ productId, productName, stores, currentStock, onS
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [fromStoreId, setFromStoreId] = useState('')
+  // Each time the dialog opens it starts from Офис (or the store with the most).
+  const openDialog = (o: boolean) => {
+    setOpen(o)
+    if (o) {
+      setFromStoreId(defaultTransferFrom(stores, currentStock))
+      setToStoreId('')
+      setQuantity('')
+      setError('')
+    }
+  }
   const [toStoreId, setToStoreId] = useState('')
   const [quantity, setQuantity] = useState('')
   const [loading, setLoading] = useState(false)
@@ -69,7 +80,7 @@ export function TransferForm({ productId, productName, stores, currentStock, onS
   const storesWithStock = stores.filter(s => currentStock.some(c => c.store_id === s.id && c.qty > 0))
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={openDialog}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
           <ArrowRightLeft className="mr-2 h-4 w-4" /> Прехвърли
@@ -110,9 +121,16 @@ export function TransferForm({ productId, productName, stores, currentStock, onS
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Количество ({fromStore ? `макс. ${maxQty} бр.` : ''})</Label>
-            <Input type="number" min="1" max={maxQty} value={quantity}
-              onChange={e => setQuantity(e.target.value)} placeholder="0" />
+            <Label htmlFor="transfer-qty">Количество{fromStore ? ` (в ${fromStore.name} има ${maxQty} бр.)` : ''}</Label>
+            <div className="flex gap-2">
+              <Input id="transfer-qty" type="number" min="1" max={maxQty} value={quantity} inputMode="numeric"
+                onChange={e => setQuantity(e.target.value)} placeholder="0" />
+              {fromStore && maxQty > 0 && (
+                <Button type="button" variant="outline" className="shrink-0" onClick={() => setQuantity(String(maxQty))}>
+                  Всички {maxQty}
+                </Button>
+              )}
+            </div>
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="ghost" onClick={() => setOpen(false)}>Отказ</Button>
