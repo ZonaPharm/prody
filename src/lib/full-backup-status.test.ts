@@ -33,7 +33,21 @@ describe('assessFullBackup', () => {
   })
 
   it('still accepts last night\'s run when it started two hours late', () => {
-    expect(assessFullBackup([run('2026-12-06T02:50:00Z')], NOW).level).toBe('ok')
+    expect(assessFullBackup([run('2026-12-07T02:50:00Z')], NOW).level).toBe('ok')
+  })
+
+  it('fails when tonight\'s run never started, even after a good manual run yesterday', () => {
+    // 07.12.2026: no scheduled run at all; a manual run had finished at 10:08 UTC
+    // the day before, 17 h earlier. An age limit let that pass for tonight's.
+    const a = assessFullBackup([run('2026-12-06T10:08:46Z')], NOW)
+    expect(a.level).toBe('failed')
+    expect(needsFullBackupAlert(a)).toBe(true)
+  })
+
+  it('does not call the night missing while it is still under way', () => {
+    // Settings page opened at 01:00 UTC: tonight's run may still be going.
+    expect(assessFullBackup([run('2026-12-06T00:45:00Z')], new Date('2026-12-07T01:00:00Z')).level).toBe('ok')
+    expect(assessFullBackup([run('2026-12-06T00:45:00Z')], new Date('2026-12-07T02:31:00Z')).level).toBe('failed')
   })
 
   it('fails when last night failed and says why', () => {

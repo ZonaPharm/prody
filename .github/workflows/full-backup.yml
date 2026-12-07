@@ -18,6 +18,9 @@
 #      warned when there is no good backup from the last night.
 #   6. In turn it checks that the app's nightly job ran in the last 26 hours,
 #      and says so in Discord if not (scripts/full-backup/app-cron-check.sh).
+#      A failed run is said in Discord at once (scripts/full-backup/discord-notify.sh).
+#   7. Two fallback starts (02:07 and 04:47 UTC) run the backup only if tonight
+#      has no good one yet.
 #
 # This repository is public: its Action logs and artifacts can be seen by
 # anyone. Nothing here prints data, and the backup only ever leaves the runner
@@ -41,6 +44,12 @@ on:
     # nightly job at 03:00 UTC reads the result. Off the hour: GitHub delays
     # scheduled runs at the top of the hour.
     - cron: '37 0 * * *'
+    # Fallback starts. GitHub does not promise to start a scheduled run: on
+    # 07.12.2026 the 00:37 one never started. These two run the backup only if
+    # tonight has no good one yet (job "gate"), so on a normal night they stop
+    # after a few seconds.
+    - cron: '7 2 * * *'
+    - cron: '47 4 * * *'
   workflow_dispatch:
     inputs:
       full_restore:
@@ -56,7 +65,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The main start and a start by hand always run. A fallback start runs only
+  # when no good backup has finished since 00:00 UTC (tonight). If the check
+  # itself cannot be done, it runs: one backup too many is cheap.
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.need.outputs.run }}
+    steps:
+      - name: Нужен ли е бекъп сега
+        id: need
+        env:
+          SOURCE_DB_URL: ${{ secrets.PROD_DB_URL }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$SCHEDULE" = "37 0 * * *" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          good=$(psql -X --quiet -At "$SOURCE_DB_URL" -c "select count(*) from public.backup_runs
+            where status in ('ok', 'warning') and restore_checked and stored_in is not null
+              and finished_at >= (now() at time zone 'utc')::date::timestamp at time zone 'utc'" 2>/dev/null || echo "?")
+          if [ "$good" = "0" ] || [ "$good" = "?" ]; then
+            echo "Тази нощ още няма добър бекъп ($good): резервен старт."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Тази нощ вече има добър бекъп: резервният старт не е нужен."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   backup:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
@@ -228,6 +268,11 @@ jobs:
           export STATUS STORED_IN OBJECT_KEY RESTORE_CHECKED ERROR STARTED_AT FILES FILES_BYTES
           scripts/full-backup/record-run.sh || echo "::warning::Резултатът не можа да се запише в базата."
           echo "Резултат: $STATUS ${ERROR}"
+          # Say it now, not at the app's next nightly check.
+          if [ "$STATUS" = "failed" ]; then
+            scripts/full-backup/discord-notify.sh "❌ Пълният бекъп на Prody не мина" \
+              "$ERROR Ако е бил основният нощен старт, има резервни в 04:07 и 06:47 (зимно време). Ръчно: GitHub → Actions → „Пълен бекъп на базата“ → Run workflow."
+          fi
           [ "$STATUS" != "failed" ]
 
       # The app's own nightly job (Vercel cron) sends every other alert, so if

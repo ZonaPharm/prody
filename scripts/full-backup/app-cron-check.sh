@@ -15,11 +15,10 @@ set -euo pipefail
 row=$(psql -X -v ON_ERROR_STOP=1 --quiet -At -F '|' "$SOURCE_DB_URL" <<'SQL'
 select
   coalesce(extract(epoch from now() - (select max(created_at) from storage.objects where bucket_id = 'db-backups'))::bigint, -1),
-  coalesce((select max(created_at) from storage.objects where bucket_id = 'db-backups')::text, ''),
-  to_regclass('public.discord_settings') is not null;
+  coalesce((select max(created_at) from storage.objects where bucket_id = 'db-backups')::text, '');
 SQL
 )
-IFS='|' read -r age_s newest has_discord <<< "$row"
+IFS='|' read -r age_s newest <<< "$row"
 
 if [ "$age_s" -ge 0 ] && [ "$age_s" -le $((26 * 3600)) ]; then
   echo "Нощната задача на приложението е минала преди $((age_s / 3600)) ч."
@@ -33,28 +32,7 @@ else
 fi
 echo "::warning::$what"
 
-[ "$has_discord" = "t" ] || exit 0
-hook=$(psql -X -v ON_ERROR_STOP=1 --quiet -At "$SOURCE_DB_URL" \
-  -c "select webhook_url from public.discord_settings where id = 1 and send_backup and webhook_url is not null")
-[ -n "$hook" ] || exit 0
-echo "::add-mask::$hook"
-case "$hook" in
-  https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*|https://ptb.discord.com/api/webhooks/*|https://canary.discord.com/api/webhooks/*) ;;
-  *) echo "::warning::Адресът за Discord не е на Discord: не изпращам."; exit 0 ;;
-esac
+scripts/full-backup/discord-notify.sh "❌ Нощната задача на Prody не е тръгнала" \
+  "$what
 
-body=$(jq -n --arg what "$what" --arg run "${RUN_URL:-}" '{
-  username: "Prody",
-  allowed_mentions: { parse: [] },
-  embeds: [{
-    title: "❌ Нощната задача на Prody не е тръгнала",
-    color: 14423100,
-    description: ($what + "\n\nТя прави бекъпа на приложението, проверката на данните и сутрешния имейл, и праща известията. Проверете Vercel → prody → Logs / Cron Jobs."
-      + (if $run != "" then "\n[Проверено от GitHub](" + $run + ")" else "" end))
-  }]
-}')
-if curl -sS -o /dev/null -f --max-time 15 -H 'Content-Type: application/json' -d "$body" "$hook"; then
-  echo "Казано в Discord."
-else
-  echo "::warning::Discord не прие съобщението."
-fi
+Тя прави бекъпа на приложението, проверката на данните и сутрешния имейл, и праща известията. Проверете Vercel → prody → Logs / Cron Jobs."
