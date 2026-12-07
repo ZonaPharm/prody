@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  inScope,
   diffOf, differences, exactBarcode, expectedOf, filterRows, matchesQuery, parseCount, sortRows, summarize,
   type RevisionRow,
 } from './rows'
@@ -45,7 +46,19 @@ describe('revision rows', () => {
     const rows = [row(), row({ id: 'p2', name: 'Маска друга', inStore: false, stock: 0 })]
     expect(filterRows(rows, {}).map(r => r.id)).toEqual(['p1'])
     expect(filterRows(rows, { query: 'маска' }).map(r => r.id)).toEqual(['p1', 'p2'])
-    expect(filterRows(rows, { allProducts: true }).map(r => r.id)).toEqual(['p1', 'p2'])
+  })
+
+  // Владимир, 07.12: only what the store has, not the company's whole catalogue.
+  it('lists only products with stock on the shelf, not ones the store once had', () => {
+    const rows = [
+      row({ id: 'has' }),                                         // 5 in the store
+      row({ id: 'sold-out', stock: 0 }),                          // had batches, now 0
+      row({ id: 'never', inStore: false, stock: 0 }),             // never in the store
+      row({ id: 'all-on-way', stock: 3, onWay: 3 }),              // all of it still on the way
+      row({ id: 'found', inStore: false, stock: 0, line: counted(2, 0) }), // surplus found by search
+    ]
+    expect(rows.filter(inScope).map(r => r.id)).toEqual(['has', 'found'])
+    expect(filterRows(rows, {}).map(r => r.id)).toEqual(['has', 'found'])
   })
 
   it('filters: not counted, with a difference, by category', () => {
@@ -68,14 +81,13 @@ describe('revision rows', () => {
   it('sums the revision: counted, left out, shortage and surplus in units and euro', () => {
     const s = summarize([
       row({ id: 'a' }),                                           // not counted, 5 expected
-      row({ id: 'b', stock: 0 }),                                 // not counted, nothing expected
       row({ id: 'c', line: counted(5, 5) }),
       row({ id: 'd', line: counted(2, 5), price: 4.5 }),          // -3
       row({ id: 'e', line: counted(6, 5) }),                      // +1
       row({ id: 'f', inStore: false, stock: 0 }),                 // not the store's
     ])
     expect(s).toEqual({
-      total: 5, counted: 3, notCountedWithStock: 1, withDiff: 2, plus: 1, minus: 3, minusValue: 13.5, plusValue: 10,
+      total: 4, counted: 3, notCountedWithStock: 1, withDiff: 2, plus: 1, minus: 3, minusValue: 13.5, plusValue: 10,
     })
   })
 

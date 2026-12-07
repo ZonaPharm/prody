@@ -11,7 +11,7 @@ import { useToast } from '@/hooks/use-toast'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import {
-  diffOf, differences, exactBarcode, expectedOf, filterRows, parseCount, signed, sortRows, summarize,
+  diffOf, differences, exactBarcode, expectedOf, filterRows, inScope, parseCount, signed, sortRows, summarize,
   type RevisionFilter, type RevisionLine, type RevisionRow,
 } from '@/lib/revision/rows'
 import type { RevisionData } from '@/lib/revision/server'
@@ -48,7 +48,6 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<RevisionFilter>('todo')
   const [category, setCategory] = useState('')
-  const [allProducts, setAllProducts] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
   const [done, setDone] = useState<{ number: number; changed: number; plus: number; minus: number } | null>(null)
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
@@ -74,12 +73,12 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
 
   const rows = useMemo(() => sortRows(data?.rows ?? []), [data])
   const visible = useMemo(
-    () => filterRows(rows, { query, filter, category: category || null, allProducts }),
-    [rows, query, filter, category, allProducts],
+    () => filterRows(rows, { query, filter, category: category || null }),
+    [rows, query, filter, category],
   )
   const summary = useMemo(() => summarize(rows), [rows])
   const categories = useMemo(
-    () => [...new Set(rows.filter(r => r.inStore || r.stock > 0).map(r => r.category || ''))]
+    () => [...new Set(rows.filter(inScope).map(r => r.category || ''))]
       .filter(Boolean).sort((a, b) => a.localeCompare(b, 'bg')),
     [rows],
   )
@@ -210,7 +209,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
           <CardContent className="space-y-3 p-4 sm:p-6">
             <SectionTitle>Ревизия на {storeName}</SectionTitle>
             <Hint>
-              Ще видите всички продукти на обекта с бройката в системата. Пишете колко има на рафта (Enter минава на
+              Ще видите продуктите с наличност в обекта и бройката им в системата. Пишете колко има на рафта (Enter минава на
               следващия) или натиснете „= N“, когато съвпада. Всичко се пази веднага, може да спрете и да продължите
               по-късно. Накрая „Прегледай и потвърди“ показва само разликите.
             </Hint>
@@ -297,11 +296,11 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                   {f.label}
                 </Button>
               ))}
-              <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-600">
-                <input type="checkbox" checked={allProducts} onChange={e => setAllProducts(e.target.checked)} />
-                и продукти, които ги няма в обекта
-              </label>
             </div>
+            <Meta>
+              В списъка са само продуктите с наличност в обекта. Намерихте на рафта продукт, който го няма? Потърсете го
+              по име или баркод и въведете бройката.
+            </Meta>
           </div>
 
           {data.onWayShipments.length > 0 && <OnWayNote data={data} storeName={storeName} />}
@@ -430,6 +429,7 @@ function CountRow({ row, state, inputRef, onSave, onNext }: {
         <Meta className="truncate">
           в системата <span className="font-semibold text-slate-800">{expected}</span>
           {row.onWay > 0 && <span className="text-amber-700"> · още {row.onWay} на път</span>}
+          {!inScope(row) && <span className="text-sky-700"> · извън списъка</span>}
           {row.category && <> · {row.category}</>}
           {row.barcode && <> · {row.barcode}</>}
         </Meta>
