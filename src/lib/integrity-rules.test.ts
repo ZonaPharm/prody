@@ -75,6 +75,22 @@ describe('evaluateIntegrity', () => {
     expect(checksIn(report)).toEqual(['sales_have_movements'])
     expect(report.findings[0].detail).toContain('продажба s2')
   })
+
+  it('does not flag a sale recorded on purpose without stock', () => {
+    const report = evaluateIntegrity(input({
+      recentSales: [
+        { id: 's1' },
+        { id: 's2', notes: 'Фискален бон 0004501 от превюто (без наличност)' },
+        { id: 's3', notes: 'клиентът поиска касова бележка' },
+      ],
+      movementSaleIds: ['s1'],
+    }))
+
+    expect(report.ok).toBe(false)
+    expect(report.findings[0].title).toContain('1 от 3')
+    expect(report.findings[0].detail).toContain('продажба s3')
+    expect(report.findings[0].detail).not.toContain('продажба s2')
+  })
 })
 
 describe('deliveries', () => {
