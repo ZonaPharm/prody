@@ -28,7 +28,6 @@ const navItems = [
 const DELIVERIES_ITEM = { href: '/deliveries', label: 'Доставки' }
 // "Задачи" right after "Табло", with the same switch.
 const TASKS_ITEM = { href: '/tasks', label: 'Задачи' }
-const AI_ITEM = { href: '/assistant', label: 'AI асистент' }
 // „Развитие“ right after „Табло“, only for the CEO.
 const CEO_ITEM = { href: '/ceo', label: 'Развитие' }
 // „Срещи“ (video, our own Jitsi): only once JITSI_DOMAIN and JITSI_APP_SECRET are set.
@@ -62,12 +61,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       ...(meetingsEnabled() ? [MEETINGS_ITEM] : []),
       ...(canSell(user) ? [{ href: '/record-sale', label: 'Каса' }] : []),
       { href: '/leave', label: 'Отпуски' },
-      // Ticked in Настройки → AI, with „AI асистент за служителите“ on.
-      ...((await mayOpenAssistant(user)) ? [AI_ITEM] : []),
     ]
     return (
       <AdminLayoutClient navItems={officeItems} userName={user.display_name || user.email} tasks={tasks}
-        roleLabel={rolesText(rolesOf(user))} switchRole={null}>
+        roleLabel={rolesText(rolesOf(user))} switchRole={null} assistant={await mayOpenAssistant(user)}>
         {children}
       </AdminLayoutClient>
     )
@@ -79,11 +76,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     : item.href === '/requests' ? [item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
     : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [{ ...TASKS_ITEM, badge: tasks }] : [])]
     : [item])
-  // "AI асистент" last, only for admins ticked in Настройки → AI.
-  const items = (await mayOpenAssistant(user)) ? [...base, AI_ITEM] : base
-
+  // „AI асистент“ is not in the menu: it opens from the „AI“ bubble (app-shell), only for those ticked in Настройки → AI.
   return (
-    <AdminLayoutClient navItems={items} userName={user.display_name || user.email} tasks={deliveries ? tasks : undefined}>
+    <AdminLayoutClient navItems={base} userName={user.display_name || user.email} tasks={deliveries ? tasks : undefined}
+      assistant={await mayOpenAssistant(user)}>
       {children}
     </AdminLayoutClient>
   )

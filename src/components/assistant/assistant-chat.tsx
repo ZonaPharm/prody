@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowUp, Camera, Loader2, MessageSquarePlus, Mic, Paperclip, Square, Sparkles, Volume2, X } from 'lucide-react'
+import { ArrowUp, Camera, Loader2, Maximize2, MessageSquarePlus, Mic, Paperclip, Square, Sparkles, Volume2, X } from 'lucide-react'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Hint, Meta, Note, PageHeader } from '@/components/ui/text'
@@ -42,7 +43,19 @@ const EXAMPLES = [
   'Направи ми Excel с продажбите по обекти за миналия месец',
 ]
 
-export function AssistantChat() {
+/** For people who are not admins: their own work only. */
+const STAFF_EXAMPLES = [
+  'Колко продадох днес?',
+  'Какво е пристигнало в моя обект тази седмица?',
+  'Как се приема пратка от Офис?',
+  'Колко дни отпуск ми остават?',
+]
+
+/**
+ * The chat. On its own page it fills the screen; `compact` is the chat window
+ * opened from the bubble (assistant-bubble.tsx), with a small header of its own.
+ */
+export function AssistantChat({ compact = false, onClose, fullHref = '/assistant' }: { compact?: boolean; onClose?: () => void; fullHref?: string } = {}) {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Msg[]>([])
@@ -207,17 +220,36 @@ export function AssistantChat() {
     ? 'AI асистентът още не е настроен: липсва ключът DEEPSEEK_API_KEY във Vercel.'
     : info.blocked)
 
+  const examples = info && !info.full ? STAFF_EXAMPLES : EXAMPLES
   return (
-        <div className="flex h-[calc(100dvh-5.5rem-var(--bottom-nav-h,4rem))] min-h-[24rem] flex-col gap-3 lg:h-[calc(100dvh-3rem)]">
-      <PageHeader
-        title={<span className="inline-flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-600" aria-hidden />AI асистент</span>}
-        intro={<span className="hidden sm:inline">Питайте за наличности, продажби, доставки и заявки. Пишете или диктувайте. Прикачете или снимайте фактура, за да подготви чернова на доставка. Нищо не се записва без Вашия бутон.</span>}
-        actions={<Button variant="outline" size="sm" className="h-10 rounded-full px-4" onClick={newConversation} disabled={busy}><MessageSquarePlus />Нов разговор</Button>}
-      />
+    <div className={cn('flex flex-col', compact ? 'h-full' : 'h-[calc(100dvh-5.5rem-var(--bottom-nav-h,4rem))] min-h-[24rem] gap-3 lg:h-[calc(100dvh-3rem)]')}>
+      {compact ? (
+        <div className="flex h-12 shrink-0 items-center gap-1 border-b px-3">
+          <Sparkles className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
+          <p className="flex-1 truncate font-semibold">AI асистент</p>
+          <Button type="button" variant="ghost" size="icon" className="h-9 w-9 rounded-full" onClick={newConversation} disabled={busy} aria-label="Нов разговор" title="Нов разговор">
+            <MessageSquarePlus />
+          </Button>
+          <Button asChild variant="ghost" size="icon" className="hidden h-9 w-9 rounded-full lg:inline-flex" title="На цял екран">
+            <Link href={fullHref} onClick={onClose} aria-label="На цял екран"><Maximize2 /></Link>
+          </Button>
+          <Button type="button" variant="ghost" size="icon" className="h-9 w-9 rounded-full" onClick={onClose} aria-label="Затвори" title="Затвори">
+            <X />
+          </Button>
+        </div>
+      ) : (
+        <PageHeader
+          title={<span className="inline-flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-600" aria-hidden />AI асистент</span>}
+          intro={<span className="hidden sm:inline">{info && !info.full
+            ? 'Питайте как се прави нещо в Prody или за Вашите продажби, пратки, заявки и отпуск. Пишете или диктувайте.'
+            : 'Питайте за наличности, продажби, доставки и заявки. Пишете или диктувайте. Прикачете или снимайте фактура, за да подготви чернова на доставка. Нищо не се записва без Вашия бутон.'}</span>}
+          actions={<Button variant="outline" size="sm" className="h-10 rounded-full px-4" onClick={newConversation} disabled={busy}><MessageSquarePlus />Нов разговор</Button>}
+        />
+      )}
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        {/* Earlier conversations: a column on a computer, a picker on a phone. */}
-        <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto rounded-md border bg-white md:flex">
+      <div className={cn('flex min-h-0 flex-1', !compact && 'gap-4')}>
+        {/* Earlier conversations: a column on a computer, a picker on a phone and in the small window. */}
+        <aside className={cn('hidden w-60 shrink-0 flex-col overflow-y-auto rounded-md border bg-white', !compact && 'md:flex')}>
           <p className="border-b px-3 py-2 text-xs font-medium uppercase tracking-wide text-slate-500">Разговори</p>
           {conversations.length === 0 && <p className="px-3 py-3 text-sm italic text-slate-500">Още няма.</p>}
           {conversations.map(c => (
@@ -232,9 +264,9 @@ export function AssistantChat() {
           ))}
         </aside>
 
-        <section className="flex min-w-0 flex-1 flex-col rounded-md border bg-white">
+        <section className={cn('flex min-w-0 flex-1 flex-col bg-white', !compact && 'rounded-md border')}>
           {conversations.length > 0 && (
-            <div className="border-b p-2 md:hidden">
+            <div className={cn('border-b p-2', !compact && 'md:hidden')}>
               <select
                 className="w-full rounded-md border bg-white px-2 py-2 text-sm"
                 value={currentId ?? ''}
@@ -253,7 +285,7 @@ export function AssistantChat() {
               <div className="space-y-3">
                 <Hint>Напишете или кажете въпроса си най-долу (бутонът с микрофона), снимайте документ или изберете пример.</Hint>
                 <div className="flex flex-wrap gap-2">
-                  {EXAMPLES.map(ex => (
+                  {examples.map(ex => (
                     <button
                       key={ex}
                       onClick={() => ask(ex)}

@@ -54,7 +54,7 @@ export default async function SellerLayout({ children }: { children: React.React
     ])
   }
   const isAdminImpersonating = user.role === 'admin' && effectiveRole === 'seller'
-  // „AI асистент“: ticked in Настройки → AI, with „AI асистент за служителите“ on. Not while an admin looks as a seller.
+  // The „AI“ bubble: ticked in Настройки → AI, with „AI асистент за служителите“ on. Not while an admin looks as a seller.
   const assistant = !isAdminImpersonating && (await mayOpenAssistant(user))
   const sells = canSell(user)
   const base = sells ? navItems : []
@@ -69,7 +69,6 @@ export default async function SellerLayout({ children }: { children: React.React
     { href: '/my-leave', label: 'Отпуски' },
     // „Срещи“ (video): only once our Jitsi is set up (src/lib/meetings/jitsi.ts).
     ...(meetingsEnabled() ? [{ href: '/my-meetings', label: 'Срещи' }] : []),
-    ...(assistant ? [{ href: '/my-assistant', label: 'AI асистент' }] : []),
   ]
 
   return (
@@ -81,6 +80,7 @@ export default async function SellerLayout({ children }: { children: React.React
       requestBadge={requestBadge}
       shipmentBadge={shipmentBadge}
       taskBadge={shipmentsOn ? taskCount + shipmentBadge : undefined}
+      assistant={assistant}
     >
       {children}
     </SellerLayoutClient>
