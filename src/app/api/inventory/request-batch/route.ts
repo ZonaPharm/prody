@@ -25,12 +25,14 @@ export async function POST(request: NextRequest) {
   const { data: profile } = await (supabase.from('users') as any)
     .select('*').eq('id', user.id).single()
 
-  const storeId = profile?.store_id || store_id
+  // A seller asks for their own store only; an admin for the store they chose.
+  const isAdmin = hasRole(profile, 'admin')
+  const storeId = isAdmin ? (store_id || profile?.store_id) : profile?.store_id
   if (!storeId) return NextResponse.json({ error: 'No store assigned' }, { status: 400 })
 
   // A store may ask only for what Офис can send now (free Офис stock). Admins
   // may still write a request for anything on a store's behalf.
-  if (!hasRole(profile, 'admin')) {
+  if (!isAdmin) {
     let problem: string | null
     try {
       problem = await requestProblem(createAdminClient(), clean)
@@ -44,9 +46,13 @@ export async function POST(request: NextRequest) {
   // Use a shared created_at for grouping (exact same timestamp = same batch)
   const now = new Date().toISOString()
 
+  // Written with the service role, only after the checks above: sellers can no
+  // longer write a request straight through the API (migration
+  // 20261223_requests_insert_server_only.sql), which skipped the Офис check.
+  const admin = createAdminClient()
   const results: string[] = []
   for (const item of clean) {
-    const { data, error } = await (supabase.from('stock_requests') as any)
+    const { data, error } = await (admin.from('stock_requests') as any)
       .insert({
         product_id: item.product_id,
         store_id: storeId,
@@ -64,7 +70,6 @@ export async function POST(request: NextRequest) {
 
     // Log event
     try {
-      const admin = createAdminClient()
       await (admin.from('request_events') as any).insert({
         request_id: data.id,
         status: 'pending',

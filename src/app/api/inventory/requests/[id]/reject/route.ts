@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logAction } from '@/lib/audit'
+import { linkedProblem } from '@/lib/requests/linked'
 
 export async function POST(
   request: NextRequest,
@@ -41,6 +42,9 @@ export async function POST(
   }
 
   const admin = createAdminClient()
+  // A request in a shipment moves with it (src/lib/requests/linked.ts).
+  const linked = await linkedProblem(admin, id, 'reject')
+  if (linked) return NextResponse.json({ error: linked }, { status: 409 })
   const now = new Date().toISOString()
   const productName = Array.isArray(req.product) ? req.product[0]?.name : req.product?.name
 

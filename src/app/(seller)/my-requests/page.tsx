@@ -101,7 +101,25 @@ export default async function MyRequestsPage({
   let myRequests: any[] = []
   if (activeTab === 'my') {
     const { data } = await myRequestsRead
+    // The shipment each request travels in (migration 20261222_request_auto_trip.sql;
+    // before it the read fails and the list shows the plain statuses).
+    const ids = (data || []).map((r: any) => r.id as string)
+    const ships: Record<string, { number: number | null; status: string | null }> = {}
+    if (ids.length > 0) {
+      const { data: links, error } = await (admin.from('stock_requests') as any)
+        .select('id, shipment:shipments(number, status)')
+        .in('id', ids)
+        .not('shipment_id', 'is', null)
+      if (!error) {
+        for (const l of links ?? []) {
+          const sh = Array.isArray(l.shipment) ? l.shipment[0] : l.shipment
+          if (sh) ships[l.id] = { number: sh.number ?? null, status: sh.status ?? null }
+        }
+      }
+    }
     myRequests = (data || []).map((r: any) => ({
+      shipment_number: ships[r.id]?.number ?? null,
+      shipment_status: ships[r.id]?.status ?? null,
       id: r.id,
       product_name: Array.isArray(r.product) ? r.product[0]?.name : r.product?.name,
       quantity: r.requested_qty,

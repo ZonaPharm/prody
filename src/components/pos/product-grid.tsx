@@ -325,13 +325,23 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
                         </div>
                       </div>
                       {/* Straight into a request with this product already in the basket,
-                          so nobody has to retype or guess the name. */}
-                      <a
-                        href={`/my-requests?tab=request&product=${product.id}`}
-                        className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:mt-2 sm:h-9 sm:w-full"
-                      >
-                        <Send className="h-4 w-4" /> Заяви
-                      </a>
+                          so nobody has to retype or guess the name. Only when Офис can
+                          send it: a store may not ask for what is not there. */}
+                      {product.office_free === 0 ? (
+                        <span
+                          data-testid="till-no-office"
+                          className="flex h-10 shrink-0 items-center justify-center rounded-md px-3 text-xs text-slate-400 sm:mt-2 sm:h-9 sm:w-full"
+                        >
+                          Няма и в Офис
+                        </span>
+                      ) : (
+                        <a
+                          href={`/my-requests?tab=request&product=${product.id}`}
+                          className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:mt-2 sm:h-9 sm:w-full"
+                        >
+                          <Send className="h-4 w-4" /> Заяви
+                        </a>
+                      )}
                     </div>
                   ))}
                 </div>
