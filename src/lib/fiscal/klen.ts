@@ -196,3 +196,31 @@ export function receiptFromRequest(request: Record<string, any>, info: { kind: '
   }
   return lines
 }
+
+/** A piece of a КЛЕН line: plain text, or text the device printed in double width. */
+export interface KlenSegment { text: string; wide: boolean }
+
+/**
+ * The DP-150 marks every double-width character in its КЛЕН copy with a '^' before
+ * it („^О^Б^Щ^А^ ^С^У^М^А“ for ОБЩА СУМА, „^Ф^И^С^К^А^Л^Е^Н^ ^Б^О^Н“). Each such
+ * pair takes two columns on the paper, as in the copy, so the columns stay in line.
+ * A '^' at the very end of a line is printed as it is.
+ */
+export function klenSegments(line: string): KlenSegment[] {
+  const out: KlenSegment[] = []
+  const push = (text: string, wide: boolean) => {
+    const last = out[out.length - 1]
+    if (last && last.wide === wide) last.text += text
+    else out.push({ text, wide })
+  }
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '^' && i + 1 < line.length) { push(line[i + 1], true); i++ }
+    else push(line[i], false)
+  }
+  return out
+}
+
+/** The line as plain text, without the double-width marks (for search and copying). */
+export function klenPlainText(line: string): string {
+  return klenSegments(line).map(s => s.text).join('')
+}
