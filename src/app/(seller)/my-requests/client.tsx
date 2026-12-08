@@ -487,10 +487,11 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
       {/* Tab: Low Stock */}
       {tab === 'low' && (
         <div className="space-y-4">
+          <Hint>Продуктите под минимума при вас, които Офис има свободни сега.</Hint>
           {lowStockItems.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <Package className="mx-auto h-12 w-12 text-slate-200 mb-3" />
-              <p>Всички продукти са с достатъчни наличности</p>
+              <p>{officeFailed ? 'Не успяхме да прочетем наличността в Офис. Опитайте пак след малко.' : 'Няма продукти под минимума, които Офис може да изпрати сега.'}</p>
             </div>
           ) : (
             <div className="border rounded-xl divide-y">

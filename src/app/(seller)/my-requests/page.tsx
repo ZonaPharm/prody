@@ -7,7 +7,8 @@ import { getStoreIncomingAll } from '@/lib/deliveries/tasks-data'
 import { incomingByProduct, incomingText } from '@/lib/deliveries/tasks'
 import { orderCategoriesByUse } from '@/lib/pos/categories'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
-import { getOfficeStock, notRequestable, notRequestableReason, type OfficeStockMap } from '@/lib/requests/office-stock'
+import { getOfficeStock, notRequestable, type OfficeStockMap } from '@/lib/requests/office-stock'
+import { lowStockOffer, storeQuantities } from '@/lib/requests/low-offer'
 
 export const dynamic = 'force-dynamic'
 
@@ -139,23 +140,15 @@ export default async function MyRequestsPage({
     if (storeId) {
       const batches = await fetchAll<any>(() => (admin.from('stock_batches') as any)
         .select('id, product_id, quantity_remaining').eq('store_id', storeId).order('id'))
-      const productQtys: Record<string, number> = {}
-      ;(batches || []).forEach((b: any) => { productQtys[b.product_id] = (productQtys[b.product_id] || 0) + b.quantity_remaining })
+      const productQtys = storeQuantities(batches || [])
 
-      const productIds = Object.keys(productQtys)
-      const lowProducts = (await fetchByIds<any>(
+      // Only products free in Офис: the store asks for what Офис can send.
+      const productIds = Object.keys(productQtys).filter(id => (officeStock[id]?.free ?? 0) > 0)
+      const lowProducts = await fetchByIds<any>(
         ids => (admin.from('products') as any).select('id, name, price, min_quantity, category:categories(name)').in('id', ids),
         productIds,
-      )).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), 'bg'))
-
-      lowStockItems = (lowProducts || []).map((p: any) => ({
-        id: p.id, name: p.name, price: p.price,
-        category: Array.isArray(p.category) ? p.category[0]?.name : p.category?.name,
-        min_quantity: p.min_quantity || 5,
-        current_qty: productQtys[p.id] || 0,
-        office_qty: officeStock[p.id]?.free ?? 0,
-        office_reason: notRequestableReason(officeStock[p.id]),
-      })).filter((p: any) => p.current_qty <= p.min_quantity).sort((a: any, b: any) => a.current_qty - b.current_qty)
+      )
+      lowStockItems = lowStockOffer(lowProducts || [], productQtys, officeStock)
 
       // Pictures of the low-stock rows only (a short list: .in() stays short).
       const lowIds = lowStockItems.map((i: any) => i.id).slice(0, 300)
