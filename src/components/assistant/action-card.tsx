@@ -5,11 +5,14 @@ import Link from 'next/link'
 import { CheckCircle2, FileDown, FileSpreadsheet, FileText, Loader2, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Hint, Meta, Note } from '@/components/ui/text'
 import { LABEL_KINDS, LABEL_KIND_LABEL } from '@/lib/label-kind'
 import { PRODUCT_FIELDS, fieldValueText, type ActionCard, type ProductField } from '@/lib/assistant/cards'
 import { cn } from '@/lib/utils'
+import { getImageSrc } from '@/lib/images'
+import { KIND_LABEL, LEAVE_KINDS } from '@/lib/leave/leave'
 
 const euro = (v: number | null | undefined) => (v == null ? '—' : `${Number(v).toFixed(2).replace('.', ',')} €`)
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')))
@@ -19,6 +22,10 @@ const CONFIRM_LABEL: Record<string, string> = {
   supplier_order: 'Създай чернова на поръчка',
   product_create: 'Създай продукта',
   product_update: 'Запиши промените',
+  product_image: 'Добави снимката',
+  stock_request: 'Изпрати заявката',
+  leave_request: 'Изпрати молбата',
+  task_done: 'Отбележи като готово',
 }
 
 /**
@@ -64,6 +71,10 @@ export function ActionCardView({ card: initial }: { card: ActionCard }) {
       {card.kind === 'supplier_order' && <OrderBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
       {card.kind === 'product_create' && <NewProductBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
       {card.kind === 'product_update' && <ChangeBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
+      {card.kind === 'product_image' && <ImageBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
+      {card.kind === 'stock_request' && <StockRequestBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
+      {card.kind === 'leave_request' && <LeaveBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
+      {card.kind === 'task_done' && <TaskDoneBody card={card} open={open} busy={busy} onConfirm={p => decide('confirm', p)} />}
       {error && <Note tone="danger" small className="mt-2">{error}</Note>}
       {open && (
         <Button type="button" variant="ghost" size="sm" onClick={() => decide('dismiss')} disabled={busy} className="mt-1 h-9 w-full rounded-full text-slate-500 sm:w-auto">
@@ -263,7 +274,18 @@ function ChangeBody({ card, open, busy, onConfirm }: BodyProps) {
   return (
     <>
       <ul className="divide-y rounded-md border">
-        {fields.map(f => (
+        {fields.map(f => f === 'description' ? (
+          <li key={f} className={cn('space-y-1.5 px-2 py-2', !keep[f] && 'opacity-50')}>
+            <div className="flex items-center gap-2">
+              {open && <Checkbox checked={keep[f]} onCheckedChange={v => setKeep(k => ({ ...k, [f]: v === true }))} aria-label={PRODUCT_FIELDS[f]} />}
+              <span className="text-xs text-slate-600">{PRODUCT_FIELDS[f]}</span>
+            </div>
+            {diff[f]![0] ? <p className="line-clamp-2 text-xs text-slate-500 line-through">{String(diff[f]![0])}</p> : <Meta>Досега без описание</Meta>}
+            {open
+              ? <Textarea value={values[f]} onChange={e => setValues(v => ({ ...v, [f]: e.target.value }))} rows={6} maxLength={5000} className="text-sm" />
+              : <p className="whitespace-pre-line">{String(diff[f]![1] ?? '—')}</p>}
+          </li>
+        ) : (
           <li key={f} className={cn('flex flex-wrap items-center gap-2 px-2 py-2', !keep[f] && 'opacity-50')}>
             {open && <Checkbox checked={keep[f]} onCheckedChange={v => setKeep(k => ({ ...k, [f]: v === true }))} aria-label={PRODUCT_FIELDS[f]} />}
             <span className="w-36 shrink-0 text-xs text-slate-600">{PRODUCT_FIELDS[f]}</span>
@@ -280,6 +302,108 @@ function ChangeBody({ card, open, busy, onConfirm }: BodyProps) {
           after: Object.fromEntries(chosen.map(f => [f, valueOf(f)])),
         })} />
       )}
+    </>
+  )
+}
+
+/** A photo for a product: the picture itself, and whether it becomes the main one. */
+function ImageBody({ card, open, busy, onConfirm }: BodyProps) {
+  const p = card.payload
+  const [main, setMain] = useState<boolean>(!!p.main)
+  const first = !p.image_count
+  const src = card.status === 'done' && card.result?.image_url ? getImageSrc(card.result.image_url) : open ? `/api/assistant/actions/${card.id}/image` : null
+  return (
+    <>
+      {src
+        ? <img src={src} alt={`Снимка за ${p.product_name}`} className="max-h-72 w-full rounded-md border bg-slate-50 object-contain" />
+        : <Meta>Снимката не е добавена и не се пази.</Meta>}
+      <Meta className="mt-1">
+        {p.width && p.height ? `${p.width}×${p.height} px · ` : ''}{first ? 'Продуктът още няма снимки.' : `Продуктът има ${p.image_count} ${p.image_count === 1 ? 'снимка' : 'снимки'}.`}
+      </Meta>
+      {open && !first && (
+        <label className="mt-2 flex items-center gap-2">
+          <Checkbox checked={main} onCheckedChange={v => setMain(v === true)} />
+          <span>Да е главната снимка (тя се вижда в каталога и в касата)</span>
+        </label>
+      )}
+      {open && <ConfirmButton kind={card.kind} busy={busy} onClick={() => onConfirm({ main: first || main })} />}
+    </>
+  )
+}
+
+/** A request to Офис for the person's own store: quantities can be corrected, rows left out. */
+function StockRequestBody({ card, open, busy, onConfirm }: BodyProps) {
+  const p = card.payload
+  const [lines, setLines] = useState(() => (p.lines || []).map((l: any) => ({ ...l, keep: true, qty: String(l.quantity) })))
+  const kept = lines.filter((l: any) => l.keep)
+  const bad = kept.some((l: any) => !(num(l.qty) >= 1 && Number.isInteger(num(l.qty))))
+  return (
+    <>
+      <Meta>За обект: {p.store_name || '—'}. Отива в „Заявки“ на Офис като заявка от Вас.</Meta>
+      <ul className="mt-2 divide-y rounded-md border">
+        {lines.map((l: any, i: number) => (
+          <li key={i} className={cn('flex items-center gap-2 px-2 py-2', !l.keep && 'opacity-50')}>
+            {open && <Checkbox checked={l.keep} onCheckedChange={v => setLines((ls: any[]) => ls.map((x, j) => (j === i ? { ...x, keep: v === true } : x)))} aria-label="Включи реда" />}
+            <span className="min-w-0 flex-1">{l.product_name}</span>
+            {open
+              ? <Input inputMode="numeric" value={l.qty} onChange={e => setLines((ls: any[]) => ls.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} className="h-8 w-20 text-right" aria-label="Брой" />
+              : <span className="tabular-nums">{l.qty} бр.</span>}
+          </li>
+        ))}
+      </ul>
+      {p.notes && <Meta className="mt-1">Бележка: {p.notes}</Meta>}
+      {open && (
+        <ConfirmButton kind={card.kind} busy={busy} disabled={!kept.length || bad} onClick={() => onConfirm({
+          notes: p.notes ?? null,
+          lines: kept.map((l: any) => ({ product_id: l.product_id, quantity: num(l.qty) })),
+        })} />
+      )}
+    </>
+  )
+}
+
+/** The person's own leave: kind and days can be corrected before it goes to the CEO. */
+function LeaveBody({ card, open, busy, onConfirm }: BodyProps) {
+  const p = card.payload
+  const [kind, setKind] = useState<string>(p.kind)
+  const [start, setStart] = useState<string>(p.start)
+  const [end, setEnd] = useState<string>(p.end)
+  const [note, setNote] = useState<string>(p.note ?? '')
+  const bad = !start || !end || end < start
+  if (!open) return <Meta>{KIND_LABEL[p.kind as keyof typeof KIND_LABEL] ?? p.kind}: {p.start} – {p.end}{p.note ? ` · ${p.note}` : ''}</Meta>
+  return (
+    <>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="text-xs text-slate-600">Вид
+          <select value={kind} onChange={e => setKind(e.target.value)} className="mt-1 block h-9 w-full rounded-md border bg-white px-2 text-sm">
+            {LEAVE_KINDS.map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-slate-600">От
+          <Input type="date" value={start} onChange={e => setStart(e.target.value)} className="mt-1 h-9" />
+        </label>
+        <label className="text-xs text-slate-600">До (включително)
+          <Input type="date" value={end} onChange={e => setEnd(e.target.value)} className="mt-1 h-9" />
+        </label>
+      </div>
+      <Textarea value={note} onChange={e => setNote(e.target.value)} maxLength={500} rows={2} placeholder="Бележка (по желание)" className="mt-2" />
+      {bad && <Note tone="warn" small className="mt-1">Последният ден е преди първия.</Note>}
+      <Meta className="mt-1">Отива при CEO за одобрение, както от „Отпуски“.</Meta>
+      <ConfirmButton kind={card.kind} busy={busy} disabled={bad} onClick={() => onConfirm({ kind, start, end, note: note.trim() || null })} />
+    </>
+  )
+}
+
+/** „Готово“ on the person's own task from the CEO, with a note if they want. */
+function TaskDoneBody({ card, open, busy, onConfirm }: BodyProps) {
+  const p = card.payload
+  const [note, setNote] = useState<string>(p.note ?? '')
+  if (!open) return <Meta>{p.task_title}{p.note ? ` · ${p.note}` : ''}</Meta>
+  return (
+    <>
+      <Meta>{p.task_title}</Meta>
+      <Textarea value={note} onChange={e => setNote(e.target.value)} maxLength={2000} rows={2} placeholder="Бележка към CEO (по желание)" className="mt-2" />
+      <ConfirmButton kind={card.kind} busy={busy} onClick={() => onConfirm({ note: note.trim() || null })} />
     </>
   )
 }

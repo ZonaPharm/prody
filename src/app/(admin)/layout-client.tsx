@@ -19,6 +19,7 @@ export function AdminLayoutClient({
   tasks,
   roleLabel = 'Администратор',
   switchRole = 'seller',
+  assistant = false,
   children,
 }: {
   navItems: NavItem[]
@@ -28,6 +29,8 @@ export function AdminLayoutClient({
   /** Офис (not an admin) sees its own roles and has no "look as a seller" switch. */
   roleLabel?: string
   switchRole?: 'seller' | null
+  /** May use the AI assistant: the „AI“ bubble (app-shell). */
+  assistant?: boolean
   children: React.ReactNode
 }) {
   const items: ShellNavItem[] = navItems.map(item => ({
@@ -46,6 +49,7 @@ export function AdminLayoutClient({
       roleLabel={roleLabel}
       switchRole={switchRole ?? undefined}
       bell={tasks === undefined ? undefined : { href: '/tasks', count: tasks }}
+      assistantHref={assistant ? '/assistant' : undefined}
     >
       {children}
     </AppShell>

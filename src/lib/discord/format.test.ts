@@ -21,7 +21,8 @@ describe('webhook address', () => {
   })
 
   it('is the same rule as the CHECK in the migration', () => {
-    const sql = readFileSync(join(__dirname, '../../../supabase/migrations/20261219_discord_alerts.sql'), 'utf8')
+    const sql = ['20261219_discord_alerts.sql', '20261230_ai_assistant_roles.sql']
+      .map(f => readFileSync(join(__dirname, '../../../supabase/migrations', f), 'utf8')).join('\n')
     expect(sql).toContain(`'^https://(ptb\\.|canary\\.)?discord(app)?\\.com/api/webhooks/[0-9]{5,30}/[A-Za-z0-9_-]{20,200}$'`)
   })
 
@@ -99,9 +100,10 @@ describe('alerts', () => {
   })
 
   it('every kind has a tick, and only the daily line is off by default', () => {
-    expect(DISCORD_KINDS.map(k => k.kind)).toEqual(['errors', 'backup', 'integrity', 'daily_ok'])
+    expect(DISCORD_KINDS.map(k => k.kind)).toEqual(['errors', 'backup', 'integrity', 'daily_ok', 'ai'])
     expect(DISCORD_KINDS.filter(k => !k.default).map(k => k.kind)).toEqual(['daily_ok'])
-    const sql = readFileSync(join(__dirname, '../../../supabase/migrations/20261219_discord_alerts.sql'), 'utf8')
+    const sql = ['20261219_discord_alerts.sql', '20261230_ai_assistant_roles.sql']
+      .map(f => readFileSync(join(__dirname, '../../../supabase/migrations', f), 'utf8')).join('\n')
     for (const k of DISCORD_KINDS) expect(sql).toMatch(new RegExp(`${k.column}\\s+boolean NOT NULL DEFAULT ${k.default}`))
   })
 })

@@ -38,7 +38,7 @@ export function DiscordSettings() {
   }, [])
 
   function flagsOf(v: View): Flags {
-    return { send_errors: v.send_errors, send_backup: v.send_backup, send_integrity: v.send_integrity, send_daily_ok: v.send_daily_ok }
+    return { send_errors: v.send_errors, send_backup: v.send_backup, send_integrity: v.send_integrity, send_daily_ok: v.send_daily_ok, send_ai: v.send_ai }
   }
 
   async function put(body: Record<string, unknown>, what: 'save' | 'flags' | 'remove'): Promise<boolean> {

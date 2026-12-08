@@ -29,6 +29,14 @@ export type ToolContext = {
   names: () => Promise<Names>
   /** Present when the assistant may propose changes and make files (actions.ts). */
   act?: ActContext
+  /** Who is asking (scope.ts); the "only me" tools read about this person only. */
+  who?: import('./scope').Who
+  /**
+   * The look-ups make_file may put into a file. Left out for admins (all of
+   * READ_TOOLS); for everybody else only their own (registry.readableFor), so a
+   * file can never hold more than the person may see.
+   */
+  readable?: AssistantTool[]
 }
 
 /** Who is asking and where proposals go; see actions.ts. */
@@ -42,6 +50,10 @@ export type ActContext = {
   deliveries: boolean
   /** Shows a card on the screen as soon as it is ready. */
   emit: (card: unknown) => void
+  /** The photo attached to this question (JPEG, at most 2000 px), for propose_product_image. */
+  image?: { name: string; bytes: Uint8Array }
+  /** Supabase Storage (service role), for the photo waiting on its card. */
+  storage?: any
 }
 
 type Names = { store: (id: string | null | undefined) => string | null; person: (id: string | null | undefined) => string | null }

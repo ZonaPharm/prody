@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -21,11 +21,13 @@ import {
   Receipt,
   PackageCheck,
   ListChecks,
+  MessageCircle,
   Sparkles,
   TrendingUp,
   Video,
 } from 'lucide-react'
 import { SwitchRoleButton } from '@/components/admin/switch-role-button'
+import { AssistantWindow } from '@/components/assistant/assistant-window'
 
 /**
  * One frame for both admin and seller screens.
@@ -54,6 +56,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/tasks': ListChecks,
   '/my-tasks': ListChecks,
   '/assistant': Sparkles,
+  '/my-assistant': Sparkles,
   '/ceo': TrendingUp,
   '/leave': CalendarDays,
   '/my-leave': CalendarDays,
@@ -101,6 +104,7 @@ export function AppShell({
   roleLabel,
   switchRole,
   bell,
+  assistantHref,
   children,
 }: {
   navItems: ShellNavItem[]
@@ -112,6 +116,12 @@ export function AppShell({
   switchRole?: 'seller' | 'admin'
   /** "Задачи" in the phone's top bar, with the count of what waits for this person. */
   bell?: { href: string; count: number }
+  /**
+   * The AI assistant's page, when this person may use it. It opens from a bubble
+   * that never covers a screen's own buttons: in the phone's top bar and at the
+   * foot of the computer's menu (not floating over Каса or the bottom bars).
+   */
+  assistantHref?: string
   children: React.ReactNode
 }) {
   const pathname = usePathname()
@@ -127,6 +137,13 @@ export function AppShell({
   const rest = navItems.filter(i => !tabs.includes(i))
   const restActive = rest.some(i => isActive(pathname, i.href))
   const restHasBadge = rest.some(i => i.badge)
+  // The chat window: mounted on first open, then kept (closing keeps the conversation).
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiUsed, setAiUsed] = useState(false)
+  const openAi = () => { setAiUsed(true); setAiOpen(true) }
+  const closeAi = useCallback(() => setAiOpen(false), [])
+  const onAssistantPage = pathname === '/assistant' || pathname === '/my-assistant'
+  const showAi = !!assistantHref && !onAssistantPage
 
   return (
     <div className="min-h-screen bg-slate-50 lg:flex">
@@ -156,6 +173,21 @@ export function AppShell({
             )
           })}
         </nav>
+        {showAi && (
+          <div className="px-3 pb-2">
+            <button
+              type="button"
+              onClick={() => (aiOpen ? closeAi() : openAi())}
+              className={`flex h-11 w-full items-center gap-2.5 rounded-full border pl-1.5 pr-4 text-sm font-medium shadow-sm transition-colors ${
+                aiOpen ? 'border-violet-300 bg-violet-50 text-violet-900' : 'border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50'
+              }`}
+              aria-expanded={aiOpen}
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-violet-600 text-white"><MessageCircle className="h-4 w-4" /></span>
+              Попитай AI
+            </button>
+          </div>
+        )}
         <div className="border-t p-3 space-y-2">
           <UserLine userName={userName} roleLabel={roleLabel} />
           {switchRole && <SwitchRoleButton targetRole={switchRole} />}
@@ -167,6 +199,16 @@ export function AppShell({
       <header className="lg:hidden sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-white/95 backdrop-blur px-4 pt-[env(safe-area-inset-top)]">
         <Image src="/logo-trim.png" alt="Prody" width={84} height={29} className="h-6 w-auto" priority />
         <div className="flex-1" />
+        {showAi && (
+          <button
+            type="button"
+            onClick={openAi}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-violet-600 pl-2 pr-3 text-xs font-semibold text-white shadow-sm active:bg-violet-700"
+            aria-label="AI асистент"
+          >
+            <MessageCircle className="h-4 w-4" />AI
+          </button>
+        )}
         {bell && (
           <Link
             href={bell.href}
@@ -237,6 +279,8 @@ export function AppShell({
           )}
         </div>
       </nav>
+
+      {showAi && aiUsed && <AssistantWindow open={aiOpen} onClose={closeAi} fullHref={assistantHref!} />}
 
       {/* ---------- Phone: "Още" sheet ---------- */}
       {moreOpen && (

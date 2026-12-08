@@ -151,6 +151,8 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       category_updated: '🗂️ Преименувана категория',
       category_deleted: '🗂️ Изтрита категория',
       ai_access_granted: '🤖 Даден достъп до AI',
+      ai_out_of_scope: '🤖 AI: въпрос извън ролята',
+      ai_staff_switch: '🤖 AI: ключ за служителите',
       ai_access_revoked: '🤖 Спрян достъп до AI',
       ai_cap_changed: '🤖 Лимит на AI',
       backup_manual: '💾 Ръчен бекъп',

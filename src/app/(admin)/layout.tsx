@@ -7,7 +7,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { countOpenProblems } from '@/lib/deliveries/work'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { taskBadge } from '@/lib/deliveries/tasks-data'
-import { isGranted } from '@/lib/assistant/access'
+import { mayOpenAssistant } from '@/lib/assistant/access'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
 
 export const dynamic = 'force-dynamic'
@@ -28,7 +28,6 @@ const navItems = [
 const DELIVERIES_ITEM = { href: '/deliveries', label: 'Доставки' }
 // "Задачи" right after "Табло", with the same switch.
 const TASKS_ITEM = { href: '/tasks', label: 'Задачи' }
-const AI_ITEM = { href: '/assistant', label: 'AI асистент' }
 // „Развитие“ right after „Табло“, only for the CEO.
 const CEO_ITEM = { href: '/ceo', label: 'Развитие' }
 // „Срещи“ (video, our own Jitsi): only once JITSI_DOMAIN and JITSI_APP_SECRET are set.
@@ -65,7 +64,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ]
     return (
       <AdminLayoutClient navItems={officeItems} userName={user.display_name || user.email} tasks={tasks}
-        roleLabel={rolesText(rolesOf(user))} switchRole={null}>
+        roleLabel={rolesText(rolesOf(user))} switchRole={null} assistant={await mayOpenAssistant(user)}>
         {children}
       </AdminLayoutClient>
     )
@@ -77,11 +76,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     : item.href === '/requests' ? [item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
     : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [{ ...TASKS_ITEM, badge: tasks }] : [])]
     : [item])
-  // "AI асистент" last, only for admins ticked in Настройки → AI.
-  const items = (await isGranted(user.id).catch(() => false)) ? [...base, AI_ITEM] : base
-
+  // „AI асистент“ is not in the menu: it opens from the „AI“ bubble (app-shell), only for those ticked in Настройки → AI.
   return (
-    <AdminLayoutClient navItems={items} userName={user.display_name || user.email} tasks={deliveries ? tasks : undefined}>
+    <AdminLayoutClient navItems={base} userName={user.display_name || user.email} tasks={deliveries ? tasks : undefined}
+      assistant={await mayOpenAssistant(user)}>
       {children}
     </AdminLayoutClient>
   )

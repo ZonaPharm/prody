@@ -8,6 +8,8 @@ export interface DiscordSettings {
   send_backup: boolean
   send_integrity: boolean
   send_daily_ok: boolean
+  /** Before migration 20261230_ai_assistant_roles there is no such column. */
+  send_ai?: boolean
 }
 
 /**
@@ -18,7 +20,7 @@ export interface DiscordSettings {
 export async function loadDiscordSettings(): Promise<DiscordSettings | null> {
   try {
     const { data, error } = await (createAdminClient().from('discord_settings') as any)
-      .select('webhook_url, send_errors, send_backup, send_integrity, send_daily_ok')
+      .select('*')
       .eq('id', 1).maybeSingle()
     if (error || !data) return null
     return data as DiscordSettings
@@ -30,7 +32,9 @@ export async function loadDiscordSettings(): Promise<DiscordSettings | null> {
 /** Whether this kind of alert goes out: an address is set and its tick is on. */
 export function discordWants(s: DiscordSettings | null, kind: DiscordKind): s is DiscordSettings & { webhook_url: string } {
   if (!s || !isDiscordWebhookUrl(s.webhook_url)) return false
-  return !!s[`send_${kind}` as const]
+  // send_ai is missing before its migration: on by default, like its tick.
+  const v = s[`send_${kind}` as const]
+  return v === undefined ? kind === 'ai' : !!v
 }
 
 /**

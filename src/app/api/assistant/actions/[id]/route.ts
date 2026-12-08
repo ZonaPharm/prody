@@ -2,9 +2,12 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantAccess } from '@/lib/assistant/access'
+import { isFull } from '@/lib/assistant/scope'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { cardOf, ownAction } from '@/lib/assistant/store'
+import { removePending } from '@/lib/assistant/uploads'
 import { confirmSchemas, execute, isConfirmable, withinProposal } from '@/lib/assistant/execute'
+import { isStaffKind } from '@/lib/assistant/staff-actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +36,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'Това предложение вече е решено.', card: cardOf(action) }, { status: 409 })
   }
   const kind = action.kind
+  // Drafts and photos are for admins only (scope.ts). The others: their own request, leave and
+  // task cards (staff-actions.ts), and only while „Действия за служителите“ is on.
+  if (!isFull(access.user.who) && !(isStaffKind(kind) && access.user.switches.actions)) {
+    return NextResponse.json({ error: isStaffKind(kind) ? 'Действията през асистента са изключени.' : 'Това е само за администратори.' }, { status: 403 })
+  }
 
   // Claim it first, so a double press cannot carry it out twice.
   const now = new Date().toISOString()
@@ -43,6 +51,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const release = () => (db.from('ai_actions') as any).update({ status: 'proposed', done_at: null, done_by: null }).eq('id', id)
 
   if (status === 'dismissed') {
+    // A photo nobody wants is not kept.
+    if (kind === 'product_image') await removePending(db.storage as any, action.payload?.pending_path)
     return NextResponse.json({ card: { ...cardOf(action), status } })
   }
 

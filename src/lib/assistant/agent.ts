@@ -8,7 +8,9 @@
  * next call, and the next question in the conversation sends them all again.
  */
 import { ASSISTANT_MODEL, type TokenUsage } from './pricing'
-import { runTool, toolDefinitions, toolStatus } from './registry'
+import { ASSISTANT_TOOLS } from './registry'
+import { definitionsOf, runToolIn, statusIn, type AssistantTool } from './tools'
+import { recordOutOfScope } from './guard'
 import type { ToolContext } from './tools'
 import { systemPrompt } from './prompt'
 import type { ChatMessage, ChatRequest, ChatResponse, UserPart } from './deepseek'
@@ -63,14 +65,19 @@ export async function askAssistant(opts: {
   ctx: ToolContext
   today: string
   userName: string
+  /** The tools this person may use (registry.toolsFor); all of them when left out. */
+  tools?: AssistantTool[]
+  /** The instructions for this person (prompt.ts); the admin ones when left out. */
+  system?: string
   call: (req: ChatRequest) => Promise<ChatResponse>
   onEvent: (e: AgentEvent) => void
   /** Called after every model call, with what it used (for the cost record). */
   onUsage: (model: string, usage: TokenUsage) => Promise<void>
 }): Promise<AgentResult> {
-  const tools = toolDefinitions()
+  const allowed = opts.tools ?? ASSISTANT_TOOLS
+  const tools = definitionsOf(allowed)
   // The instructions go first and stay the same, so DeepSeek's prefix cache holds.
-  const system: ChatMessage = { role: 'system', content: systemPrompt(opts.today, opts.userName) }
+  const system: ChatMessage = { role: 'system', content: opts.system ?? systemPrompt(opts.today, opts.userName) }
   const added: StoredMessage[] = [{ role: 'user', content: [{ role: 'user', content: opts.content?.stored ?? opts.question }], display: opts.question }]
   // This question goes as it came (with the picture); the stored copy has only the note.
   const asked: ChatMessage = { role: 'user', content: opts.content?.now ?? opts.question }
@@ -95,12 +102,16 @@ export async function askAssistant(opts: {
 
     if (calls.length && !last) {
       added.push({ role: 'assistant', content: [message], display: null })
-      for (const c of calls) opts.onEvent({ type: 'status', text: toolStatus(c.function.name) })
+      for (const c of calls) opts.onEvent({ type: 'status', text: statusIn(allowed, c.function.name) })
       const results: ChatMessage[] = await Promise.all(calls.map(async c => {
         const input = parseArgs(c.function.arguments)
+        // A tool this person does not have (a seller's model reaching for sales_summary): refused, and logged.
+        if (!allowed.some(t => t.name === c.function.name) && opts.ctx.who) {
+          await recordOutOfScope(opts.ctx, `инструмент ${c.function.name}`, 'tool').catch(() => {})
+        }
         const r = input === undefined
           ? { text: JSON.stringify({ error: 'Аргументите не са валиден JSON. Опитай пак.' }) }
-          : await runTool(opts.ctx, c.function.name, input)
+          : await runToolIn(allowed, opts.ctx, c.function.name, input)
         return { role: 'tool' as const, tool_call_id: c.id, content: r.text }
       }))
       added.push({ role: 'user', content: results, display: null })

@@ -26,6 +26,7 @@ export function SellerLayoutClient({
   shipmentBadge,
   taskBadge,
   roleLabel,
+  assistant = false,
 }: {
   navItems: NavItem[]
   displayName: string
@@ -37,6 +38,8 @@ export function SellerLayoutClient({
   taskBadge?: number
   /** The person's roles, e.g. "Продавач, Шофьор". */
   roleLabel?: string
+  /** May use the AI assistant: the „AI“ bubble (app-shell). */
+  assistant?: boolean
 }) {
   const items: ShellNavItem[] = navItems.map(item => ({
     ...item,
@@ -54,6 +57,7 @@ export function SellerLayoutClient({
       roleLabel={isAdminImpersonating ? 'Админ, гледа като продавач' : (roleLabel || 'Продавач')}
       switchRole={isAdminImpersonating ? 'admin' : undefined}
       bell={taskBadge === undefined ? undefined : { href: '/my-tasks', count: taskBadge }}
+      assistantHref={assistant ? '/my-assistant' : undefined}
     >
       {children}
     </AppShell>

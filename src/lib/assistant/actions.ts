@@ -37,11 +37,11 @@ export const productChangesSchema = z.object({
 })
 export type ProductChanges = z.infer<typeof productChangesSchema>
 
-function noActContext(ctx: ToolContext) {
+export function noActContext(ctx: ToolContext) {
   return ctx.act ? null : { error: 'Тук не може да се подготвят промени.' }
 }
 
-async function storeCard(ctx: ToolContext, kind: ActionKind, title: string, payload: unknown, done = false): Promise<ActionCard> {
+export async function storeCard(ctx: ToolContext, kind: ActionKind, title: string, payload: unknown, done = false): Promise<ActionCard> {
   const act = ctx.act!
   const now = new Date().toISOString()
   const { data, error } = await (ctx.db.from('ai_actions') as any).insert({
@@ -60,7 +60,7 @@ async function storeCard(ctx: ToolContext, kind: ActionKind, title: string, payl
   return card
 }
 
-const PROPOSED = 'Показах картата на човека. Нищо не е записано: той трябва да прегледа и да натисне бутона. Кажи му това с едно изречение и не твърди, че е направено.'
+export const PROPOSED = 'Показах картата на човека. Нищо не е записано: той трябва да прегледа и да натисне бутона. Кажи му това с едно изречение и не твърди, че е направено.'
 
 async function productsById(ctx: ToolContext, ids: string[]) {
   const list = await fetchByIds<any>(chunk => (ctx.db.from('products') as any)
@@ -399,7 +399,7 @@ export function flatRow(row: Record<string, unknown>, prefix = '', out: Record<s
 
 const cell = z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])
 
-const makeFile: AssistantTool = {
+export const makeFile: AssistantTool = {
   name: 'make_file',
   description:
     'Прави файл за изтегляне: format "excel" (таблици, всяка на свой лист), "word" (.docx за редактиране) или "pdf" (за печат и пращане). ' +
@@ -431,7 +431,7 @@ const makeFile: AssistantTool = {
         let raw: Record<string, unknown>[] | null = null
         let source = 'разговора'
         if (s.table.from) {
-          const tool = READ_TOOLS.find(t => t.name === s.table.from.tool)
+          const tool = (ctx.readable ?? READ_TOOLS).find(t => t.name === s.table.from.tool)
           if (!tool) return { error: `Раздел ${i + 1}: няма справка ${s.table.from.tool}.` }
           const parsed = parseToolInput(tool, s.table.from.input)
           if (!parsed.ok) return { error: `Раздел ${i + 1}: ${parsed.error}` }

@@ -10,13 +10,14 @@ import type { BackupResult } from '@/lib/backup'
  */
 
 /** The ticks in Настройки → Известия. Each alert belongs to one of them. */
-export type DiscordKind = 'errors' | 'backup' | 'integrity' | 'daily_ok'
+export type DiscordKind = 'errors' | 'backup' | 'integrity' | 'daily_ok' | 'ai'
 
 export const DISCORD_KINDS: { kind: DiscordKind; column: `send_${DiscordKind}`; label: string; hint: string; default: boolean }[] = [
   { kind: 'errors', column: 'send_errors', label: 'Нова грешка в приложението', hint: 'Най-много едно съобщение на час, със събраните нови грешки.', default: true },
   { kind: 'backup', column: 'send_backup', label: 'Бекъпът не мина или липсва', hint: 'Също когато нощната задача на приложението изобщо не е тръгнала.', default: true },
   { kind: 'integrity', column: 'send_integrity', label: 'Проверката на данните откри проблем', hint: 'Нощната проверка на наличностите и движенията.', default: true },
   { kind: 'daily_ok', column: 'send_daily_ok', label: 'Сутрин „всичко е наред“', hint: 'Един ред всяка сутрин. Ако не дойде, нещо не е тръгнало.', default: false },
+  { kind: 'ai', column: 'send_ai', label: 'AI асистент: въпроси извън ролята', hint: 'Когато някой пита асистента три пъти за 24 часа за неща, които не са за неговата роля.', default: true },
 ]
 
 export type DiscordTone = 'error' | 'warning' | 'ok' | 'info'

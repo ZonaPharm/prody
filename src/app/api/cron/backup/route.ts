@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { runBackup } from '@/lib/backup'
 import { reportBackupFailure } from '@/lib/backup-alert'
 import { runIntegrityCheck, integritySummaryHtml, sendIntegrityAlert } from '@/lib/integrity-check'
+import { sweepUploads } from '@/lib/assistant/uploads'
 import { syncCourierStatuses } from '@/lib/couriers/service'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkFullBackup, sendFullBackupAlert } from '@/lib/full-backup-check'
@@ -91,6 +92,10 @@ export async function GET(request: NextRequest) {
     .then((r: any) => r, () => ({ count: null }))
   await sendDiscordAlert(dailyOkAlert({ fullBackup, appBackup: result, integrity, openErrors: openErrors ?? null }, process.env.NEXT_PUBLIC_SITE_URL))
 
+  // Files attached to the AI assistant and never used (the page was closed
+  // between upload and question). Never throws, so it cannot fail the backup.
+  const assistantUploadsRemoved = await sweepUploads(createAdminClient().storage as any)
+
   const statusCode = result.status === 'ok' ? 200 : 500
-  return NextResponse.json({ ...result, integrity, fullBackup: { level: fullBackup.level, message: fullBackup.message }, couriers, errorsDeleted }, { status: statusCode })
+  return NextResponse.json({ ...result, integrity, fullBackup: { level: fullBackup.level, message: fullBackup.message }, couriers, errorsDeleted, assistantUploadsRemoved }, { status: statusCode })
 }

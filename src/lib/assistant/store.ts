@@ -33,6 +33,21 @@ export async function monthlyCap(db: Db): Promise<number> {
   return data ? Number(data.monthly_cap_usd) : 50
 }
 
+/**
+ * The two switches in Настройки → AI (Владимир, 2026-12-06: "искам да мога да
+ * го включвам и изключвам"). `staff`: the assistant for people who are not
+ * admins (each still needs their tick). `actions`: their cards (request,
+ * leave, task done, own file). Both off until an admin turns them on, and off
+ * while the columns are missing (before migration 20261230).
+ */
+export type StaffSwitches = { staff: boolean; actions: boolean }
+
+export async function staffSwitches(db: Db): Promise<StaffSwitches> {
+  const { data, error } = await (db.from('ai_assistant_settings') as any).select('*').eq('id', 1).maybeSingle()
+  if (error || !data) return { staff: false, actions: false }
+  return { staff: data.staff_enabled === true, actions: data.staff_enabled === true && data.staff_actions === true }
+}
+
 export async function recordUsage(db: Db, row: { userId: string; conversationId: string | null; model: string; usage: TokenUsage; at?: Date }) {
   const at = row.at || new Date()
   const { hit, miss, output } = splitUsage(row.usage)
