@@ -6,6 +6,7 @@ import { syncCourierStatuses } from '@/lib/couriers/service'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkFullBackup, sendFullBackupAlert } from '@/lib/full-backup-check'
 import { fullBackupSummaryHtml } from '@/lib/full-backup-status'
+import { afterDispatch, dispatchFullBackup, shouldDispatch } from '@/lib/full-backup-dispatch'
 import { sendErrorAlert } from '@/lib/errors/alert'
 import { cleanupOldErrors } from '@/lib/errors/server'
 import { dailyOkAlert } from '@/lib/discord/format'
@@ -54,7 +55,11 @@ export async function GET(request: NextRequest) {
   // The full backup (GitHub Action, every table, restore-checked) reports into
   // backup_runs; its state goes at the top of the morning e-mail, and a missing
   // or failed night gets an e-mail of its own. Read-only, never throws.
-  const fullBackup = await checkFullBackup()
+  let fullBackup = await checkFullBackup()
+  // GitHub does not always start the scheduled run: then start it from here.
+  if (shouldDispatch(fullBackup)) {
+    fullBackup = afterDispatch(fullBackup, await dispatchFullBackup())
+  }
 
   const result = await runBackup(fullBackupSummaryHtml(fullBackup) + integritySummaryHtml(integrity))
 
