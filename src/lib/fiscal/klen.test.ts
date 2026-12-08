@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { docsToRead, klenDate, parseDocHead, parseDocLine, parseLastDocNumber, readKlenDocument, slipDetails, KlenInterrupted, type RawSend } from './klen'
+import { docsToRead, klenDate, parseDocHead, parseDocLine, parseLastDocNumber, readKlenDocument, slipDetails, klenSegments, klenPlainText, KlenInterrupted, type RawSend } from './klen'
 
 describe('parseLastDocNumber', () => {
   it('reads the bare and the P, forms', () => {
@@ -133,5 +133,23 @@ describe('receiptFromRequest', () => {
 
   it('marks a сторно', () => {
     expect(receiptFromRequest({ items: [], payments: [] }, { kind: 'reversal' })[0]).toBe('СТОРНО')
+  })
+})
+
+describe('double-width text in the КЛЕН copy', () => {
+  it('takes the ^ marks off and keeps which characters are wide', () => {
+    expect(klenSegments('^О^Б^Щ^А^ ^С^У^М^А^ ^Е^В^Р^О       ^1.^0^0')).toEqual([
+      { text: 'ОБЩА СУМА ЕВРО', wide: true },
+      { text: '       ', wide: false },
+      { text: '1', wide: true },
+      { text: '.', wide: false },
+      { text: '00', wide: true },
+    ])
+    expect(klenPlainText('        ^Ф^И^С^К^А^Л^Е^Н^ ^Б^О^Н')).toBe('        ФИСКАЛЕН БОН')
+  })
+  it('leaves plain lines and a lone ^ at the end as they are', () => {
+    expect(klenSegments('В БРОЙ ЕВРО   1.00')).toEqual([{ text: 'В БРОЙ ЕВРО   1.00', wide: false }])
+    expect(klenPlainText('a^')).toBe('a^')
+    expect(klenSegments('')).toEqual([])
   })
 })
