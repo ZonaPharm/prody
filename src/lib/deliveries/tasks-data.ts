@@ -6,7 +6,9 @@ import { leaveTasks } from '@/lib/leave/tasks'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
 import { meetingTasks, type Meeting } from '@/lib/meetings/meetings'
 import { invitedMeetings } from '@/lib/meetings/page-data'
-import { readOpenTasks } from '@/lib/ceo/reminders-db'
+import { readOpenTasks, readPeople } from '@/lib/ceo/reminders-db'
+import { readSaleMarks } from '@/lib/ceo/store-owner-db'
+import { storeOwner } from '@/lib/ceo/store-owner'
 import { readManualFor } from '@/lib/ceo/manual-tasks-db'
 import { manualCard } from '@/lib/ceo/manual-tasks'
 import { formatHours } from '@/lib/ceo/tasks-report'
@@ -29,6 +31,7 @@ import {
   adminTasks,
   claimRefs,
   withClaims,
+  withStoreOwner,
   collectTasks,
   handoverTasks,
   driverPoolTasks,
@@ -424,7 +427,19 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     getClaims(admin, refs).catch(logEmpty<ClaimRow[]>('task claims', [])),
     refs.length ? overdueRefs(admin).catch(logEmpty('overdue', new Map<string, number>())) : new Map<string, number>(),
   ])
-  return { tasks: withOverdue(withClaims(all, claims), over, formatHours), notifications }
+  const claimed = withClaims(all, claims)
+  const owned = who.role === 'seller' && who.storeId && claimed.some(t => t.claim?.kind === 'store' && !t.claim.by)
+    ? withStoreOwner(claimed, await storeOwnerOf(admin, who.storeId).catch(logEmpty('store owner', null)))
+    : claimed
+  return { tasks: withOverdue(owned, over, formatHours), notifications }
+}
+
+/** Who works in this store by the store rule (src/lib/ceo/store-owner.ts), with the name. */
+async function storeOwnerOf(admin: Db, storeId: string) {
+  const now = Date.now()
+  const [people, sales] = await Promise.all([readPeople(admin), readSaleMarks(admin, [storeId], now)])
+  const o = storeOwner(storeId, people, sales, now)
+  return o ? { ...o, name: people.find(p => p.id === o.id)?.name ?? '—' } : null
 }
 
 /** Tasks the CEO gave this person directly (migration 20261212_manual_tasks). */

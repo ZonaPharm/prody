@@ -53,3 +53,19 @@ describe('boardCards', () => {
     expect(cards.map(c => c.key)).toEqual(['k3', 'k2', 'manual:m2', 'k1'])
   })
 })
+
+describe('boardCards: store acceptance by the store rule', () => {
+  const people = [person('a'), person('s', 'stores'), person('t', 'stores')]
+  it('sits with the store\'s person, may be given to another, not let go to „Никой“', () => {
+    const [c] = boardCards({ people, manual: [], board: [task({ key: 'store:sh1', kind: 'store', ref: 'sh1', ownerId: 's', auto: 'only', candidates: [{ id: 'a', name: 'A' }] })] })
+    expect(c.owner).toBe('s')
+    expect(c.why).toMatch(/единственият продавач/)
+    expect(c.may('a')).toBe(true)
+    expect(c.may(NOBODY)).toBe(false)
+  })
+  it('taken by someone: may go back to „Никой“ as before', () => {
+    const [c] = boardCards({ people, manual: [], board: [task({ key: 'store:sh1', kind: 'store', ref: 'sh1', ownerId: 's', candidates: [] })] })
+    expect(c.why).toBeUndefined()
+    expect(c.may(NOBODY)).toBe(true)
+  })
+})

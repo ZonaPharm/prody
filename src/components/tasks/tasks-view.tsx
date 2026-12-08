@@ -20,7 +20,7 @@ import type { NotificationRow } from '@/lib/deliveries/tasks-data'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import { MarkRead } from './mark-read'
-import { ClaimControl } from './claim-control'
+import { AUTO_TEXT, ClaimControl } from './claim-control'
 import { ManualDone } from './manual-done'
 import { Empty, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 
@@ -135,7 +135,7 @@ export function TaskCard({ task, me }: { task: Task; me?: string }) {
       {task.claim && me && <ClaimControl claim={task.claim} me={me} className="mt-3 sm:ml-14" />}
       {task.claim?.by && !me && (
         <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-800 sm:ml-14">
-          <UserCheck className="h-4 w-4" />Поета от {task.claim.byName || '—'}
+          <UserCheck className="h-4 w-4" />{task.claim.auto ? AUTO_TEXT[task.claim.auto](task.claim.byName || '—') : `Поета от ${task.claim.byName || '—'}`}
         </p>
       )}
       {task.href && task.cta && (

@@ -27,6 +27,11 @@ export type OpenTask = {
   numbers: number[]
   storeIds: string[]
   ownerId: string | null
+  /**
+   * A store acceptance nobody took: on the name of whoever works in the store
+   * (store-owner.ts), not taken. today | only | last, as StoreOwner.why says.
+   */
+  auto?: 'today' | 'only' | 'last'
   /** Hours since it could be done, the longest of the group. */
   waited: number
   deadline: number | null
@@ -92,15 +97,21 @@ export const worksInAdminArea = (p: Person) => hasRole(p, 'admin') || hasRole(p,
  * Who is reminded: whoever has it, else the team — Офис for labelling, packing
  * and sending (admins if there is no Офис), the store's people for accepting,
  * the admins for „Не е наред“. `deliveries` says who has the Доставки switch on.
+ * A store acceptance only on someone's name by the store rule (`auto`) still
+ * reaches the whole store: in the morning the one on shift is not known yet.
  * The CEO is never reminded as part of a team (Мира has every role on purpose,
  * and the point is that the CEO has the least work): only what is on her name.
  */
 export function recipients(t: OpenTask, people: Person[], deliveries: (p: Person) => boolean = () => true): Person[] {
   const owner = t.ownerId ? people.find(p => p.active && p.id === t.ownerId) : undefined
-  if (owner) return [owner]
+  if (owner && !t.auto) return [owner]
   const active = people.filter(p => p.active && !hasRole(p, 'ceo'))
   const admins = active.filter(p => hasRole(p, 'admin') && deliveries(p))
-  if (t.kind === 'store') return active.filter(p => !!p.store_id && t.storeIds.includes(p.store_id) && !worksInAdminArea(p))
+  if (t.kind === 'store') {
+    // Not taken, only on the name of who works there (auto): the whole store, and that person.
+    const team = active.filter(p => !!p.store_id && t.storeIds.includes(p.store_id) && !worksInAdminArea(p))
+    return owner && !team.some(p => p.id === owner.id) ? [owner, ...team] : team
+  }
   if (t.kind === 'problem') return admins
   const office = active.filter(p => hasRole(p, 'office') && deliveries(p))
   return office.length ? office : admins

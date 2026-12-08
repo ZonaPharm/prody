@@ -19,6 +19,7 @@ import {
 } from './reminders'
 import { isOverdue, manualLateText, type ManualTask } from './manual-tasks'
 import { tasksHref } from '@/lib/deliveries/notify'
+import { withStoreOwnersDb } from './store-owner-db'
 
 /**
  * Reads and writes behind the reminders (service-role client, server only):
@@ -115,8 +116,9 @@ export async function runTaskReminders(
 
   let due: OpenTask[]
   let dueManual: ManualTask[]
+  const open = await withStoreOwnersDb(admin, tasks, people, now)
   if (opts.only) {
-    due = tasks.filter(t => t.kind === opts.only!.kind && t.ref === opts.only!.ref)
+    due = open.filter(t => t.kind === opts.only!.kind && t.ref === opts.only!.ref)
     dueManual = manual.filter(t => onlyManual && t.id === opts.only!.ref)
   } else {
     const { data, error } = await admin
@@ -125,7 +127,7 @@ export async function runTaskReminders(
       .gte('reminded_at', new Date(now - 36 * 3600000).toISOString())
       .limit(5000)
     if (error) throw error
-    due = dueToday(tasks, data ?? [], now)
+    due = dueToday(open, data ?? [], now)
     const today = sofiaDay(now)
     const done = new Set((data ?? []).filter((r: any) => r.kind === 'manual' && sofiaDay(r.reminded_at) === today).map((r: any) => r.ref_id))
     dueManual = manual.filter(t => isOverdue(t, now) && !done.has(t.id))
