@@ -13,12 +13,21 @@ import { cn } from '@/lib/utils'
  * has it can let it go, and only while it is open. The CEO sees on „Развитие“
  * who let it wait; past the deadline whoever has it is reminded every morning.
  */
+/** A store acceptance on a name by the store rule, in words: „Твоя е: …“ or „За Таня: …“. */
+export const AUTO_TEXT: Record<NonNullable<TaskClaim['auto']>, (who: string | null) => string> = {
+  today: who => who ? `За ${who}: работи днес в магазина` : 'Твоя е: днес си в магазина',
+  only: who => who ? `За ${who}: продавач на магазина` : 'Твоя е: продавач си на магазина',
+  last: who => who ? `За ${who}: последно е работил в магазина` : 'Твоя е: последно ти си работил в магазина',
+}
+
 export function ClaimControl({ claim, me, className }: { claim: TaskClaim; me: string; className?: string }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const mine = !!claim.by && claim.by === me
   const other = !!claim.by && !mine
+  // Not taken, only on a name by the store rule (who works in the store): not let go.
+  const auto = claim.auto ? AUTO_TEXT[claim.auto](mine ? null : claim.byName || '—') : null
 
   async function send(take: boolean) {
     setBusy(true)
@@ -42,13 +51,18 @@ export function ClaimControl({ claim, me, className }: { claim: TaskClaim; me: s
   return (
     <div className={cn('space-y-1', className)}>
       <div className="flex flex-wrap items-center gap-2">
-        {claim.by ? (
+        {auto ? (
+          <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium',
+            mine ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-800')}>
+            <UserCheck className="h-4 w-4" />{auto}
+          </span>
+        ) : claim.by ? (
           <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium',
             mine ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-800')}>
             <UserCheck className="h-4 w-4" />Поета от {mine ? 'теб' : claim.byName || '—'}
           </span>
         ) : null}
-        {mine ? (
+        {mine && auto ? null : mine ? (
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => send(false)}>Пусни</Button>
         ) : (
           <Button type="button" variant="outline" disabled={busy} onClick={() => send(true)}

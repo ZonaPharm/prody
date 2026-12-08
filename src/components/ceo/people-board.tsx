@@ -109,6 +109,7 @@ export function PeopleBoard({ data }: { data: BriefData }) {
       <Meta>
         Плъзнете задача при друг човек, за да му я дадете (на телефона: „Премести“). Задачите от доставките отиват само при хора с подходяща роля:
         етикети и опаковане при Офис, приемане на пратка при продавачите от този магазин, проблем при администратор. Дадените с „Нова задача“ — при всеки.
+        Приемането на пратка не чака „Поемам“: стои само при този, който работи днес в магазина (или при продавача на магазина), докато някой не я поеме.
       </Meta>
       {data.tasksError && <Note tone="warn">{data.tasksError}</Note>}
       {msg && <p role={msg.ok ? 'status' : 'alert'} className={cn('text-sm', msg.ok ? 'text-emerald-700' : 'text-red-700')}>{msg.text}</p>}
@@ -195,6 +196,7 @@ function CardItem({ c, people, busy, onMove, onDragStart, onDragEnd }: {
             </p>
           )}
           {c.fixed && <p className="text-xs text-slate-500">{c.fixed}</p>}
+          {c.why && <p className="text-xs text-slate-500">{c.why}</p>}
         </div>
         {busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-slate-400" /> : c.href && (
           <Link href={c.href} aria-label={`Отвори: ${c.title}`} className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700">

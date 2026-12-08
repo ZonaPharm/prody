@@ -49,6 +49,11 @@ export type TaskClaim = {
   /** Who has it now (filled in by tasks-data.ts from task_claims). */
   by?: string | null
   byName?: string | null
+  /**
+   * A store acceptance nobody took: on this name by the store rule
+   * (src/lib/ceo/store-owner.ts), not taken; it cannot be let go.
+   */
+  auto?: 'today' | 'only' | 'last'
 }
 
 export type ClaimRow = { kind: ClaimKind; ref_id: string; user_id: string; name: string | null }
@@ -66,6 +71,17 @@ export function withClaims(tasks: Task[], rows: ClaimRow[]): Task[] {
     const r = by.get(`${t.claim.kind}:${t.claim.ref}`)
     return { ...t, claim: { ...t.claim, by: r?.user_id ?? null, byName: r ? r.name ?? '—' : null } }
   })
+}
+
+/**
+ * The store acceptances nobody took go on the name of whoever works in the
+ * store (`owner`, from the store rule), marked `auto`.
+ */
+export function withStoreOwner(tasks: Task[], owner: { id: string; name: string; why: 'today' | 'only' | 'last' } | null): Task[] {
+  if (!owner) return tasks
+  return tasks.map(t => t.claim?.kind === 'store' && !t.claim.by
+    ? { ...t, claim: { ...t.claim, by: owner.id, byName: owner.name, auto: owner.why } }
+    : t)
 }
 
 /**

@@ -1,6 +1,7 @@
 import { fetchAll } from '@/lib/fetch-all'
 import { staleByStore, type StaleRow } from '@/lib/reports/ceo-insights'
 import { readOpenTasks, readPeople, readStoreNames } from './reminders-db'
+import { withStoreOwnersDb } from './store-owner-db'
 import { lastReminders, mayTake, sofiaDay, taskLink, taskTitle, waitsFor, type OpenTask, type Person } from './reminders'
 import { actTotals, freePeople, whoDidWhat, type Act, type ActKind } from './brief'
 import { GROUP_LABEL, groupOf, type WorkGroup } from './workload'
@@ -27,6 +28,8 @@ export type BriefTask = {
   title: string
   waitsFor: string
   ownerId: string | null
+  /** On someone's name only by the store rule (store-owner.ts), not taken. */
+  auto?: OpenTask['auto']
   waited: number
   over: number | null
   deadline: number | null
@@ -85,6 +88,7 @@ function briefTask(t: OpenTask, people: Person[], stores: Record<string, string>
     title: taskTitle(t, id => stores[id] ?? 'магазин'),
     waitsFor: waitsFor(t, name),
     ownerId: t.ownerId,
+    ...(t.auto ? { auto: t.auto } : {}),
     waited: t.waited,
     over: t.over,
     deadline: t.deadline,
@@ -174,7 +178,7 @@ export async function loadBrief(admin: Admin, now = Date.now()): Promise<BriefDa
   let tasksError: string | null = null
   let reminded: ReturnType<typeof lastReminders> = {}
   try {
-    tasks = await readOpenTasks(admin, now)
+    tasks = await withStoreOwnersDb(admin, await readOpenTasks(admin, now), people, now)
     const { data, error } = await admin.from('task_reminders')
       .select('kind, ref_id, reminded_at, by_user')
       .gte('reminded_at', new Date(now - 30 * 86400000).toISOString())

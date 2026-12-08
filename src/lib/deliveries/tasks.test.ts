@@ -3,6 +3,7 @@ import {
   actionCount,
   claimRefs,
   withClaims,
+  withStoreOwner,
   adminTasks,
   collectTasks,
   driverPoolTasks,
@@ -313,5 +314,19 @@ describe('„Поемам“', () => {
     ])
     expect(out[0].claim).toEqual({ kind: 'label', ref: 'd1', by: null, byName: null })
     expect(out[1].claim).toEqual({ kind: 'label', ref: 'd2', by: 'u1', byName: 'Наси' })
+  })
+
+  it('a store acceptance nobody took goes on the name of who works in the store; a taken one stays', () => {
+    const ship = (id: string): StoreShipment => ({
+      id, number: 1, status: 'sent', boxes: null, trip_number: 1, planned_date: null, planned_time: null, driver: null,
+      lines: [{ product_id: 'p', product_name: 'А', qty: 1, plan_id: null }],
+    })
+    const tasks = withClaims(storeTasks([ship('s1'), ship('s3')], [], TODAY), [
+      { kind: 'store', ref_id: 's3', user_id: 'u9', name: 'Мира' },
+    ])
+    const out = withStoreOwner(tasks, { id: 'u1', name: 'Таня', why: 'today' })
+    expect(out[0].claim).toEqual({ kind: 'store', ref: 's1', by: 'u1', byName: 'Таня', auto: 'today' })
+    expect(out[1].claim).toEqual({ kind: 'store', ref: 's3', by: 'u9', byName: 'Мира' })
+    expect(withStoreOwner(tasks, null)).toBe(tasks)
   })
 })
