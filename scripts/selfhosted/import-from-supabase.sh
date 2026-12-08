@@ -294,6 +294,25 @@ BEGIN
   END IF;
 END
 $do$;
+-- Nor post to the real Discord channel (migration 20261219_discord_alerts).
+DO $do$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+               AND table_name = 'discord_settings' AND column_name = 'webhook_url') THEN
+    EXECUTE $q$UPDATE public.discord_settings SET webhook_url = NULL$q$;
+  END IF;
+END
+$do$;
+-- Nor print real fiscal receipts: a till opened on this copy in a store would
+-- reach that store's real fiscal device through its bridge.
+DO $do$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+               AND table_name = 'fiscal_devices' AND column_name = 'is_active') THEN
+    EXECUTE $q$UPDATE public.fiscal_devices SET is_active = false$q$;
+  END IF;
+END
+$do$;
 
 -- PostgREST caches the schema. Dropping it invalidates that cache, and until
 -- it reloads every request fails with PGRST205, which the app surfaces as an
