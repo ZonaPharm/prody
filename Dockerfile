@@ -14,12 +14,17 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 
-# Build-time args for public env vars (not secrets — these appear in browser)
-# Coolify passes these automatically from project env config
+# Build-time args for public env vars (not secrets — these appear in browser).
+# Next inlines every NEXT_PUBLIC_* at build time, so each one must be here;
+# Coolify passes them from the app's env config (mark them "Build Variable").
+# Without NEXT_PUBLIC_SITE_URL, sign-out and e-mail links fall back to the
+# Vercel address.
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+ARG NEXT_PUBLIC_SITE_URL
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
 ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
