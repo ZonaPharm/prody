@@ -18,6 +18,8 @@ export type InboxDocSummary = {
   delivery_id: string | null
   /** Prody can read this kind of file now (a Word file skipped before it could). */
   readable: boolean
+  /** Which way the goods go (null: read before 11.12, or not read yet). */
+  direction: 'in' | 'out' | 'internal' | 'unknown' | null
 }
 
 export type InboxMessageRow = {
@@ -42,6 +44,7 @@ function summary(d: any): InboxDocSummary {
     id: d.id, file_name: d.file_name, file_kind: kind, status: d.status, doc_kind: d.doc_kind, doc_number: d.doc_number,
     error: d.error, level: r?.checks ? worstLevel(r.checks) : null, delivery_id: d.delivery_id,
     readable: kind !== 'other' && !!d.storage_path,
+    direction: r?.direction?.value ?? null,
   }
 }
 

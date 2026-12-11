@@ -10,6 +10,7 @@
  *  - the price against the last delivery (more than 15 % off is amber);
  *  - the same document was not already processed.
  */
+import { documentAction, type DirectionInfo } from './direction'
 import type { Check, DocLine, MatchResult, ReadDoc } from './types'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -64,7 +65,25 @@ export function badLineMath(doc: ReadDoc): number[] {
   return out
 }
 
-export function documentChecks(doc: ReadDoc, match: MatchResult): Check[] {
+/** Checks that only mean something on a delivery (we receive the goods). */
+const DELIVERY_ONLY = new Set(['supplier', 'products', 'guessed', 'order', 'price', 'cost'])
+
+export function directionCheck(d: DirectionInfo): Check {
+  const how = d.by === 'eik' ? ' (по ЕИК)' : d.by === 'name' ? ' (по името)' : d.by === 'person' ? ' (избрано от човек)' : ''
+  if (d.value === 'in') return { key: 'direction', level: 'ok', text: `Входящ: получаваме стока${d.other ? ` от ${d.other}` : ''}${how}.` }
+  if (d.value === 'out') return { key: 'direction', level: 'warn', text: `Изходящ: ние продаваме или предаваме стока${d.other ? ` на ${d.other}` : ''}${how}. Не е доставка.` }
+  if (d.value === 'internal') return { key: 'direction', level: 'warn', text: `Документ между нашите фирми${how}. Не е доставка от доставчик.` }
+  return { key: 'direction', level: 'warn', text: 'Не е ясно дали получаваме, или ние продаваме: нито една от страните не е наша фирма. Изберете посоката.' }
+}
+
+export function documentChecks(doc: ReadDoc, match: MatchResult, direction?: DirectionInfo): Check[] {
+  const all = deliveryChecks(doc, match)
+  if (!direction) return all
+  const notDelivery = !documentAction(doc.kind, direction.value).delivery && direction.value !== 'unknown'
+  return [directionCheck(direction), ...(notDelivery ? all.filter(c => !DELIVERY_ONLY.has(c.key)) : all)]
+}
+
+function deliveryChecks(doc: ReadDoc, match: MatchResult): Check[] {
   const checks: Check[] = []
 
   // --- Sums ---------------------------------------------------------------
@@ -153,9 +172,6 @@ export function documentChecks(doc: ReadDoc, match: MatchResult): Check[] {
     checks.push({ key: 'duplicate', level: 'bad', text: `Този документ вече е обработен: ${match.duplicate_of.label}.` })
   }
 
-  if (doc.kind === 'credit_note') {
-    checks.push({ key: 'credit', level: 'warn', text: 'Това е кредитно известие: то не е доставка. Обработете го ръчно.' })
-  }
 
   return checks
 }

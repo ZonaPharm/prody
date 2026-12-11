@@ -3,6 +3,7 @@
  * the server: the screen gets only whether one is saved (tested in settings.test.ts).
  */
 import { z } from 'zod'
+import { ownCompanies, type OwnCompany } from './direction'
 
 export const DEFAULT_IMAP = { imap_host: 'zonapharm.com', imap_port: 993, imap_secure: true, folder: 'INBOX' }
 
@@ -17,6 +18,8 @@ export type InboxSettingsRow = {
   folder: string
   only_known: boolean
   skipped_senders: SkippedSender[] | null
+  /** Our own companies: a document where one of them buys is a delivery. */
+  own_companies?: OwnCompany[] | null
   uid_validity: number | null
   last_uid: number
   last_check_at: string | null
@@ -38,6 +41,10 @@ export const inboxSettingsSchema = z.object({
   imap_pass: z.string().max(500).optional().default(''),
   folder: z.string().trim().min(1).max(200).optional().default('INBOX'),
   only_known: z.boolean(),
+  own_companies: z.array(z.object({
+    name: z.string().trim().max(200),
+    eik: z.string().trim().max(20).nullable().optional(),
+  })).max(20).optional(),
 })
 export type InboxSettingsInput = z.infer<typeof inboxSettingsSchema>
 
@@ -55,6 +62,7 @@ export function publicInboxSettings(row: Partial<InboxSettingsRow> | null) {
     folder: r.folder ?? DEFAULT_IMAP.folder,
     only_known: r.only_known ?? false,
     skipped_senders: (r.skipped_senders ?? []).slice(0, 30),
+    own_companies: ownCompanies(r.own_companies),
     last_check_at: r.last_check_at ?? null,
     last_check_ok: r.last_check_ok ?? null,
     last_check_error: r.last_check_error ?? null,
@@ -74,6 +82,7 @@ export function inboxSettingsUpdate(input: InboxSettingsInput, previous: Partial
     folder: input.folder || 'INBOX',
     only_known: input.only_known,
   }
+  if (input.own_companies) out.own_companies = ownCompanies(input.own_companies)
   if (input.imap_pass) out.imap_pass = input.imap_pass
   // Another mailbox (or folder): start afresh, from the last few days.
   if (previous && (previous.imap_host !== out.imap_host || previous.imap_user !== out.imap_user || previous.folder !== out.folder)) {

@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS public.inbox_settings (
   updated_at       timestamptz NOT NULL DEFAULT now(),
   updated_by       uuid REFERENCES public.users(id)
 );
+-- Нашите фирми [{name, eik}]: наша фирма купува = доставка; наша фирма продава =
+-- изходящ документ, без доставка (Владимир, 11.12: „получаваме ли, продаваме ли“).
+ALTER TABLE public.inbox_settings ADD COLUMN IF NOT EXISTS own_companies jsonb NOT NULL DEFAULT '[]'::jsonb;
 INSERT INTO public.inbox_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.inbox_messages (

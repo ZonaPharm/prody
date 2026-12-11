@@ -77,6 +77,8 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       inbox_sender_removed: '📧 Махнат подател',
       inbox_settings_update: '📧 Настройки на входящия мейл',
       inbox_hint_saved: '📧 Указание за AI към доставчик',
+      inbox_direction_set: '📧 Посока на входящ документ',
+      inbox_kind_set: '📧 Вид на входящ документ',
       delivery_draft_created: '📝 Нова доставка (чернова)',
       delivery_plan_changed: '📊 Променено разпределение на ред',
       shipment_packed: '📦 Опакована пратка',

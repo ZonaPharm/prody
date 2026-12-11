@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Loader2, Plug, Plus, Save, X } from 'lucide-react'
+import { Loader2, Plug, Plus, Save, Trash2, X } from 'lucide-react'
 import { Empty, Hint, Meta, Note } from '@/components/ui/text'
 import { SupplierSelect, type SupplierOption } from '@/components/deliveries/supplier-select'
 import type { PublicInboxSettings } from '@/lib/inbox/settings'
@@ -30,6 +30,7 @@ export function InboxSettings() {
   const [msg, setMsg] = useState<{ tone: 'success' | 'danger' | 'info'; text: string } | null>(null)
   const [newEmail, setNewEmail] = useState('')
   const [newSupplier, setNewSupplier] = useState<string | null>(null)
+  const [ownSuggest, setOwnSuggest] = useState<{ name: string; eik: string }[]>([])
 
   const load = useCallback(async () => {
     const res = await fetch('/api/inbox/settings')
@@ -38,6 +39,7 @@ export function InboxSettings() {
     setS(data.settings)
     setSenders(data.senders)
     setSuppliers(data.suppliers)
+    setOwnSuggest(data.own_suggestions ?? [])
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -160,6 +162,35 @@ export function InboxSettings() {
               <Meta as="span" className="block">Без отметка се взима всяко писмо и прикачените му документи отиват към AI. С отметка другите писма не се отварят и не се пазят (за лична поща).</Meta>
             </span>
           </label>
+
+          <div className="space-y-2 rounded-md border bg-slate-50 p-3" data-testid="own-companies">
+            <div>
+              <div className="text-sm font-medium">Нашите фирми</div>
+              <Meta>По тях Prody разбира посоката на документа: ако наша фирма купува, това е доставка; ако наша фирма продава или предава, документът е изходящ и от него не се прави доставка.</Meta>
+            </div>
+            {s.own_companies.map((o, i) => (
+              <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_10rem_auto]">
+                <Input aria-label="Име на фирмата" placeholder="Име, напр. Зона Фарма ЕООД" value={o.name}
+                  onChange={e => change({ own_companies: s.own_companies.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                <Input aria-label="ЕИК" placeholder="ЕИК" inputMode="numeric" value={o.eik ?? ''}
+                  onChange={e => change({ own_companies: s.own_companies.map((x, j) => (j === i ? { ...x, eik: e.target.value } : x)) })} />
+                <Button variant="ghost" size="sm" aria-label="Махни фирмата" onClick={() => change({ own_companies: s.own_companies.filter((_, j) => j !== i) })}>
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => change({ own_companies: [...s.own_companies, { name: '', eik: '' }] })}>
+                <Plus className="mr-1.5 h-4 w-4" />Добави фирма
+              </Button>
+              {ownSuggest.filter(o => !s.own_companies.some(x => x.eik === o.eik)).map(o => (
+                <Button key={o.eik} variant="outline" size="sm" onClick={() => change({ own_companies: [...s.own_companies, o] })}>
+                  <Plus className="mr-1.5 h-4 w-4" />{o.name}, {o.eik}
+                </Button>
+              ))}
+            </div>
+            {ownSuggest.some(o => !s.own_companies.some(x => x.eik === o.eik)) && <Meta>Предложенията са от прочетените документи, където фирмата прилича на „Зона Фарм“.</Meta>}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={save} disabled={busy !== '' || !dirty}>

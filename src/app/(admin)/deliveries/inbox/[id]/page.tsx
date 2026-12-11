@@ -27,7 +27,7 @@ export default async function InboxMessagePage({ params }: { params: Promise<{ i
   const busy = documents.some((d: any) => d.status === 'waiting' || d.status === 'reading')
 
   return (
-    <div className="max-w-6xl space-y-4">
+    <div className="max-w-[1800px] space-y-4">
       <PageHeader
         back={<Button asChild variant="ghost" size="icon"><Link href="/deliveries/inbox" aria-label="Назад към входящите"><ArrowLeft className="h-4 w-4" /></Link></Button>}
         title={message.subject || '(без тема)'}

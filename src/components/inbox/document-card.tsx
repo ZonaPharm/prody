@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Image as ImageIcon, Loader2, OctagonAlert, PackageCheck, RotateCcw, Check } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, ExternalLink, FileText, Image as ImageIcon, Loader2, OctagonAlert, PackageCheck, RotateCcw, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -16,8 +16,10 @@ import { NewProductDialog } from '@/components/deliveries/new-product-dialog'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
 import { formatOrderNumber } from '@/lib/supplier-orders/format'
 import { sofiaDate } from '@/lib/date-utils'
-import { DOC_KIND_LABEL, type Check as DocCheck, type DocKind, type MatchedLine, type StoredResult } from '@/lib/inbox/types'
+import { DOC_KINDS, DELIVERY_KINDS, DOC_KIND_LABEL, type Check as DocCheck, type DocKind, type MatchedLine, type StoredResult } from '@/lib/inbox/types'
 import { lineNet } from '@/lib/inbox/checks'
+import { DocumentViewer, type ViewerTab } from '@/components/inbox/document-viewer'
+import { DIRECTION_LABEL, documentAction, type Direction } from '@/lib/inbox/direction'
 
 type Order = { id: string; number: number; status: string; created_at: string; delivery_id: string | null; supplier_id: string }
 type Line = {
@@ -93,6 +95,11 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
   const [hintSaved, setHintSaved] = useState('')
   const [busy, setBusy] = useState<string>('')
   const [error, setError] = useState('')
+  // Side-by-side view: what is pointed at on the right is marked in the document on the left.
+  const [terms, setTerms] = useState<string[]>([])
+  const canShowFile = !!doc.storage_path && (doc.file_kind === 'pdf' || doc.file_kind === 'image')
+  const [viewTab, setViewTab] = useState<ViewerTab>(canShowFile ? 'file' : 'text')
+  const [pane, setPane] = useState<'read' | 'doc'>('read')
 
   // The server re-read the document (refresh): take the new result.
   useEffect(() => {
@@ -158,6 +165,43 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
     if (await post('/api/inbox/hints', { supplier_id: supplierId, hint }, 'hint')) setHintSaved(hint)
   }
 
+  // Documents read before 11.12 have no direction: they were all taken as deliveries.
+  const dir: Direction = result?.direction?.value ?? 'in'
+  const kind = (result?.doc.kind ?? 'other') as DocKind
+  const action = documentAction(kind, dir)
+  const isDelivery = action.delivery
+  // The delivery form shows for goods we (may) receive; other documents show their lines only.
+  const showForm = (dir === 'in' || dir === 'unknown') && (DELIVERY_KINDS as readonly string[]).includes(kind)
+  async function setKind(value: DocKind) {
+    if (value === kind) return
+    const data = await post(`/api/inbox/documents/${doc.id}`, { action: 'kind', value }, 'kind')
+    if (data?.result) {
+      setResult(data.result)
+      setLines(linesFrom(data.result))
+      setSupplierId(data.result.match.supplier?.id ?? null)
+      setOrderId(data.result.match.order?.id ?? null)
+    }
+  }
+  async function setDirection(value: Exclude<Direction, 'unknown'>) {
+    if (value === dir && result?.direction?.by === 'person') return
+    const data = await post(`/api/inbox/documents/${doc.id}`, { action: 'direction', value }, 'direction')
+    if (data?.result) {
+      setResult(data.result)
+      setLines(linesFrom(data.result))
+      setSupplierId(data.result.match.supplier?.id ?? null)
+      setOrderId(data.result.match.order?.id ?? null)
+    }
+  }
+
+  const sourceText = result?.source?.text ?? null
+  const hasViewer = doc.status === 'read' && !!result && (canShowFile || !!sourceText)
+  const lineTerms = (d: { name: string; code: string | null; barcode: string | null }) => [d.name, d.code, d.barcode].filter((t): t is string => !!t)
+  /** Points at a value: marks it in the text; a click also opens the text. */
+  const pointAt = (t: (string | null | undefined)[], open = false) => {
+    setTerms(t.filter((x): x is string => !!x && x.trim().length >= 2))
+    if (open && sourceText) { setViewTab('text'); setPane('doc') }
+  }
+
   const chosen = lines.filter(l => l.include)
   const problems: string[] = []
   if (!supplierId) problems.push('Изберете доставчик.')
@@ -186,10 +230,25 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
   const total = chosen.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unit_cost.replace(',', '.')) || 0), 0)
 
   return (
-    <section className="space-y-4 rounded-lg border bg-white p-4" data-testid="inbox-document">
+    <section className="rounded-lg border bg-white p-4" data-testid="inbox-document">
+      {hasViewer && (
+        <div className="mb-3 inline-flex rounded-md border bg-white p-0.5 xl:hidden" role="tablist" aria-label="Изглед">
+          <button type="button" role="tab" aria-selected={pane === 'read'} onClick={() => setPane('read')}
+            className={cn('rounded px-3 py-1 text-sm', pane === 'read' ? 'bg-slate-900 text-white' : 'text-slate-700')}>Разчетено</button>
+          <button type="button" role="tab" aria-selected={pane === 'doc'} onClick={() => setPane('doc')}
+            className={cn('rounded px-3 py-1 text-sm', pane === 'doc' ? 'bg-slate-900 text-white' : 'text-slate-700')}>Документът</button>
+        </div>
+      )}
+      <div className={cn(hasViewer && 'xl:grid xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] xl:gap-5')}>
+      {hasViewer && (
+        <DocumentViewer docId={doc.id} fileKind={doc.file_kind} hasFile={!!doc.storage_path} text={sourceText} terms={terms}
+          tab={viewTab} onTab={setViewTab}
+          className={cn('xl:sticky xl:top-4 xl:self-start', pane === 'doc' ? '' : 'hidden xl:flex')} />
+      )}
+      <div className={cn('min-w-0 space-y-4', hasViewer && pane === 'doc' && 'hidden xl:block')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-slate-900">
+          <h2 className="text-lg font-semibold text-slate-900" onMouseEnter={() => pointAt([result?.doc.number, result?.doc.date ? result.doc.date.split('-').reverse().join('.') : null])}>
             {kindLabel}{result?.doc.number ? ` № ${result.doc.number}` : ''}{result?.doc.date ? ` от ${/^\d{4}-\d{2}-\d{2}$/.test(result.doc.date) ? result.doc.date.split('-').reverse().join('.') : result.doc.date}` : ''}
           </h2>
           <Meta className="break-all">
@@ -237,7 +296,48 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
         <>
           <ul className="space-y-1">{result.checks.map(c => <CheckRow key={c.key} c={c} />)}</ul>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="space-y-1.5 rounded-md border bg-slate-50 p-3" data-testid="inbox-direction">
+            <div className="flex flex-wrap items-center gap-2">
+              <SectionTitle className="text-sm">Вид</SectionTitle>
+              <select className="h-9 rounded-md border bg-white px-2 text-sm" value={kind} disabled={!!busy}
+                onChange={e => setKind(e.target.value as DocKind)} aria-label="Вид на документа">
+                {DOC_KINDS.map(k => <option key={k} value={k}>{DOC_KIND_LABEL[k]}</option>)}
+              </select>
+              {result.kind_by === 'person' && <Meta as="span">избран от човек</Meta>}
+            </div>
+            <SectionTitle className="text-sm">Посока на стоката</SectionTitle>
+            <div className="flex flex-wrap gap-2">
+              {([
+                ['in', ArrowDownToLine],
+                ['out', ArrowUpFromLine],
+                ['internal', ArrowLeftRight],
+              ] as const).map(([value, Icon]) => (
+                <Button key={value} type="button" size="sm" variant={dir === value ? 'default' : 'outline'} disabled={!!busy}
+                  aria-pressed={dir === value} onClick={() => setDirection(value)}>
+                  {busy === 'direction' && dir !== value ? null : <Icon className="mr-1.5 h-4 w-4" />}{DIRECTION_LABEL[value]}
+                </Button>
+              ))}
+            </div>
+            <Meta>
+              Продава / предава:{' '}
+              <button type="button" className="underline decoration-dotted underline-offset-2" onMouseEnter={() => pointAt([result.doc.supplier.name, result.doc.supplier.eik, result.doc.supplier.vat_number])} onClick={() => pointAt([result.doc.supplier.name, result.doc.supplier.eik, result.doc.supplier.vat_number], true)}>
+                {result.doc.supplier.name ?? '—'}{result.doc.supplier.eik ? ` (ЕИК ${result.doc.supplier.eik})` : ''}
+              </button>
+              {' · '}Купува / получава:{' '}
+              <button type="button" className="underline decoration-dotted underline-offset-2" onMouseEnter={() => pointAt([result.doc.buyer.name, result.doc.buyer.eik, result.doc.buyer.vat_number])} onClick={() => pointAt([result.doc.buyer.name, result.doc.buyer.eik, result.doc.buyer.vat_number], true)}>
+                {result.doc.buyer.name ?? '—'}{result.doc.buyer.eik ? ` (ЕИК ${result.doc.buyer.eik})` : ''}
+              </button>
+            </Meta>
+            <Note tone={isDelivery ? 'success' : dir === 'unknown' ? 'warn' : 'info'} small>
+              <span className="font-medium">Какво прави Prody: </span>{action.text}
+              {dir === 'unknown' ? ' Нашите фирми се въвеждат в Настройки → Входящ мейл.' : ''}
+            </Note>
+          </div>
+
+          {showForm ? (
+            <>
+
+          <div className={cn('grid grid-cols-1 gap-3 md:grid-cols-3', hasViewer && 'xl:grid-cols-1 2xl:grid-cols-3')}>
             <div className="space-y-1">
               <SectionTitle className="text-sm">Доставчик</SectionTitle>
               <SupplierSelect value={supplierId} suppliers={suppliers} disabled={!!busy}
@@ -272,11 +372,13 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
                 const jump = l.last_cost && Number.isFinite(cost) && Math.abs(cost - l.last_cost) / l.last_cost > 0.15
                 const qtyDiff = l.ordered != null && Number(l.quantity) !== l.ordered
                 return (
-                  <li key={l.index} className={cn('grid grid-cols-1 gap-2 p-3 lg:grid-cols-[1.4fr_1.6fr_auto]', !l.include && 'opacity-50')}>
+                  <li key={l.index} onMouseEnter={() => pointAt(lineTerms(d))}
+                    className={cn('grid grid-cols-1 gap-2 p-3 lg:grid-cols-[1.4fr_1.6fr_auto]', hasViewer && 'xl:grid-cols-1 2xl:grid-cols-[1.4fr_1.6fr_auto]', !l.include && 'opacity-50')}>
                     <div className="flex min-w-0 items-start gap-2">
                       <Checkbox className="mt-1" checked={l.include} onCheckedChange={v => set(l.index, { include: v === true })} aria-label="Включи реда" />
                       <div className="min-w-0">
-                        <p className="break-words text-sm font-medium text-slate-900">{l.index + 1}. {d.name || '(без име)'}</p>
+                        <button type="button" className="break-words text-left text-sm font-medium text-slate-900 hover:underline" title="Покажи в документа"
+                          onClick={() => pointAt(lineTerms(d), true)}>{l.index + 1}. {d.name || '(без име)'}</button>
                         <Meta>
                           {[d.code && `код ${d.code}`, d.barcode && `баркод ${d.barcode}`].filter(Boolean).join(' · ')}
                           {(d.code || d.barcode) ? ' · ' : ''}
@@ -349,19 +451,40 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
               <span>Запомни, че {senderEmail} е {supplierName ?? 'този доставчик'}</span>
             </label>
           )}
+            </>
+          ) : (
+            <div className="space-y-1.5">
+              <SectionTitle className="text-sm">Редове {result.doc.lines.length ? <Meta as="span">{result.doc.lines.length}</Meta> : null}</SectionTitle>
+              {result.doc.lines.length ? (
+                <ul className="divide-y rounded-md border text-sm">
+                  {result.doc.lines.map((l, i) => (
+                    <li key={i} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 px-3 py-2" onMouseEnter={() => pointAt(lineTerms(l))}>
+                      <button type="button" className="min-w-0 break-words text-left hover:underline" title="Покажи в документа" onClick={() => pointAt(lineTerms(l), true)}>{i + 1}. {l.name}</button>
+                      <span className="whitespace-nowrap text-slate-600">{l.quantity ?? '?'} {l.unit ?? 'бр.'}{l.unit_price != null ? ` × ${l.unit_price.toFixed(2).replace('.', ',')} без ДДС` : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <Meta>Няма редове със стока.</Meta>}
+              <Meta>Документът остава тук за справка; натиснете „Готово“, когато е обработен.</Meta>
+            </div>
+          )}
 
           {error && <Note tone="danger">{error}</Note>}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={makeDelivery} disabled={!!busy || result.doc.kind === 'credit_note'}>
-              {busy === 'delivery' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PackageCheck className="mr-2 h-4 w-4" />}Направи доставка (чернова)
-            </Button>
+            {isDelivery && (
+              <Button onClick={makeDelivery} disabled={!!busy || result.doc.kind === 'credit_note'}>
+                {busy === 'delivery' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PackageCheck className="mr-2 h-4 w-4" />}Направи доставка (чернова)
+              </Button>
+            )}
             <Button variant="outline" onClick={() => reread(false)} disabled={!!busy}>{busy === 'reread' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Прочети отново</Button>
             {isPdf && <Button variant="outline" onClick={() => reread(true)} disabled={!!busy}>{busy === 'image' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImageIcon className="mr-2 h-4 w-4" />}Прочети като снимка</Button>}
-            <Button variant="ghost" onClick={markDone} disabled={!!busy}><Check className="mr-2 h-4 w-4" />Готово, без доставка</Button>
+            <Button variant={isDelivery ? 'ghost' : 'default'} onClick={markDone} disabled={!!busy}><Check className="mr-2 h-4 w-4" />{isDelivery ? 'Готово, без доставка' : 'Готово'}</Button>
           </div>
-          <Meta><FileText className="mr-1 inline h-3.5 w-3.5" />Черновата се отваря в Доставки: там проверявате разпределението и натискате „Запиши и приеми“.</Meta>
+          {isDelivery && <Meta><FileText className="mr-1 inline h-3.5 w-3.5" />Черновата се отваря в Доставки: там проверявате разпределението и натискате „Запиши и приеми“.</Meta>}
         </>
       )}
+      </div>
+      </div>
     </section>
   )
 }

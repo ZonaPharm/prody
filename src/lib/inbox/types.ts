@@ -3,8 +3,9 @@
  * and what Prody found for it in its own data. Stored in inbox_documents.result.
  */
 import { z } from 'zod'
+import type { DirectionInfo } from './direction'
 
-export const DOC_KINDS = ['invoice', 'delivery_note', 'handover', 'credit_note', 'other'] as const
+export const DOC_KINDS = ['invoice', 'delivery_note', 'handover', 'credit_note', 'proforma', 'order', 'other'] as const
 export type DocKind = (typeof DOC_KINDS)[number]
 
 export const DOC_KIND_LABEL: Record<DocKind, string> = {
@@ -12,8 +13,13 @@ export const DOC_KIND_LABEL: Record<DocKind, string> = {
   delivery_note: 'Стокова разписка',
   handover: 'Приемо-предавателен протокол',
   credit_note: 'Кредитно известие',
+  proforma: 'Проформа фактура',
+  order: 'Поръчка / възлагателно писмо',
   other: 'Друг документ',
 }
+
+/** Kinds that bring goods: only these, received by us, become a delivery. */
+export const DELIVERY_KINDS: readonly DocKind[] = ['invoice', 'delivery_note', 'handover']
 
 const num = z.preprocess(v => {
   if (v === null || v === undefined || v === '') return null
@@ -105,7 +111,17 @@ export type MatchResult = {
 
 export type Check = { key: string; level: 'ok' | 'warn' | 'bad'; text: string }
 
-export type StoredResult = { doc: ReadDoc; match: MatchResult; checks: Check[] }
+export type StoredResult = {
+  doc: ReadDoc
+  match: MatchResult
+  checks: Check[]
+  /** Which way the goods go; missing on documents read before 11.12 (taken as a delivery). */
+  direction?: DirectionInfo
+  /** The kind was set by a person (kept when the document is read again). */
+  kind_by?: 'person'
+  /** The text the document was read from (PDF text, XML, Word, Excel), for the side-by-side view. */
+  source?: { text: string }
+}
 
 /** A document number for comparing: no spaces, no leading zeros. */
 export function docKey(line: Pick<DocLine, 'code' | 'barcode' | 'name'>): string[] {
@@ -125,4 +141,12 @@ export function normalizeDocNumber(n: string | null | undefined): string {
 export function cleanEik(v: string | null | undefined): string | null {
   const d = String(v ?? '').replace(/^\s*(BG|БГ)/i, '').replace(/\D/g, '')
   return /^\d{9}(\d{4})?$/.test(d) ? d : null
+}
+
+const LEGAL = new Set(['еоод', 'оод', 'ад', 'еад', 'ет', 'сд', 'кд', 'ltd', 'eood', 'ood', 'ead', 'ad', 'gmbh', 'llc'])
+
+/** A company name for comparing: lower case, no legal form, no quotes. */
+export function normName(v: string | null | undefined): string {
+  // \b does not see Cyrillic letters: split into words instead.
+  return String(v ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !LEGAL.has(w)).join(' ')
 }

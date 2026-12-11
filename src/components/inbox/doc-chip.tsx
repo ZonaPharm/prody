@@ -31,6 +31,9 @@ export function DocChip({ doc }: { doc: InboxDocSummary }) {
     <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs', tone)}>
       <Icon className={cn('h-3.5 w-3.5 shrink-0', doc.status === 'reading' || doc.status === 'waiting' ? 'animate-spin' : '')} />
       <span className="truncate">{label}{doc.doc_number ? ` № ${doc.doc_number}` : ''}</span>
+      {doc.direction && doc.direction !== 'in' && doc.status !== 'done' && (
+        <span className="shrink-0 font-medium">· {doc.direction === 'out' ? 'изходящ' : doc.direction === 'internal' ? 'между нашите фирми' : 'посока?'}</span>
+      )}
       <span className="shrink-0 opacity-75">· {state}</span>
     </span>
   )

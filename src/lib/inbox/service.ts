@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fileKind, readDocument, storedKind, unreadableText, type SupplierHints } from './read'
 import { matchDocument } from './match'
 import { documentChecks } from './checks'
+import { chosenDirection, documentDirection, ownCompanies, type Direction } from './direction'
 import { imapErrorText, messagesFrom, pollMailbox, type MailMessage } from './imap'
 import { inboxReady, mergeSkipped, type InboxSettingsRow } from './settings'
 import type { ReadDoc, StoredResult } from './types'
@@ -180,9 +181,52 @@ async function claimNext(db: Db): Promise<any | null> {
 }
 
 /** Matches and checks a read document (also after a person picks the supplier or the order). */
-export async function evaluate(db: Db, doc: ReadDoc, ctx: { documentId: string; senderEmail: string | null; supplierId?: string | null; orderId?: string | null }): Promise<StoredResult> {
-  const match = await matchDocument(db, doc, { senderEmail: ctx.senderEmail, documentId: ctx.documentId, supplierId: ctx.supplierId, orderId: ctx.orderId })
-  return { doc, match, checks: documentChecks(doc, match) }
+export async function evaluate(db: Db, doc: ReadDoc, ctx: {
+  documentId: string; senderEmail: string | null; supplierId?: string | null; orderId?: string | null; direction?: Direction | null
+  /** Carried over from the stored result: the source text and a kind a person set. */
+  keep?: Pick<StoredResult, 'source' | 'kind_by'> | null
+}): Promise<StoredResult> {
+  const settings = await loadSettings(db)
+  const own = ownCompanies(settings?.own_companies)
+  const direction = ctx.direction ? chosenDirection(ctx.direction, doc, own) : documentDirection(doc, own)
+  // Not a delivery: no supplier or order to look for (the „supplier“ on it is us).
+  const notDelivery = direction.value === 'out' || direction.value === 'internal'
+  const match = await matchDocument(db, doc, {
+    senderEmail: notDelivery ? null : ctx.senderEmail,
+    documentId: ctx.documentId,
+    supplierId: notDelivery ? null : ctx.supplierId,
+    orderId: notDelivery ? null : ctx.orderId,
+    notDelivery,
+  })
+  const out: StoredResult = { doc, match, checks: documentChecks(doc, match, direction), direction }
+  if (ctx.keep?.source) out.source = ctx.keep.source
+  if (ctx.keep?.kind_by) out.kind_by = ctx.keep.kind_by
+  return out
+}
+
+/**
+ * Our companies changed (Настройки): the open documents get their direction and
+ * checks again. A direction a person chose stays. Up to 200, newest first.
+ */
+export async function reevaluateOpen(db: Db): Promise<number> {
+  const { data } = await (db.from('inbox_documents') as any)
+    .select('id, result, supplier_id, supplier_order_id, message:inbox_messages(from_email)')
+    .eq('status', 'read').not('result', 'is', null)
+    .order('created_at', { ascending: false }).limit(200)
+  let n = 0
+  for (const row of data ?? []) {
+    const message = Array.isArray(row.message) ? row.message[0] : row.message
+    const person = row.result.direction?.by === 'person' ? row.result.direction.value : null
+    const result = await evaluate(db, row.result.doc, {
+      documentId: row.id, senderEmail: message?.from_email ?? null,
+      supplierId: row.result.match?.supplier?.id ?? null, orderId: row.result.match?.order?.id ?? null, direction: person, keep: row.result,
+    })
+    await (db.from('inbox_documents') as any).update({
+      result, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
+    }).eq('id', row.id).eq('status', 'read')
+    n++
+  }
+  return n
 }
 
 function docDate(v: string | null): string | null {
@@ -213,7 +257,14 @@ export async function readClaimed(db: Db, row: any, opts: { asImage?: boolean } 
   const out = await readDocument(row.file_name, row.mime ?? '', bytes, { ...opts, hints: await supplierHints(db, row.supplier_id ?? message?.supplier_id ?? null) })
   if (!out.ok) { await fail(out.error, out.costUsd); return }
 
-  const result = await evaluate(db, out.doc, { documentId: row.id, senderEmail: message?.from_email ?? null, supplierId: row.supplier_id ?? message?.supplier_id ?? null })
+  // A direction a person chose is kept when the document is read again.
+  const person = row.result?.direction?.by === 'person' ? row.result.direction.value : null
+  // So is a kind a person chose.
+  if (row.result?.kind_by === 'person' && row.result.doc?.kind) out.doc.kind = row.result.doc.kind
+  const result = await evaluate(db, out.doc, {
+    documentId: row.id, senderEmail: message?.from_email ?? null, supplierId: row.supplier_id ?? message?.supplier_id ?? null, direction: person,
+    keep: { source: out.text ? { text: out.text } : undefined, kind_by: row.result?.kind_by },
+  })
   await (db.from('inbox_documents') as any).update({
     status: 'read',
     read_by: out.by,

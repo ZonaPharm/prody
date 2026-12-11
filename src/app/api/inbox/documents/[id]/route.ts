@@ -5,6 +5,7 @@ import { deliveriesGate, isUuid, parseBody } from '@/lib/deliveries/api'
 import { logAction } from '@/lib/audit'
 import { evaluate, rereadDocument } from '@/lib/inbox/service'
 import { closeMessageIfDone } from '@/lib/inbox/to-delivery'
+import { DOC_KINDS } from '@/lib/inbox/types'
 
 export const maxDuration = 300
 
@@ -15,6 +16,10 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('match'), supplier_id: z.guid().nullable(), order_id: z.guid().nullable() }),
   // Nothing to do in Prody (a protocol for the file, a credit note): done without a delivery.
   z.object({ action: z.literal('done') }),
+  // Which way the goods go, set by a person (Prody found it wrong or could not tell).
+  z.object({ action: z.literal('direction'), value: z.enum(['in', 'out', 'internal']) }),
+  // The kind of document, set by a person: it decides what Prody does with it.
+  z.object({ action: z.literal('kind'), value: z.enum(DOC_KINDS) }),
   z.object({ action: z.literal('reopen') }),
 ])
 
@@ -39,10 +44,38 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (a.action === 'match') {
     if (row.status !== 'read' || !row.result) return NextResponse.json({ error: 'Документът още не е прочетен' }, { status: 409 })
     const message = Array.isArray(row.message) ? row.message[0] : row.message
-    const result = await evaluate(db, row.result.doc, { documentId: id, senderEmail: message?.from_email ?? null, supplierId: a.supplier_id, orderId: a.order_id })
+    const person = row.result.direction?.by === 'person' ? row.result.direction.value : null
+    const result = await evaluate(db, row.result.doc, { documentId: id, senderEmail: message?.from_email ?? null, supplierId: a.supplier_id, orderId: a.order_id, direction: person, keep: row.result })
     await (db.from('inbox_documents') as any).update({
       result, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
     }).eq('id', id)
+    return NextResponse.json({ ok: true, result })
+  }
+
+  if (a.action === 'direction') {
+    if (row.status !== 'read' || !row.result) return NextResponse.json({ error: 'Документът още не е прочетен' }, { status: 409 })
+    const message = Array.isArray(row.message) ? row.message[0] : row.message
+    const result = await evaluate(db, row.result.doc, { documentId: id, senderEmail: message?.from_email ?? null, direction: a.value, keep: row.result })
+    await (db.from('inbox_documents') as any).update({
+      result, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
+    }).eq('id', id)
+    await logAction({ action: 'inbox_direction_set', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: `${row.doc_number ?? ''} → ${a.value}` })
+    return NextResponse.json({ ok: true, result })
+  }
+
+  if (a.action === 'kind') {
+    if (row.status !== 'read' || !row.result) return NextResponse.json({ error: 'Документът още не е прочетен' }, { status: 409 })
+    const message = Array.isArray(row.message) ? row.message[0] : row.message
+    const person = row.result.direction?.by === 'person' ? row.result.direction.value : null
+    const result = await evaluate(db, { ...row.result.doc, kind: a.value }, {
+      documentId: id, senderEmail: message?.from_email ?? null,
+      supplierId: row.result.match?.supplier?.id ?? null, orderId: row.result.match?.order?.id ?? null, direction: person,
+      keep: { source: row.result.source, kind_by: 'person' },
+    })
+    await (db.from('inbox_documents') as any).update({
+      result, doc_kind: a.value, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
+    }).eq('id', id)
+    await logAction({ action: 'inbox_kind_set', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: `${row.doc_number ?? ''} → ${a.value}` })
     return NextResponse.json({ ok: true, result })
   }
 

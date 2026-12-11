@@ -9,19 +9,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchByIds } from '@/lib/fetch-all'
 import { keyWords } from '@/lib/assistant/actions'
-import { cleanEik, docKey, normalizeDocNumber, type MatchResult, type MatchedLine, type ReadDoc } from './types'
+import { cleanEik, docKey, normName, normalizeDocNumber, type MatchResult, type MatchedLine, type ReadDoc } from './types'
 import { documentVatRate, unitCostWithVat } from './checks'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
 
 type Db = SupabaseClient<any, any, any>
 
-const LEGAL = new Set(['еоод', 'оод', 'ад', 'еад', 'ет', 'сд', 'кд', 'ltd', 'eood', 'ood', 'ead', 'ad', 'gmbh', 'llc'])
-
-/** A company name for comparing: lower case, no legal form, no quotes. */
-export function normName(v: string | null | undefined): string {
-  // \b does not see Cyrillic letters: split into words instead.
-  return String(v ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !LEGAL.has(w)).join(' ')
-}
+export { normName }
 
 /** Words of a product name for comparing (3+ letters, or numbers with a unit). */
 export function nameWords(v: string): Set<string> {
@@ -73,14 +67,15 @@ export async function findSupplier(db: Db, doc: ReadDoc, senderEmail: string | n
 type Product = { id: string; name: string; barcode: string | null; internal_barcode: string | null; cost_price: number | null }
 const COLS = 'id, name, barcode, internal_barcode, cost_price'
 
-export async function matchDocument(db: Db, doc: ReadDoc, opts: { senderEmail: string | null; documentId?: string | null; supplierId?: string | null; orderId?: string | null } ): Promise<MatchResult> {
+export async function matchDocument(db: Db, doc: ReadDoc, opts: { senderEmail: string | null; documentId?: string | null; supplierId?: string | null; orderId?: string | null; notDelivery?: boolean } ): Promise<MatchResult> {
   // A supplier chosen by a person wins over what was found.
   let supplier: MatchResult['supplier'] = null
   if (opts.supplierId) {
     const { data } = await (db.from('suppliers') as any).select('id, name, eik').eq('id', opts.supplierId).maybeSingle()
     if (data) supplier = { ...data, by: (data.eik && data.eik === cleanEik(doc.supplier.eik ?? doc.supplier.vat_number)) ? 'eik' : 'sender' }
   }
-  if (!supplier) supplier = await findSupplier(db, doc, opts.senderEmail)
+  // On our own outgoing document the „supplier“ is us: there is none to find.
+  if (!supplier && !opts.notDelivery) supplier = await findSupplier(db, doc, opts.senderEmail)
 
   const lines: MatchedLine[] = doc.lines.map((_, index) => ({
     index, product_id: null, product_name: null, match: 'none', candidates: [], last_cost: null, unit_cost: null, ordered_qty: null,

@@ -12,7 +12,7 @@ import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { logAction } from '@/lib/audit'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
-import { docKey, cleanEik, type StoredResult } from './types'
+import { docKey, cleanEik, DELIVERY_KINDS, type StoredResult } from './types'
 
 type Db = SupabaseClient<any, any, any>
 
@@ -88,6 +88,11 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
   if (row.status === 'done') return { ok: false, error: 'От този документ вече е направена доставка или е отбелязан като готов.', status: 409 }
   if (row.status !== 'read' || !row.result) return { ok: false, error: 'Документът още не е прочетен.', status: 409 }
   const result = row.result as StoredResult
+  // Only a document where we receive the goods becomes a delivery.
+  const dir = result.direction?.value
+  if (dir === 'out' || dir === 'internal') return { ok: false, error: 'Този документ не е за получена стока (изходящ или между нашите фирми): от него не се прави доставка.', status: 409 }
+  if (dir === 'unknown') return { ok: false, error: 'Първо изберете посоката: получаваме ли стоката, или ние я продаваме.', status: 409 }
+  if (!(DELIVERY_KINDS as readonly string[]).includes(result.doc.kind)) return { ok: false, error: 'От този вид документ не се прави доставка (само от фактура, стокова разписка или приемо-предавателен протокол). Сменете вида, ако е разчетен грешно.', status: 409 }
   const docLines = result.doc.lines
   if (input.lines.some(l => l.index >= docLines.length)) return { ok: false, error: 'Ред, който го няма в документа.', status: 400 }
 
