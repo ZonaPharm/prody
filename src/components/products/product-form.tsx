@@ -38,6 +38,9 @@ import { listBg, siteMissing } from '@/lib/products/site-ready'
 import { AiProposal, type AiResult } from '@/components/products/ai-proposal'
 import type { ProductTexts, Proposal } from '@/lib/ai/describe'
 import { VAT_GROUPS, VAT_GROUP_LABEL, type VatGroup } from '@/lib/fiscal/erpnet'
+import { PriceChangeDialog, type PricePreview } from '@/components/price-changes/price-change-dialog'
+import { showNextStep } from '@/components/next-step/next-step'
+import type { Mode } from '@/lib/price-changes/model'
 
 type CategoryOption = { id: string; name: string }
 
@@ -178,6 +181,11 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
 
   const [submitLoading, setSubmitLoading] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  // A new price for a product with units somewhere: the choice for the stickers first
+  // (src/components/price-changes/price-change-dialog.tsx); the price then goes through
+  // the CEO's approval instead of the product row.
+  const [priceAsk, setPriceAsk] = useState<PricePreview | null>(null)
+  const pricePlan = useRef<{ mode: Mode; note: string; sticker: boolean | null } | null>(null)
   const [restockProductId, setRestockProductId] = useState<string | null>(null)
   const [restockProductName, setRestockProductName] = useState('')
   const [restockQty, setRestockQty] = useState(0)
@@ -261,14 +269,28 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
     )
   }
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (e?: FormEvent) => {
+    e?.preventDefault()
     if (barcodeProblem) {
       setSubmitError(`Фабричен баркод: ${barcodeProblem}`)
       return
     }
     setSubmitLoading(true)
     setSubmitError('')
+
+    const asked = price ? Math.round(parseFloat(price) * 100) / 100 : null
+    const before = initialData?.price == null ? null : Math.round(Number(initialData.price) * 100) / 100
+    if (initialData?.id && !inDelivery && !pricePlan.current && asked != null && asked > 0 && asked !== before) {
+      // Without the migration (or on any failure) the price saves as before.
+      const preview: PricePreview | null = await fetch(`/api/price-changes/preview?product=${initialData.id}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null)).catch(() => null)
+      if (preview && preview.units > 0) {
+        setPriceAsk(preview)
+        setSubmitLoading(false)
+        return
+      }
+    }
+    const plan = pricePlan.current
 
     const supabase = createClient()
     try {
@@ -326,6 +348,9 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         return false
       }
 
+      // The new price goes to the CEO (or in effect, the CEO's own) after the rest is saved.
+      if (plan) delete payload.price
+
       if (initialData?.id) {
         const update = () => (supabase.from('products') as any).update(payload).eq('id', initialData.id)
         let { error } = await update()
@@ -335,6 +360,15 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         productId = initialData.id
         // Audit: update product
         logFromBrowser('update_product', productId)
+        if (plan) {
+          const r = await fetch('/api/price-changes/propose', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ product_id: productId, price: asked, mode: plan.mode, note: plan.note || null, sticker: plan.sticker }),
+          })
+          const d = await r.json().catch(() => ({}))
+          if (!r.ok) throw new Error(`Цената не е сменена: ${d.error || 'грешка'}. Останалите промени са записани.`)
+          if (d.next) showNextStep({ kind: 'price-proposed', ...d.next, expected: null })
+        }
       } else {
         const insert = () => (supabase.from('products') as any).insert(payload).select('id').single()
         let { data, error } = await insert()
@@ -453,6 +487,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         setSubmitError(e?.message || 'Грешка при запазване')
       }
     } finally {
+      pricePlan.current = null
       setSubmitLoading(false)
     }
   }
@@ -931,6 +966,19 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
         <Button type="button" variant="outline" className="h-11" onClick={() => inDelivery ? inDelivery.onCancel() : router.push('/catalog')}>Отказ</Button>
       </div>
     </form>
+
+      <PriceChangeDialog
+        key={priceAsk ? 'open' : 'closed'}
+        preview={priceAsk}
+        newPrice={price ? Math.round(parseFloat(price) * 100) / 100 : null}
+        busy={submitLoading}
+        onCancel={() => setPriceAsk(null)}
+        onConfirm={(mode, note, sticker) => {
+          pricePlan.current = { mode, note, sticker }
+          setPriceAsk(null)
+          void handleSubmit()
+        }}
+      />
 
       {restockProductId && (
         <RestockForm

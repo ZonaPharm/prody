@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deliveryItemLabel, labelMeta, productLabel } from './print-labels'
+import { deliveryItemLabel, labelMeta, priceChangeLabel, productLabel } from './print-labels'
 import { DEFAULT_LABEL_OPTIONS } from './options'
 
 describe('productLabel', () => {
@@ -73,5 +73,16 @@ describe('the importer on the label', () => {
     expect(productLabel(p).importer).toBe('')
     expect(productLabel({ ...p, label_options: { importer: true } }).importer).toBe('Вносител: Арома ЕООД')
     expect(productLabel({ id: 'p10', name: 'Крем', price: 1, label_options: { importer: true } }).importer).toBe('')
+  })
+})
+
+describe('priceChangeLabel', () => {
+  const p = { id: 'p1', name: 'Магнезий', price: 12.5, label_kind: 'none' }
+  it('as many labels as units in the location, for that store', () => {
+    const l = priceChangeLabel(p as any, { id: 'r1', units: 4 }, 'Ботев', 'full')
+    expect(l).toMatchObject({ key: 'r1', count: 4, source: 'за Ботев', price: 12.5, priceOnly: false })
+  })
+  it('a „Готов“ product with a price stuck by hand gets a „Само цена“ sticker', () => {
+    expect(priceChangeLabel(p as any, { id: 'r1', units: 2 }, 'Ботев', 'price').priceOnly).toBe(true)
   })
 })

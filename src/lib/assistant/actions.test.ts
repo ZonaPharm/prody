@@ -121,9 +121,15 @@ describe('propose_delivery_draft', () => {
 describe('propose_product_change', () => {
   it('shows before and after for the fields that change', async () => {
     const t = setup({ products: [{ id: P1, name: 'Магнезий', price: 12, cost_price: 6, min_quantity: 5, status: 'active', updated_at: '2026-11-01T00:00:00Z' }] })
-    const r = await t.run('propose_product_change', { product_id: P1, changes: { price: 12.9, min_quantity: 5 } })
-    expect(r.out.changes).toEqual(['price'])
-    expect(t.inserted()[0].payload).toMatchObject({ product_id: P1, updated_at: '2026-11-01T00:00:00Z', diff: { price: [12, 12.9] } })
+    const r = await t.run('propose_product_change', { product_id: P1, changes: { cost_price: 6.5, min_quantity: 5 } })
+    expect(r.out.changes).toEqual(['cost_price'])
+    expect(t.inserted()[0].payload).toMatchObject({ product_id: P1, updated_at: '2026-11-01T00:00:00Z', diff: { cost_price: [6, 6.5] } })
+  })
+  it('a new sale price is not proposed: it goes through the product page', async () => {
+    const t = setup({ products: [{ id: P1, name: 'Магнезий', price: 12, status: 'active' }] })
+    const r = await t.run('propose_product_change', { product_id: P1, changes: { price: 12.9 } })
+    expect(r.out.error).toContain('страницата на продукта')
+    expect(t.cards).toHaveLength(0)
   })
   it('nothing to change is said, not proposed', async () => {
     const t = setup({ products: [{ id: P1, name: 'Магнезий', price: 12 }] })

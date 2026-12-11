@@ -83,13 +83,22 @@ describe('execute', () => {
 
   it('a product change writes only if nobody changed the product since', async () => {
     const f = fakeDb(() => [])
-    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', updated_at: '2026-11-01T00:00:00Z', diff: { price: [10, 12] } }),
-      'product_update', { after: { price: 12 } })
+    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', updated_at: '2026-11-01T00:00:00Z', diff: { cost_price: [10, 12] } }),
+      'product_update', { after: { cost_price: 12 } })
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.error).toContain('променен след предложението')
     const calls = f.queries[0].calls
-    expect(calls).toContainEqual(['update', { price: 12 }])
+    expect(calls).toContainEqual(['update', { cost_price: 12 }])
     expect(calls).toContainEqual(['eq', 'updated_at', '2026-11-01T00:00:00Z'])
+  })
+
+  it('a new sale price is refused: it goes through the product page and the CEO', async () => {
+    const f = fakeDb(() => [{ id: P1 }])
+    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', diff: { price: [10, 12] } }),
+      'product_update', { after: { price: 12 } })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('страницата на продукта')
+    expect(f.queries).toHaveLength(0)
   })
 
   it('a label change goes through set_products_label_kind, signed by whoever confirmed', async () => {
@@ -106,10 +115,10 @@ describe('execute', () => {
 
   it('a label change with other fields writes them first, the kind after', async () => {
     const f = fakeDb(q => (q.table === 'products' ? [{ id: P1 }] : q.table === 'rpc:set_products_label_kind' ? [1] : []))
-    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', diff: { price: [10, 12], label_kind: ['price', 'full'] } }),
-      'product_update', { after: { price: 12, label_kind: 'full' } })
+    const r = await execute(f.db, actor, card('product_update', { product_id: P1, product_name: 'М', diff: { cost_price: [10, 12], label_kind: ['price', 'full'] } }),
+      'product_update', { after: { cost_price: 12, label_kind: 'full' } })
     expect(r.ok).toBe(true)
-    expect(f.queries[0].calls).toContainEqual(['update', { price: 12 }])
+    expect(f.queries[0].calls).toContainEqual(['update', { cost_price: 12 }])
     expect(f.queries[1].table).toBe('rpc:set_products_label_kind')
   })
 

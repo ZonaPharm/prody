@@ -56,6 +56,9 @@ export const TABLES = [
   'stock_ledger_baseline',
   'sales_hints',
   'expiry_checks',
+  'price_changes',
+  'price_change_stores',
+  'price_change_acks',
   'fiscal_devices',
   'fiscal_unp_blocks',
   'fiscal_receipts',
@@ -108,6 +111,7 @@ export const ORDER_BY: Record<string, readonly string[]> = {
   leave_allowances: ['user_id', 'year'],
   stock_ledger_baseline: ['product_id', 'store_id'],
   umami_sites: ['website_id'],
+  price_change_acks: ['store_row_id', 'user_id'],
 }
 
 export function orderColumns(table: string): readonly string[] {

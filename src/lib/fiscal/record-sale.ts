@@ -52,6 +52,13 @@ export async function recordFiscalSale(
   const byId = new Map<string, { name: string; price: number | null }>((products ?? []).map((p: any) => [p.id, p]))
   const missing = ids.filter(id => !byId.has(id))
   if (missing.length) return NextResponse.json({ error: 'Продуктът не съществува' }, { status: 400 })
+  // „До изчерпване“ (migration 20270107): the old price is the right one while the store
+  // has old units; the check below compares with it. Without the function: the catalogue.
+  const { data: storePrices } = await (admin as any).rpc('store_prices', { p_store: sale.store_id })
+  for (const sp of (storePrices ?? []) as { product_id: string; price: number | string }[]) {
+    const p = byId.get(sp.product_id)
+    if (p) byId.set(sp.product_id, { ...p, price: Number(sp.price) })
+  }
 
   const { error: receiptError } = await (admin as any).rpc('fiscal_record_receipt', {
     p_id: f.receipt_id,

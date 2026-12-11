@@ -48,6 +48,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     const officeItems = [
       TASKS_ITEM,
       { href: '/deliveries/labels', label: 'Етикетиране' },
+      // New price labels to print and send (src/lib/price-changes).
+      { href: '/price-changes', label: 'Нови цени' },
       { href: '/deliveries/trips', label: 'Курсове' },
       { href: '/deliveries/low-stock', label: 'Ниски наличности' },
       ...(meetingsEnabled() ? [MEETINGS_ITEM] : []),

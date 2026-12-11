@@ -23,6 +23,8 @@ import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
 import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
 import { ExpiryBox } from '@/components/ceo/expiry-box'
 import { loadCeoExpiry, type CeoExpiryRow } from '@/lib/expiry/expiry-data'
+import { OldPriceBox } from '@/components/ceo/old-price-box'
+import { loadOldPrices } from '@/lib/price-changes/data'
 
 export const dynamic = 'force-dynamic'
 
@@ -84,7 +86,7 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
   const yesterday = sofiaDaysAgo(1)
-  const [brief, cash, expiry] = await Promise.all([
+  const [brief, cash, expiry, oldPrices] = await Promise.all([
     loadBrief(createAdminClient()).catch(e => {
       console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
@@ -97,6 +99,11 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
     loadCeoExpiry(createAdminClient(), sofiaToday()).catch((e): CeoExpiryRow[] | null => {
       console.error('ceo expiry failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
+    }),
+    // undefined = failed (the box says so), null = before the migration (no box).
+    loadOldPrices(createAdminClient()).catch(e => {
+      console.error('ceo old prices failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return undefined
     }),
   ])
   // „Чака Вас“: what only the CEO decides (leave to approve) and what is wrong.
@@ -139,6 +146,8 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
           <ul className="grid gap-3 p-3 lg:grid-cols-2">{rest.map(t => <TaskCard key={t.key} task={t} />)}</ul>
         </details>
       )}
+
+      <OldPriceBox data={oldPrices} />
 
       <ExpiryBox rows={expiry} />
     </>

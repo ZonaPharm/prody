@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/hooks/use-toast'
 import { Product } from './cart-types'
@@ -22,6 +22,7 @@ import { clearCover, coverStartStore, needsCoverQuestion, readCover, saveCover }
 import { sofiaToday } from '@/lib/date-utils'
 import { Note } from '@/components/ui/text'
 import { DailyHintsChip, DailyHintsDialog, useDailyHints } from './daily-hints'
+import { PriceNoticeDialog, usePriceNotice, useStorePrices, withStorePrices } from '@/components/price-changes/price-notice'
 import { tillWarning } from '@/lib/expiry/expiry'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
@@ -58,7 +59,7 @@ function coverStorage() {
   try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
 }
 
-export function POSClient({ products, categories, frequentlySold, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', sellerName = null, fiscalDevice = null, assignedCoverStoreId = null }: POSClientProps) {
+export function POSClient({ products: catalogue, categories, frequentlySold: catalogueFrequent, stores, defaultStoreId, outOfStock, homeStoreId = null, userId = '', sellerName = null, fiscalDevice = null, assignedCoverStoreId = null }: POSClientProps) {
   const router = useRouter()
   const { toast } = useToast()
   const [cart, dispatch] = useReducer(cartReducer, initialCartState)
@@ -102,6 +103,13 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
   const inCart = cartCounts(cart.items)
   const dailyHints = useDailyHints(selectedStoreId, userId)
+  // „Нова цена“: before the morning hints, never in the middle of a sale (empty cart);
+  // it does not close without „Разбрах“.
+  const priceNotice = usePriceNotice(selectedStoreId)
+  // „До изчерпване“: the old price while this store has old units of the product.
+  const storePrices = useStorePrices(selectedStoreId)
+  const products = useMemo(() => withStorePrices(catalogue, storePrices), [catalogue, storePrices])
+  const frequentlySold = useMemo(() => withStorePrices(catalogueFrequent, storePrices), [catalogueFrequent, storePrices])
   // „Днес продадохте“: the seller's own cash and card today, read again after each sale.
   const today = useTodayTotals(selectedStoreId, saleCount)
   const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId, sellerName })
@@ -357,9 +365,17 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
       <CashCloseDialog open={closeOpen} onClose={() => setCloseOpen(false)} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)} />
 
+      <PriceNoticeDialog
+        items={priceNotice.items}
+        open={priceNotice.open && cart.items.length === 0 && !coverAsk && !closeOpen && cardAsk === null && printState.phase === 'idle'}
+        saving={priceNotice.saving}
+        error={priceNotice.error}
+        onAck={priceNotice.ack}
+      />
+
       <DailyHintsDialog
         hints={dailyHints.hints}
-        open={dailyHints.open && !coverAsk && !closeOpen && cardAsk === null && printState.phase === 'idle'}
+        open={dailyHints.open && !priceNotice.open && !coverAsk && !closeOpen && cardAsk === null && printState.phase === 'idle'}
         onClose={dailyHints.close}
       />
 

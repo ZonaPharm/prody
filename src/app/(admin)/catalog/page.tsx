@@ -8,7 +8,7 @@ import { withoutDeliveryLot } from '@/lib/products/lots'
 import { getCategories } from '@/lib/db/categories'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { Plus, ScanBarcode } from 'lucide-react'
+import { Plus, ScanBarcode, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Suspense } from 'react'
 import ProductSearch from '@/components/products/product-search'
@@ -74,6 +74,13 @@ export default async function CatalogPage({ searchParams }: PageProps) {
               <ScanBarcode className="h-4 w-4 sm:mr-2" />
               <span className="hidden sm:inline">Карта на касата</span>
             </a>
+          </Button>
+          {/* „Смени на цени“: who changed which price, what happens with the stickers. */}
+          <Button asChild variant="outline" title="Смени на цени: етикети, одобрение, бройки със стара цена">
+            <Link href="/price-changes">
+              <Tag className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Смени на цени</span>
+            </Link>
           </Button>
           <Button asChild>
             <Link href="/catalog/new">
