@@ -11,7 +11,7 @@
 
 CREATE TABLE IF NOT EXISTS public.cash_closes (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  store_id          uuid NOT NULL REFERENCES public.stores(id) ON DELETE RESTRICT,
+  store_id          uuid NOT NULL REFERENCES public.stores(id),
   day               date NOT NULL,
   -- What the seller counted in the drawer.
   counted           numeric(12, 2) NOT NULL CONSTRAINT cash_closes_counted_check CHECK (counted >= 0 AND counted < 10000000),
