@@ -11,10 +11,12 @@ import { useToast } from '@/hooks/use-toast'
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import {
-  diffOf, differences, exactBarcode, expectedOf, filterRows, inScope, parseCount, signed, sortRows, summarize,
+  diffOf, differences, exactBarcode, expectedOf, filterRows, inScope, parseCount, scannedCount, signed, sortRows, summarize,
   type RevisionFilter, type RevisionLine, type RevisionRow,
 } from '@/lib/revision/rows'
 import type { RevisionData } from '@/lib/revision/server'
+import { CameraScanButton, ScanNoticeBanner, useScanNotice } from '@/components/scan/scan-ui'
+import { useBarcodeScanner } from '@/components/scan/use-barcode-scanner'
 
 type Store = { id: string; name: string }
 type SaveState = 'saving' | 'saved' | 'error'
@@ -38,6 +40,10 @@ const euro = (n: number) => `${n.toFixed(2).replace('.', ',')} €`
  * it matches. Each count is saved at once, so the count can stop and go on
  * later, from another computer too. „Прегледай и потвърди“ shows only the
  * differences and applies them together.
+ *
+ * Scanning (scanner anywhere on the page, or the camera) adds one piece to that
+ * product and puts it on top under „Сканиран сега“ with its box selected: scan
+ * every piece, or scan once and type the number.
  */
 export function RevisionClient({ stores }: { stores: Store[] }) {
   const { toast } = useToast()
@@ -52,6 +58,11 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   const [done, setDone] = useState<{ number: number; changed: number; plus: number; minus: number } | null>(null)
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({})
   const inputs = useRef<Map<string, HTMLInputElement>>(new Map())
+  const [scannedId, setScannedId] = useState<string | null>(null)
+  const { notice, show, clear } = useScanNotice()
+  // Counts asked for by scans and not yet saved, so quick scans add up; one save at a time per product.
+  const pending = useRef<Map<string, number>>(new Map())
+  const saving = useRef<Map<string, Promise<void>>>(new Map())
 
   const load = useCallback(async (sid: string) => {
     setLoading(true)
@@ -68,7 +79,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   }, [toast])
 
   useEffect(() => {
-    if (storeId) { setDone(null); setSaveState({}); load(storeId) }
+    if (storeId) { setDone(null); setSaveState({}); setScannedId(null); pending.current.clear(); load(storeId) }
   }, [storeId, load])
 
   const rows = useMemo(() => sortRows(data?.rows ?? []), [data])
@@ -166,6 +177,28 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
     setBusy(false)
   }
 
+  const onScan = (code: string) => {
+    if (!data?.count) return
+    const hit = exactBarcode(rows, code)
+    if (!hit) {
+      show('error', 'Няма продукт с този баркод', `Код ${code.trim()}. Нищо не е преброено.`)
+      return
+    }
+    const qty = scannedCount(hit, pending.current.get(hit.id))
+    pending.current.set(hit.id, qty)
+    const before = saving.current.get(hit.id) ?? Promise.resolve()
+    const next = before.then(() => save(hit, qty)).finally(() => {
+      if (pending.current.get(hit.id) === qty) pending.current.delete(hit.id)
+    })
+    saving.current.set(hit.id, next)
+    setScannedId(hit.id)
+    setQuery('')
+    if (inScope(hit)) show('ok', hit.name, `Преброени ${qty} · в системата ${expectedOf(hit)}`)
+    else show('warn', `${hit.name}: няма го по системата в ${storeName}`, `Преброени ${qty}. Ще се запише като намерено в повече.`)
+    setTimeout(() => { const el = inputs.current.get(hit.id); el?.focus(); el?.select() }, 0)
+  }
+  useBarcodeScanner(onScan, { enabled: !!data?.count && !reviewOpen && !busy })
+
   const onSearchEnter = () => {
     const hit = exactBarcode(rows, query)
     if (!hit) return
@@ -175,6 +208,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   }
 
   const diffs = useMemo(() => differences(rows), [rows])
+  const scannedRow = scannedId ? rows.find(r => r.id === scannedId) ?? null : null
 
   return (
     <div className="space-y-4">
@@ -264,6 +298,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                   className="pl-9 pr-8"
                   placeholder="Име или баркод"
                   value={query}
+                  data-scan-own
                   onChange={e => setQuery(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') onSearchEnter() }}
                   aria-label="Търсене"
@@ -274,6 +309,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                   </button>
                 )}
               </div>
+              <CameraScanButton onScan={onScan} notice={notice} onCloseNotice={clear} />
               <select
                 className="h-9 max-w-[12rem] rounded-md border border-input bg-white px-2 text-sm"
                 value={category}
@@ -299,9 +335,29 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
             </div>
             <Meta>
               В списъка са само продуктите с наличност в обекта. Намерихте на рафта продукт, който го няма? Потърсете го
-              по име или баркод и въведете бройката.
+              по име или баркод и въведете бройката. Със скенер или „Камера“ всяко сканиране добавя 1 бр.
             </Meta>
           </div>
+
+          <ScanNoticeBanner notice={notice} onClose={clear} />
+          {scannedRow && (
+            <div className="rounded-md border-2 border-emerald-500 bg-white" data-testid="revision-scanned">
+              <p className="flex items-center justify-between border-b bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                Сканиран сега
+                <button type="button" className="p-1 text-emerald-700" onClick={() => setScannedId(null)} aria-label="Скрий">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </p>
+              <CountRow
+                key={scannedRow.id}
+                row={scannedRow}
+                state={saveState[scannedRow.id]}
+                inputRef={el => { if (el) inputs.current.set(scannedRow.id, el); else inputs.current.delete(scannedRow.id) }}
+                onSave={qty => save(scannedRow, qty)}
+                onNext={() => inputs.current.get(scannedRow.id)?.blur()}
+              />
+            </div>
+          )}
 
           {data.onWayShipments.length > 0 && <OnWayNote data={data} storeName={storeName} />}
 
@@ -311,7 +367,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                 {filter === 'todo' && !query ? 'Всичко е преброено. Натиснете „Прегледай и потвърди“.' : 'Няма продукти по това търсене.'}
               </Empty>
             )}
-            {visible.map(r => (
+            {visible.filter(r => r.id !== scannedRow?.id).map(r => (
               <CountRow
                 key={r.id}
                 row={r}

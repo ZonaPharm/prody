@@ -1,3 +1,5 @@
+import { matchesCode } from '@/lib/barcodes'
+
 /**
  * Ревизия (stock count of one store): the rows of the counting screen and what
  * the screen shows about them. Pure, so it is tested without a browser or a
@@ -71,12 +73,20 @@ export function matchesQuery(row: RevisionRow, query: string): boolean {
   return q.split(' ').every(w => name.includes(w))
 }
 
-/** A scanned or typed barcode that names exactly one product. */
+/** A scanned or typed barcode that names exactly one product (UPC with or without the leading 0). */
 export function exactBarcode(rows: RevisionRow[], query: string): RevisionRow | null {
   const q = query.trim()
   if (!/^\d{4,}$/.test(q)) return null
-  const hits = rows.filter(r => r.barcode === q || r.internalBarcode === q)
+  const hits = rows.filter(r => matchesCode({ barcode: r.barcode, internal_barcode: r.internalBarcode }, q))
   return hits.length === 1 ? hits[0] : null
+}
+
+/**
+ * What one scan does to the count: one more piece of that product. `pending` is
+ * the count already asked for and not yet saved, so quick scans add up.
+ */
+export function scannedCount(row: RevisionRow, pending?: number): number {
+  return (pending ?? row.line?.counted ?? 0) + 1
 }
 
 export function filterRows(

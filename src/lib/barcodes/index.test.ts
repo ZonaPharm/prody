@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  ean13CheckDigit, isValidEan13, isInternalBarcode, labelCode, matchesCode,
+  codeVariants, ean13CheckDigit, isValidEan13, isInternalBarcode, labelCode, matchesCode,
   looksLikeCode, factoryBarcodeProblem, normalizeCode,
 } from './index'
 
@@ -88,5 +88,22 @@ describe('normalizeCode', () => {
   it('trims', () => {
     expect(normalizeCode('  12 ')).toBe('12')
     expect(normalizeCode(null)).toBe('')
+  })
+})
+
+describe('codeVariants', () => {
+  it('gives a 12-digit UPC-A with and without the leading 0', () => {
+    expect(codeVariants('012345678905')).toEqual(['012345678905', '0012345678905'])
+    expect(codeVariants('0012345678905')).toEqual(['0012345678905', '012345678905'])
+  })
+  it('leaves other codes alone', () => {
+    expect(codeVariants(' 2000000000015 ')).toEqual(['2000000000015'])
+    expect(codeVariants('ABC-12')).toEqual(['ABC-12'])
+    expect(codeVariants('')).toEqual([])
+  })
+  it('lets matchesCode find a UPC stored either way', () => {
+    expect(matchesCode({ barcode: '0012345678905' }, '012345678905')).toBe(true)
+    expect(matchesCode({ barcode: '012345678905' }, '0012345678905')).toBe(true)
+    expect(matchesCode({ barcode: '4012345678905' }, '012345678905')).toBe(false)
   })
 })

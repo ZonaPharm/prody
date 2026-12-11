@@ -33,6 +33,9 @@ export type LabelItemRow = {
   product_sku: string | null
   product_price: number | null
   needs_label: boolean
+  /** Factory and internal barcodes, for counting by scanning the labels. */
+  barcode?: string | null
+  internal_barcode?: string | null
   image: string | null
   received_qty: number
   labelled_qty: number

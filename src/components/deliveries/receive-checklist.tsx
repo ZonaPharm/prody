@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LABEL_KIND_LABEL, type LabelKind } from '@/lib/label-kind'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -21,13 +21,18 @@ import {
 import { sofiaDateTime } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import { ProductThumb } from './product-picker'
-import { RowTick } from './checklist-ui'
+import { RowTick, ScanCount, ScanFlash } from './checklist-ui'
+import { ScanBar, ScanNoticeBanner } from '@/components/scan/scan-ui'
+import { useCountScan } from '@/components/scan/use-count-scan'
+import { countProgress, type CountRow } from '@/lib/barcodes/count'
 import { Hint, Meta, Note, PageHeader } from '@/components/ui/text'
 
 export type ReceiveRowView = {
   item_id: string
   product_name: string
   product_sku: string | null
+  barcode?: string | null
+  internal_barcode?: string | null
   image: string | null
   supplier_name: string | null
   doc_number: string | null
@@ -57,7 +62,7 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
   const [state, setState] = useState<Record<string, ReceiveRowState>>({})
   const [filter, setFilter] = useState('')
   const [doc, setDoc] = useState('')
-  const [problemFor, setProblemFor] = useState<ReceiveRowView | null>(null)
+  const [problemFor, setProblemFor] = useState<{ row: ReceiveRowView; initialQty?: number } | null>(null)
   const [signing, setSigning] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [error, setError] = useState('')
@@ -85,6 +90,21 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
       return { ...prev, [id]: { ...cur, ...patch } }
     })
   }
+
+  const scanRows: CountRow[] = useMemo(() => rows.map(r => ({
+    id: r.item_id,
+    name: r.product_name,
+    expected: r.remaining,
+    codes: { barcode: r.barcode, internal_barcode: r.internal_barcode },
+    ticked: !!state[r.item_id]?.checked && !state[r.item_id]?.problem,
+  })), [rows, state])
+  const scan = useCountScan({
+    rows: scanRows,
+    listName: 'тази доставка',
+    onComplete: useCallback((id: string) => setState(prev => prev[id]?.problem ? prev : { ...prev, [id]: { checked: true, problem: null } }), []),
+    onIncomplete: useCallback((id: string) => setState(prev => prev[id] ? { ...prev, [id]: { ...prev[id], checked: false } } : prev), []),
+    enabled: !signing && !confirmOpen,
+  })
 
   function tickShown(on: boolean) {
     setState(prev => {
@@ -130,6 +150,14 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
         <Note tone="success">Всичко по доставката вече е получено.</Note>
       ) : (
         <>
+          <ScanNoticeBanner notice={scan.notice} onClose={scan.clearNotice} />
+          <ScanBar
+            onScan={scan.handleScan}
+            notice={scan.notice}
+            onCloseNotice={scan.clearNotice}
+            progress={countProgress(scanRows, scan.counts)}
+            hint="Сканирайте всяка дошла бройка. Редът се отметва сам, когато са всички."
+          />
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -150,7 +178,8 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
               const problem = s?.problem ?? null
               const checked = !!s?.checked && !problem
               return (
-                <li key={r.item_id} className={cn('flex flex-col gap-3 px-3 py-3 md:flex-row md:items-center', checked && 'bg-emerald-50/60', problem && 'bg-red-50/60')} data-testid="receive-row">
+                <li key={r.item_id} className={cn('relative flex flex-col gap-3 px-3 py-3 md:flex-row md:items-center scroll-mt-28', checked && 'bg-emerald-50/60', problem && 'bg-red-50/60')} data-testid="receive-row" data-scan-row={r.item_id}>
+                  <ScanFlash at={scan.flash?.id === r.item_id ? scan.flash.at : undefined} />
                   <div className="flex flex-1 min-w-0 gap-3">
                   <ProductThumb src={r.image} size={40} />
                   <div className="flex-1 min-w-0">
@@ -170,14 +199,21 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
                         {problem.kind === 'partial' && <span className="text-xs text-slate-600"> (без сигнал)</span>}
                       </div>
                     )}
+                    <ScanCount
+                      count={scan.counts[r.item_id] ?? 0}
+                      expected={r.remaining}
+                      shortText="Дошли са само"
+                      onUndo={() => scan.undo(r.item_id)}
+                      onShort={problem ? undefined : () => setProblemFor({ row: r, initialQty: scan.counts[r.item_id] ?? 0 })}
+                    />
                   </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                    <RowTick state={s} text="Получено" blockedText={problem?.kind === 'partial' ? 'Дошла е само част' : 'Не е наред'} label={`Получено: ${r.product_name}`} onChange={on => setRow(r.item_id, { checked: on })} />
+                    <RowTick state={s} text="Получено" blockedText={problem?.kind === 'partial' ? 'Дошла е само част' : 'Не е наред'} label={`Получено: ${r.product_name}`} onChange={on => { setRow(r.item_id, { checked: on }); if (!on) scan.resetRow(r.item_id) }} />
                     {problem ? (
                       <Button variant="ghost" size="sm" onClick={() => setRow(r.item_id, { problem: null })}>Отмени</Button>
                     ) : (
-                      <Button variant="outline" size="sm" className="text-red-700 border-red-200" onClick={() => setProblemFor(r)}>
+                      <Button variant="outline" size="sm" className="text-red-700 border-red-200" onClick={() => setProblemFor({ row: r })}>
                         <AlertTriangle className="mr-1 h-4 w-4" />Не е наред
                       </Button>
                     )}
@@ -218,22 +254,25 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
 
       {problemFor && (
         <ProblemDialog
-          row={problemFor}
+          row={problemFor.row}
+          initialQty={problemFor.initialQty}
           onClose={() => setProblemFor(null)}
-          onSave={p => { setRow(problemFor.item_id, { problem: p, checked: false }); setProblemFor(null) }}
+          onSave={p => { setRow(problemFor.row.item_id, { problem: p, checked: false }); setProblemFor(null) }}
         />
       )}
     </div>
   )
 }
 
-function ProblemDialog({ row, onClose, onSave }: {
+function ProblemDialog({ row, initialQty, onClose, onSave }: {
   row: ReceiveRowView
+  /** From the scans: "Дошли са само N" opens as „Частично“ with N filled in. */
+  initialQty?: number
   onClose: () => void
   onSave: (p: ReceiveProblem) => void
 }) {
-  const [kind, setKind] = useState<ReceiveProblem['kind'] | null>(null)
-  const [qty, setQty] = useState('')
+  const [kind, setKind] = useState<ReceiveProblem['kind'] | null>(initialQty != null ? 'partial' : null)
+  const [qty, setQty] = useState(initialQty != null ? String(initialQty) : '')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 

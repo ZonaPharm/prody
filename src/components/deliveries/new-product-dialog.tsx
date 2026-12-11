@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PackagePlus } from 'lucide-react'
@@ -22,6 +22,7 @@ export function NewProductDialog({
   onCreated,
   disabled,
   target = 'delivery',
+  openFor = null,
 }: {
   categories: Option[]
   /** The delivery's or the order's supplier, to fill in "Източник". */
@@ -31,12 +32,23 @@ export function NewProductDialog({
   disabled?: boolean
   /** Where the product goes: a delivery (default) or an order to a supplier. */
   target?: NewProductTarget
+  /** Opens the window with this factory barcode filled in (a scanned code no product has); `at` makes each ask new. */
+  openFor?: { barcode: string; at: number } | null
 }) {
   const texts = newProductTexts(target)
   const [open, setOpen] = useState(false)
   // A new form every time the window opens, so nothing is left from the last product.
   const [formKey, setFormKey] = useState(0)
   const [error, setError] = useState('')
+  const [barcode, setBarcode] = useState('')
+
+  useEffect(() => {
+    if (!openFor || disabled) return
+    setError('')
+    setBarcode(openFor.barcode)
+    setFormKey(k => k + 1)
+    setOpen(true)
+  }, [openFor, disabled])
 
   async function saved(productId: string, quantity: number | null) {
     setError('')
@@ -57,7 +69,7 @@ export function NewProductDialog({
       <Button
         type="button"
         variant="outline"
-        onClick={() => { setError(''); setFormKey(k => k + 1); setOpen(true) }}
+        onClick={() => { setError(''); setBarcode(''); setFormKey(k => k + 1); setOpen(true) }}
         disabled={disabled}
       >
         <PackagePlus className="mr-2 h-4 w-4" />Нов продукт
@@ -90,6 +102,7 @@ export function NewProductDialog({
                 defaultSource: supplierName ?? undefined,
                 onSaved: saved,
                 onCancel: () => setOpen(false),
+                initialBarcode: barcode || undefined,
               }}
             />}
           </div>

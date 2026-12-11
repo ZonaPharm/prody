@@ -130,6 +130,8 @@ export function OrderEditor({
 
   function touch() { setDirty(true); setError('') }
 
+  const [newProductFor, setNewProductFor] = useState<{ barcode: string; at: number } | null>(null)
+
   function addProduct(p: LineProduct, hint: number | null = null, quantity: number | null = null) {
     if (inOrder.has(p.id)) {
       qtyRefs.current.get(p.id)?.focus()
@@ -340,7 +342,15 @@ export function OrderEditor({
             <SectionTitle count={`${totals.lines} ${totals.lines === 1 ? 'продукт' : 'продукта'}, ${totals.units} бр.`}>Поръчвам от {supplier.name}</SectionTitle>
             <div className="flex flex-wrap items-center gap-2">
               <div className="min-w-[220px] flex-1">
-                <ProductPicker onPick={p => addProduct(lineProduct(p))} />
+                <ProductPicker
+                  onPick={p => addProduct(lineProduct(p))}
+                  onScanned={p => {
+                    const had = inOrder.has(p.id)
+                    addProduct(lineProduct(p))
+                    return had ? 'Вече е в поръчката: напишете бройките.' : 'Добавен: напишете бройките.'
+                  }}
+                  onUnknownCode={code => setNewProductFor({ barcode: code, at: Date.now() })}
+                />
               </div>
               <NewProductDialog
                 target="order"
@@ -348,6 +358,7 @@ export function OrderEditor({
                 supplierName={supplier.name}
                 onCreated={(p, qty) => addProduct(lineProduct(p), null, qty)}
                 disabled={!!busy}
+                openFor={newProductFor}
               />
             </div>
             {lines.length === 0 ? (

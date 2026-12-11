@@ -91,6 +91,8 @@ interface ProductFormProps {
     /** quantity: "Наличност (бр.)" as typed; it becomes the line's quantity, not stock. */
     onSaved: (productId: string, quantity: number | null) => void | Promise<void>
     onCancel: () => void
+    /** A factory barcode just scanned that no product has: it starts filled in. */
+    initialBarcode?: string
   }
   /** The tab to open with; „За уебсайта“ when the product page's „Към сайта“ sent here. */
   initialTab?: ProductFormTab
@@ -124,7 +126,7 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
   const [minQuantity, setMinQuantity] = useState(
     initialData?.min_quantity?.toString() || '5'
   )
-  const [barcode, setBarcode] = useState(initialData?.barcode || '')
+  const [barcode, setBarcode] = useState(initialData?.barcode || inDelivery?.initialBarcode || '')
   const [smallItem, setSmallItem] = useState(Boolean(initialData?.small_item))
   const [labelKind, setLabelKind] = useState<LabelKind>(initialData ? labelKindOf(initialData) : 'full')
   const barcodeProblem = factoryBarcodeProblem(barcode)
