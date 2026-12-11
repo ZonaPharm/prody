@@ -30,6 +30,7 @@ import { useKlenMirror } from './fiscal/use-klen-mirror'
 import { receiptTotal, terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { useTillOffline } from './fiscal/use-till-offline'
 import { CardPaymentDialog } from './fiscal/card-payment-dialog'
+import { TodayTotals, useTodayTotals } from './today-totals'
 
 interface POSClientProps {
   products: Product[]
@@ -93,6 +94,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
   const inCart = cartCounts(cart.items)
   const dailyHints = useDailyHints(selectedStoreId, userId)
+  // „Днес продадохте“: the seller's own cash and card today, read again after each sale.
+  const today = useTodayTotals(selectedStoreId, saleCount)
   const fiscal = useFiscalTill({ device: fiscalDevice, userId, storeId: selectedStoreId, sellerName })
   // With a касов апарат the till must also open without internet.
   useTillOffline(!!fiscalDevice)
@@ -247,15 +250,18 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             resetKey={saleCount}
           />
         </div>
-        <div className="hidden lg:block fixed right-6 top-6 bottom-6 w-[380px]">
-          <CartSidebar
-            items={cart.items}
-            onAdd={handleAdd}
-            onRemove={handleRemove}
-            onSetQty={handleSetQty}
-            onSubmit={method => handleSubmit(method)}
-            submitting={submitting}
-          />
+        <div className="hidden lg:flex fixed right-6 top-6 bottom-6 w-[380px] flex-col gap-3">
+          <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} className="shrink-0" />
+          <div className="min-h-0 flex-1">
+            <CartSidebar
+              items={cart.items}
+              onAdd={handleAdd}
+              onRemove={handleRemove}
+              onSetQty={handleSetQty}
+              onSubmit={method => handleSubmit(method)}
+              submitting={submitting}
+            />
+          </div>
         </div>
       </div>
 
@@ -276,6 +282,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             </Select>
           )}
         </div>
+        <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} className="mb-3" />
         {fiscal.enabled && <FiscalChip fiscal={fiscal} onClick={() => setFiscalMenuOpen(true)} className="-mt-1 mb-3 mr-2" />}
         <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="-mt-1 mb-3" />
         <ProductGrid

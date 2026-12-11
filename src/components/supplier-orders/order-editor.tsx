@@ -12,7 +12,7 @@ import { NewProductDialog } from '@/components/deliveries/new-product-dialog'
 import { PlanEditor, planNumbers, type PlanText } from '@/components/deliveries/plan-editor'
 import { useStoreStock } from '@/components/deliveries/use-store-stock'
 import type { DeliveryProduct } from '@/lib/deliveries/products'
-import { overPlanned, planRows, planSummary } from '@/lib/deliveries/plan'
+import { overPlanned, planRows } from '@/lib/deliveries/plan'
 import { distributionStores, storesInPlans } from '@/lib/deliveries/distribution-stores'
 import type { StoreOption } from '@/lib/deliveries/queries'
 import { currentStockOf, type CurrentStock } from '@/lib/deliveries/store-stock'
@@ -21,6 +21,8 @@ import { formatOrderNumber, orderText, orderTotals, splitForSupplier } from '@/l
 import { overPlannedLine, planText, planTotals } from '@/lib/supplier-orders/plan'
 import type { OrderPlan, SupplierContact, SupplierProduct } from '@/lib/supplier-orders/queries'
 import { cn } from '@/lib/utils'
+import { OrderLinesTable, PlanChips, StoreTotals } from './order-lines-table'
+import { splitTable } from '@/lib/supplier-orders/split-table'
 import { Empty, Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 
 /**
@@ -110,6 +112,9 @@ export function OrderEditor({
   const badLines = lines.filter(l => parseQty(l.quantity) == null)
   const totals = orderTotals(lines.map(l => ({ quantity: parseQty(l.quantity) ?? 0 })))
   const split = planTotals(lines.map(l => ({ plan: planNumbers(l.plan) })))
+  const reviewTable = step === 3
+    ? splitTable(lines.map(l => ({ quantity: parseQty(l.quantity) ?? 0, plan: planNumbers(l.plan) })), stores)
+    : null
 
   useEffect(() => {
     if (focusNext.current) {
@@ -416,19 +421,58 @@ export function OrderEditor({
 
       {step === 3 && supplier && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-          <section className="min-w-0 rounded-xl border bg-white p-4" aria-label="Както ще я види доставчикът">
-            <SectionTitle className="mb-2">Така ще я види {supplier.name}</SectionTitle>
-            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed">{preview}</pre>
-            <PlanReview
-              lines={lines.map(l => ({ name: l.product.name, quantity: parseQty(l.quantity) ?? 0, plan: planNumbers(l.plan) }))}
-              stores={shopStores}
-              warehouseName={warehouseName}
-              onEdit={() => setStep(2)}
-              units={split.units}
-              share={sharePlan}
-              onShare={v => { setSharePlan(v); touch() }}
-              supplierName={supplier.name}
+          <section className="min-w-0 rounded-xl border bg-white" aria-label="Поръчката">
+            <div className="space-y-2 border-b p-3">
+              <SectionTitle count={`${totals.lines} ${totals.lines === 1 ? 'продукт' : 'продукта'}, ${totals.units} бр.`}
+                action={<Button size="sm" variant="ghost" onClick={() => setStep(2)} disabled={!!busy}>Промени</Button>}>
+                Поръчвам от {supplier.name}
+              </SectionTitle>
+              {split.units > 0 ? (
+                <Meta>За всеки продукт: колко бройки отиват в кой обект; {warehouseName} взима остатъка. Когато стоката дойде, доставката ще е разпределена така.</Meta>
+              ) : (
+                <Note tone="warn" small>
+                  Нищо не е разпределено: всичко ще остане в {warehouseName}.{' '}
+                  <button type="button" className="underline" onClick={() => setStep(2)}>Разпредели по магазини</button>
+                </Note>
+              )}
+            </div>
+            {reviewTable && (
+              <div className="border-b p-3">
+                <Meta className="mb-1.5">Общо по обекти</Meta>
+                <StoreTotals split={reviewTable} />
+              </div>
+            )}
+            <OrderLinesTable
+              split={reviewTable}
+              lines={lines.map(l => ({
+                name: l.product.name,
+                image: l.product.image,
+                quantity: parseQty(l.quantity) ?? 0,
+                meta: l.note.trim() ? `бележка към доставчика: ${l.note.trim()}` : undefined,
+              }))}
             />
+            {notes.trim() && <p className="border-t p-3 text-sm"><span className="font-medium">Бележка към поръчката:</span> {notes.trim()}</p>}
+            <div className="space-y-2 border-t p-3" data-testid="order-plan-review">
+              {split.units > 0 && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border bg-slate-50 p-2.5 text-sm">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4" checked={sharePlan} onChange={e => { setSharePlan(e.target.checked); touch() }} />
+                  <span>
+                    <span className="font-medium">{supplier.name} да вижда и разпределението по обекти</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {sharePlan
+                        ? 'В имейла и на печат ще види същата таблица като горе, за да опакова поотделно.'
+                        : 'Без отметка вижда само продуктите и бройките. Разпределението е само за вас.'}
+                    </span>
+                  </span>
+                </label>
+              )}
+              <details className="group rounded-lg border">
+                <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-slate-700">
+                  Текстът, който ще получи {supplier.name}
+                </summary>
+                <pre className="whitespace-pre-wrap break-words border-t px-3 py-2 font-sans text-sm leading-relaxed">{preview}</pre>
+              </details>
+            </div>
           </section>
           <section className="min-w-0 space-y-3 rounded-xl border bg-white p-4" aria-label="Изпращане">
             <SectionTitle>Как да тръгне?</SectionTitle>
@@ -610,64 +654,17 @@ function LinePlan({ quantity, plan, open, stores, warehouseName, productName, cu
         onClick={onToggle}
         aria-expanded={open}
         aria-label={`Разпределение на ${productName}`}
-        className={cn('inline-flex items-center gap-1 text-left text-xs', over > 0 ? 'text-red-700' : 'text-slate-600 hover:text-slate-900')}
+        className={cn('flex w-full flex-wrap items-center gap-1 text-left text-xs', over > 0 ? 'text-red-700' : 'text-slate-600 hover:text-slate-900')}
       >
         {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
         <Store className="h-3.5 w-3.5 shrink-0" />
-        <span>Разпределение: {planSummary(quantity, nums, stores, warehouseName)}</span>
+        <span className="shrink-0">Разпределение:</span>
+        <PlanChips quantity={quantity} plan={nums} stores={stores} warehouseName={warehouseName} />
       </button>
       {open && (
         <div className="mt-1.5 rounded-md bg-slate-50 p-2">
           <PlanEditor quantity={quantity} stores={stores} warehouseName={warehouseName} plan={plan} onChange={onChange} current={current} />
         </div>
-      )}
-    </div>
-  )
-}
-
-/** Step 3: the split, for us only (the supplier's text above has none of it). */
-function PlanReview({ lines, stores, warehouseName, units, onEdit, share, onShare, supplierName }: {
-  lines: { name: string; quantity: number; plan: Record<string, number> }[]
-  stores: StoreOption[]
-  warehouseName: string
-  units: number
-  onEdit: () => void
-  share: boolean
-  onShare: (v: boolean) => void
-  supplierName: string
-}) {
-  return (
-    <div className="mt-4 border-t pt-3" data-testid="order-plan-review">
-      <SectionTitle className="mb-1">Разпределение по магазини</SectionTitle>
-      <Hint small className="mb-2">
-        {share
-          ? 'Доставчикът ще го види в поръчката, за да опакова отделно за всеки обект. '
-          : 'Само за вас: доставчикът не го вижда. '}
-        Когато стоката дойде, доставката ще е разпределена така. Може да го смените и след изпращане.
-      </Hint>
-      {units > 0 && (
-        <label className="mb-3 flex cursor-pointer items-start gap-2 rounded-lg border bg-slate-50 p-2.5 text-sm">
-          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={share} onChange={e => onShare(e.target.checked)} />
-          <span>
-            <span className="font-medium">Прати разпределението и на {supplierName}</span>
-            <span className="block text-xs text-muted-foreground">В имейла и на печат: за всеки продукт колко за кой обект и общо, за да опакова поотделно.</span>
-          </span>
-        </label>
-      )}
-      {units === 0 ? (
-        <Note tone="warn">
-          Нищо не е разпределено: всичко ще остане в {warehouseName}.{' '}
-          <button type="button" className="underline" onClick={onEdit}>Разпредели по магазини</button>
-        </Note>
-      ) : (
-        <ul className="space-y-1 text-sm">
-          {lines.map((l, i) => (
-            <li key={i} className="flex flex-wrap gap-x-2">
-              <span className="font-medium">{l.name}</span>
-              <span className="text-muted-foreground">{planSummary(l.quantity, l.plan, stores, warehouseName)}</span>
-            </li>
-          ))}
-        </ul>
       )}
     </div>
   )
