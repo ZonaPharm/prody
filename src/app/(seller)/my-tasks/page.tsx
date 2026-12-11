@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesActive } from '@/lib/deliveries/feature'
 import { loadTasks } from '@/lib/deliveries/tasks-data'
 import { TasksView } from '@/components/tasks/tasks-view'
-import { hasRole } from '@/lib/roles'
+import { tasksFor } from '@/lib/tasks/who'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,11 +16,6 @@ export const dynamic = 'force-dynamic'
 export default async function MyTasksPage() {
   if (!deliveriesActive()) notFound()
   const user = await requireAuth()
-  const { tasks, notifications } = await loadTasks(await createServerSupabaseClient(), createAdminClient(), {
-    role: 'seller',
-    userId: user.id,
-    storeId: user.store_id ?? null,
-    isDriver: hasRole(user, 'driver'),
-  })
+  const { tasks, notifications } = await loadTasks(await createServerSupabaseClient(), createAdminClient(), tasksFor(user, 'seller'))
   return <TasksView tasks={tasks} notifications={notifications} me={user.id} />
 }

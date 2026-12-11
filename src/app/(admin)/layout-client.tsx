@@ -16,15 +16,15 @@ const TABS = ['/dashboard', '/sales', '/catalog', '/requests']
 export function AdminLayoutClient({
   navItems,
   userName,
-  tasks,
+  tasksOn,
   roleLabel = 'Администратор',
   switchRole = 'seller',
   children,
 }: {
   navItems: NavItem[]
   userName: string
-  /** The "Задачи" count, when deliveries are on for this admin. */
-  tasks?: number
+  /** Deliveries are on for this person: „Задачи“, the bell and the „Чака те“ strip. */
+  tasksOn?: boolean
   /** Офис (not an admin) sees its own roles and has no "look as a seller" switch. */
   roleLabel?: string
   switchRole?: 'seller' | null
@@ -45,7 +45,8 @@ export function AdminLayoutClient({
       userName={userName}
       roleLabel={roleLabel}
       switchRole={switchRole ?? undefined}
-      bell={tasks === undefined ? undefined : { href: '/tasks', count: tasks }}
+      bell={tasksOn ? { href: '/tasks' } : undefined}
+      waiting={tasksOn ? { area: 'admin', href: '/tasks' } : undefined}
     >
       {children}
     </AppShell>
