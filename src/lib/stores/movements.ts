@@ -73,6 +73,10 @@ export function describeStoreMovement(m: StoreMovement, names: MovementNames): S
     case 'reversal':
       what = 'Поправка'
       break
+    case 'client_dispatch':
+      // The note already says it all: „Изписване И-000007 към Фирма“ / „Отменено изписване И-000007: …“.
+      what = m.notes || (qty < 0 ? 'Изписване към клиент' : 'Отменено изписване към клиент')
+      break
     default:
       what = qty >= 0 ? 'Внесено' : 'Изнесено'
   }

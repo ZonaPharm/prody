@@ -101,7 +101,12 @@ export default async function StoreMovementsPage({ searchParams }: {
       <PageHeader
         title="Наличност и движения"
         intro="Какво има в обекта сега и кое кога е внесено и изнесено."
-        actions={<Button asChild variant="outline" size="sm"><Link href="/inventory">Инвентаризация</Link></Button>}
+        actions={<>
+          {(store.is_warehouse || isExternalStorage(store)) && (
+            <Button asChild variant="outline" size="sm"><Link href={`/deliveries/client-dispatch?store=${store.id}`}>Изписване към клиент</Link></Button>
+          )}
+          <Button asChild variant="outline" size="sm"><Link href="/inventory">Инвентаризация</Link></Button>
+        </>}
       />
 
       <nav className="flex flex-wrap gap-2" aria-label="Обект">

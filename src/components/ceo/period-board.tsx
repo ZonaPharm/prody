@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Empty, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { Fold } from '@/components/ui/fold'
+import { ExternalStorageSection } from './external-storage-section'
 import { cn } from '@/lib/utils'
 import { PeriodBar } from './period-bar'
 import { PctBadge, StoreRow, eur, pct } from './store-row'
@@ -188,6 +189,8 @@ export function PeriodBoard({ today }: { today: string }) {
                   })}
             </CardContent></Card>
           </Fold>
+
+          <ExternalStorageSection range={data.range} />
 
           <PeopleSection data={data} prevLabel={prevLabel} storeName={storeName} />
 

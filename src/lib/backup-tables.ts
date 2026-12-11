@@ -44,6 +44,8 @@ export const TABLES = [
   'stock_batches',
   'sale_groups',
   'sales',
+  'client_dispatches',
+  'client_dispatch_lines',
   'stock_movement_fixes',
   'stock_movements',
   'stock_requests',

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
 
-export type DeliveriesTab = 'orders' | 'list' | 'work' | 'labels' | 'trips' | 'low' | 'problems'
+export type DeliveriesTab = 'orders' | 'list' | 'work' | 'labels' | 'trips' | 'dispatch' | 'low' | 'problems'
 
 const TABS: { key: DeliveriesTab; href: string; label: string }[] = [
   // First: an order to a supplier comes before its delivery.
@@ -10,14 +10,16 @@ const TABS: { key: DeliveriesTab; href: string; label: string }[] = [
   { key: 'work', href: '/deliveries/work', label: 'За работа' },
   { key: 'labels', href: '/deliveries/labels', label: 'Етикетиране' },
   { key: 'trips', href: '/deliveries/trips', label: 'Курсове' },
+  // A big client takes goods from Офис or Телекомплект (20261226_client_dispatch).
+  { key: 'dispatch', href: '/deliveries/client-dispatch', label: 'Към клиент' },
   { key: 'low', href: '/deliveries/low-stock', label: 'Ниски наличности' },
   { key: 'problems', href: '/deliveries/problems', label: 'Проблеми' },
 ]
 
 /** The sections of "Доставки", one row of links above each page. */
-const OFFICE_TABS: DeliveriesTab[] = ['labels', 'trips', 'low']
+const OFFICE_TABS: DeliveriesTab[] = ['labels', 'trips', 'dispatch', 'low']
 
-/** office: Офис without Администратор sees only Етикетиране, Курсове and Ниски наличности. */
+/** office: Офис without Администратор sees only Етикетиране, Курсове, Към клиент and Ниски наличности. */
 export function DeliveriesTabs({ active, problems = 0, office = false }: { active: DeliveriesTab; problems?: number; office?: boolean }) {
   return (
     <nav className="no-scrollbar -mx-4 px-4 lg:mx-0 lg:px-0 flex gap-1 overflow-x-auto border-b" aria-label="Доставки">

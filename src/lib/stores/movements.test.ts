@@ -30,6 +30,12 @@ describe('describeStoreMovement', () => {
   it('a delivery', () => {
     expect(describeStoreMovement(m({ type: 'restock', delivery_id: 'd', source_store_id: null }), names).what).toBe('Доставка Д-000060')
   })
+  it('изписване към клиент and its cancel say it in the note', () => {
+    expect(describeStoreMovement(m({ type: 'client_dispatch', quantity: -40, source_store_id: null, notes: 'Изписване И-000003 към Фирма' }), names))
+      .toMatchObject({ qty: -40, what: 'Изписване И-000003 към Фирма', note: null })
+    expect(describeStoreMovement(m({ type: 'client_dispatch', quantity: 40, source_store_id: null }), names).what)
+      .toBe('Отменено изписване към клиент')
+  })
 })
 
 describe('movementTotals', () => {

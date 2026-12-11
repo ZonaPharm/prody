@@ -449,6 +449,16 @@ export function buildProductHistory(input: {
           deltas: deltaList,
         })
         break
+      case 'client_dispatch':
+        drafts.push({
+          ...base,
+          kind: 'other',
+          title: first.notes || 'Изписване към клиент',
+          detail: null,
+          href: '/deliveries/client-dispatch',
+          deltas: deltaList,
+        })
+        break
       default:
         drafts.push({
           ...base,

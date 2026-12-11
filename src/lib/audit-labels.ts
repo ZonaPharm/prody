@@ -76,6 +76,8 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       shipment_unpacked: '📦 Разопакована пратка',
       shipment_removed: '🗑️ Махната пратка',
       shipment_received: '✔️ Приета пратка в магазин',
+      client_dispatch: '📤 Изписване към клиент',
+      client_dispatch_cancel: '↩️ Отменено изписване към клиент',
       shipment_receipt_corrected: '🛠️ Поправено приемане',
       shipment_arrived: '📍 Пратката пристигна',
       shipment_collect_set: '📍 Вземане от куриера',
