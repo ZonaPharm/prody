@@ -12,7 +12,10 @@ import { ProductInfoButton } from '@/components/products/product-info'
 import { Product } from './cart-types'
 import { getImageSrc } from '@/lib/images'
 import { looksLikeCode, matchesCode } from '@/lib/barcodes'
-import { findByScan, ScanBuffer } from '@/lib/barcodes/scan'
+import { findByScan } from '@/lib/barcodes/scan'
+import { useBarcodeScanner } from '@/components/scan/use-barcode-scanner'
+import { playScanTone } from '@/components/scan/feedback'
+import { CameraScanButton } from '@/components/scan/scan-ui'
 import { TILL_PAGE, visiblePart } from '@/lib/pos/grid'
 import { cn } from '@/lib/utils'
 
@@ -81,38 +84,22 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
     const r = findByScan(code, products, outOfStock || [])
     if (r.kind === 'add') {
       onAddToCart(r.product)
+      playScanTone('ok')
       setNotice({ ok: true, text: `Добавен: ${r.product.name}` })
     } else if (r.kind === 'out') {
+      playScanTone('error')
       setNotice({ ok: false, text: `${r.product.name}: изчерпан в този магазин` })
     } else {
+      playScanTone('error')
       setNotice({ ok: false, text: `Няма продукт с баркод ${r.code}. Потърсете го по име.` })
     }
     setSearch('')
   }
-  const scanRef = useRef(handleScan)
-  scanRef.current = handleScan
   const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const buffer = new ScanBuffer()
-    const onKey = (e: KeyboardEvent) => {
-      // The till renders this grid twice (phone and desktop layouts); only the one
-      // on screen takes the scan, or the product would go into the cart twice.
-      if (!rootRef.current || rootRef.current.offsetParent === null) return
-      const t = e.target as HTMLElement | null
-      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) {
-        buffer.reset()
-        return
-      }
-      const code = buffer.key(e.key, e.timeStamp || Date.now())
-      if (code) {
-        e.preventDefault()
-        scanRef.current(code)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  // The scanner works with no field clicked, and also when the cursor is in another box
+  // (the code never lands there). The till renders this grid twice (phone and desktop
+  // layouts); only the one on screen takes the scan, or the product would go in twice.
+  useBarcodeScanner(handleScan, { root: rootRef })
 
   useEffect(() => {
     if (!notice) return
@@ -149,12 +136,14 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
     <div ref={rootRef} className="space-y-3 lg:space-y-4">
       {/* Search and categories stay at the top while the list scrolls (under the phone's top bar). */}
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] lg:top-0 z-20 -mx-4 px-4 lg:mx-0 lg:px-0 py-2 lg:py-0 bg-slate-50/95 lg:bg-transparent backdrop-blur lg:backdrop-blur-none space-y-2 lg:static lg:space-y-4">
-        {/* Search */}
-        <div className="relative">
+        {/* Search; on a phone, which has no scanner, the camera reads the barcode. */}
+        <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             ref={searchRef}
             data-testid="till-search"
+            data-scan-own
             placeholder="Търсене по име или сканирайте баркод..."
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -179,6 +168,14 @@ export function ProductGrid({ products, categories, frequentlySold, onAddToCart,
               <X className="h-4 w-4" />
             </button>
           )}
+        </div>
+        <CameraScanButton
+          onScan={handleScan}
+          notice={notice ? { tone: notice.ok ? 'ok' : 'error', title: notice.text, at: 0 } : null}
+          onCloseNotice={() => setNotice(null)}
+          size="icon"
+          className="h-11 w-11 shrink-0 bg-white lg:hidden"
+        />
         </div>
 
         {/* The suppliers: one line, the rest under "Покажи още". */}

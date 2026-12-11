@@ -23,6 +23,8 @@ export default async function ReceiveDeliveryPage({ params }: { params: Promise<
       item_id: i.id,
       product_name: i.product_name,
       product_sku: i.product_sku,
+      barcode: i.barcode ?? null,
+      internal_barcode: i.internal_barcode ?? null,
       image: i.image,
       supplier_name: i.supplier_name,
       doc_number: i.doc_number,

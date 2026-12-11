@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, PackagePlus, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,9 @@ import { formatShipmentNumber, formatTripNumber } from '@/lib/deliveries/format'
 import { postJson } from './checklist-ui'
 import { ProductThumb } from './product-picker'
 import { Hint, Note } from '@/components/ui/text'
+import { looksLikeCode } from '@/lib/barcodes'
+import { CameraScanButton, ScanNoticeBanner, useScanNotice } from '@/components/scan/scan-ui'
+import { useBarcodeScanner } from '@/components/scan/use-barcode-scanner'
 
 export type StoreChoice = { id: string; name: string }
 
@@ -72,6 +75,43 @@ function OfficeStockDialog({ tripId, stores, store, packed, onClose }: {
   const [error, setError] = useState('')
   const [done, setDone] = useState<Result | null>(null)
   const seq = useRef(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const { notice, show, clear } = useScanNotice()
+  const pickedRef = useRef(picked)
+  useLayoutEffect(() => { pickedRef.current = picked })
+
+  /**
+   * A scanned product: added with 1 бр., or one more when it is already in the
+   * list (never above what is free in Офис). A code not in Офис is a red notice.
+   */
+  async function scan(code: string) {
+    seq.current++
+    setQ('')
+    setFound([])
+    try {
+      const res = await fetch(`/api/deliveries/office-stock?code=${encodeURIComponent(code)}`)
+      const data = await res.json().catch(() => [])
+      if (!res.ok) throw new Error(data?.error || 'Търсенето не мина')
+      const r: OfficeStockRow | undefined = Array.isArray(data) ? data[0] : undefined
+      if (!r) return show('error', 'Няма продукт с този баркод', `Код ${code}. Нищо не е добавено.`)
+      const cur = pickedRef.current.find(p => p.row.id === r.id)
+      const next = (cur ? Number(cur.qty) || 0 : 0) + 1
+      if (next > r.free) {
+        return show('error', `${r.name}: в Офис няма повече`, `Свободни в Офис ${r.free} бр.${cur ? `, в списъка вече ${cur.qty}` : ''}.`)
+      }
+      const nextPicked = pickedRef.current.some(p => p.row.id === r.id)
+        ? pickedRef.current.map(p => p.row.id === r.id ? { ...p, qty: String(next) } : p)
+        : [...pickedRef.current, { row: r, qty: '1' }]
+      pickedRef.current = nextPicked
+      setPicked(nextPicked)
+      show('ok', r.name, `${next} бр. · свободни в Офис ${r.free}`)
+    } catch (e) {
+      show('error', 'Сканирането не мина', e instanceof Error ? e.message : undefined)
+    }
+  }
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const scanQueued = (code: string) => { queue.current = queue.current.then(() => scan(code)) }
+  useBarcodeScanner(scanQueued, { enabled: !done && !busy, root: rootRef })
 
   // Search a moment after typing stops; an older answer never overwrites a newer one.
   useEffect(() => {
@@ -143,7 +183,8 @@ function OfficeStockDialog({ tripId, stores, store, packed, onClose }: {
             <div className="flex justify-end"><Button onClick={onClose}>Готово</Button></div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3" ref={rootRef}>
+            <ScanNoticeBanner notice={notice} onClose={clear} />
             <Note small>
               Стока, която вече е в Офис, без доставка. Тръгва с курса и излиза от Офис, когато шофьорът подпише. Магазинът я приема с пратката.
             </Note>
@@ -164,7 +205,8 @@ function OfficeStockDialog({ tripId, stores, store, packed, onClose }: {
             )}
 
             <div className="space-y-1">
-              <div className="relative">
+              <div className="flex gap-1.5">
+              <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   className="pl-8"
@@ -175,9 +217,16 @@ function OfficeStockDialog({ tripId, stores, store, packed, onClose }: {
                     if (e.target.value.trim().length < 2) { seq.current++; setFound([]); setSearching(false) }
                   }}
                   aria-label="Търси продукт"
+                  data-scan-own
+                  onKeyDown={e => {
+                    // Digits and Enter: a scanner typing into the field. That exact code only.
+                    if (e.key === 'Enter' && looksLikeCode(q)) { e.preventDefault(); scanQueued(q.trim()) }
+                  }}
                   autoFocus
                 />
                 {searching && <Loader2 className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+              </div>
+              <CameraScanButton onScan={scanQueued} notice={notice} onCloseNotice={clear} size="icon" className="h-10 w-10 shrink-0" />
               </div>
               {found.length > 0 && (
                 <ul className="max-h-60 overflow-y-auto rounded-md border divide-y" data-testid="office-found">

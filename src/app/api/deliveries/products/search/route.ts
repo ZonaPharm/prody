@@ -2,24 +2,31 @@ import { NextResponse } from 'next/server'
 import { deliveriesGate } from '@/lib/deliveries/api'
 import { PRODUCT_COLUMNS, loadSuggestions, searchPattern, toDeliveryProducts } from '@/lib/deliveries/products'
 import { selectWithLabelKind } from '@/lib/deliveries/label-kind-compat'
+import { exactCodeFilter } from '@/lib/barcodes/lookup'
 
 /**
  * Product search for a delivery line: by name or SKU, active and inactive
  * (a delivery can bring back a product that was switched off), with the
  * supplier and cost to fill in.
+ *
+ * ?code=… is a scan: only the product with exactly that barcode (factory or
+ * internal), never one whose name or code merely contains the digits.
  */
 export async function GET(request: Request) {
   const gate = await deliveriesGate({ adminOnly: true })
   if (!gate.ok) return gate.response
 
-  const q = new URL(request.url).searchParams.get('q') ?? ''
-  const pattern = searchPattern(q)
-  if (!pattern) return NextResponse.json([])
+  const params = new URL(request.url).searchParams
+  const code = params.get('code')
+  const q = params.get('q') ?? ''
+  const pattern = code == null ? searchPattern(q) : null
+  const filter = code != null ? exactCodeFilter(code) : pattern && `name.ilike.${pattern},sku.ilike.${pattern},barcode.ilike.${pattern},internal_barcode.ilike.${pattern}`
+  if (!filter) return NextResponse.json([])
 
   const { data, error } = await selectWithLabelKind<any[] | null>(PRODUCT_COLUMNS, cols =>
     (gate.supabase.from('products') as any)
       .select(cols)
-      .or(`name.ilike.${pattern},sku.ilike.${pattern},barcode.ilike.${pattern},internal_barcode.ilike.${pattern}`)
+      .or(filter)
       .order('status', { ascending: true })
       .order('name')
       .limit(15),
