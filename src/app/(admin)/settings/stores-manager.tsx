@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { logFromBrowser } from '@/lib/audit-client'
 import { Button } from '@/components/ui/button'
@@ -263,7 +264,8 @@ export function StoresManager() {
                       </label>
                       {store.is_external_storage === true ? (
                         <span className="text-xs text-muted-foreground">
-                          Само пази наша стока. Без каса и продажби, не е в разпределението; наличността се брои по доставна цена.
+                          Само пази наша стока. Без каса и продажби, не е в разпределението; наличността се брои по доставна цена.{' '}
+                          <Link href={`/inventory/movements?store=${store.id}`} className="font-medium text-blue-700 hover:underline">Наличност и движения</Link>
                         </span>
                       ) : (
                         <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
