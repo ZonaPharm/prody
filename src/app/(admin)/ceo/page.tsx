@@ -8,7 +8,7 @@ import type { Task } from '@/lib/deliveries/tasks'
 import { TaskCard } from '@/components/tasks/tasks-view'
 import { TurnoverSection } from '@/components/reports/turnover-section'
 import { PeriodBoard } from '@/components/ceo/period-board'
-import { sofiaToday } from '@/lib/date-utils'
+import { sofiaDaysAgo, sofiaToday } from '@/lib/date-utils'
 import { AdminsFiguresSwitch } from '@/components/ceo/admins-figures-switch'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
 import { Meta, Note, PageHeader } from '@/components/ui/text'
@@ -16,6 +16,8 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { CashYesterday } from '@/components/pos/cash-yesterday'
+import { loadCashReport } from '@/lib/pos/cash-report-data'
 import { SuggestionsSection } from '@/components/ceo/suggestions-section'
 import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
 import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
@@ -79,10 +81,18 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
-  const brief = await loadBrief(createAdminClient()).catch(e => {
-    console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
-    return null
-  })
+  const yesterday = sofiaDaysAgo(1)
+  const [brief, cash] = await Promise.all([
+    loadBrief(createAdminClient()).catch(e => {
+      console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+    // A failure here must not take the page down: the box is left out.
+    loadCashReport(createAdminClient(), yesterday, yesterday, sofiaToday()).catch(e => {
+      console.error('ceo cash yesterday failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+  ])
   // „Чака Вас“: what only the CEO decides (leave to approve) and what is wrong.
   const forYou = waiting?.filter(t => t.key.startsWith('leave-ask-') || t.tone === 'problem') ?? []
   const rest = waiting?.filter(t => !forYou.includes(t)) ?? []
@@ -102,6 +112,8 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
           </>
         )}
       </section>
+
+      <CashYesterday report={cash} />
 
       <SuggestionsSection />
 

@@ -17,6 +17,7 @@ export const TABLES = [
   'categories',
   'stores',
   'users',
+  'cash_closes',
   'ceo_settings',
   'ai_assistant_settings',
   'ai_assistant_access',
