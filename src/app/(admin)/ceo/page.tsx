@@ -16,6 +16,8 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { ExpiryBox } from '@/components/ceo/expiry-box'
+import { loadCeoExpiry, type CeoExpiryRow } from '@/lib/expiry/expiry-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,10 +39,14 @@ export default async function CeoPage() {
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
-  const [adminsSee, brief] = await Promise.all([
+  const [adminsSee, brief, expiry] = await Promise.all([
     adminsSeeFigures(),
     loadBrief(createAdminClient()).catch(e => {
       console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+    loadCeoExpiry(createAdminClient(), sofiaToday()).catch((e): CeoExpiryRow[] | null => {
+      console.error('ceo expiry failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
     }),
   ])
@@ -82,6 +88,8 @@ export default async function CeoPage() {
           <ul className="grid gap-3 p-3 lg:grid-cols-2">{rest.map(t => <TaskCard key={t.key} task={t} />)}</ul>
         </details>
       )}
+
+      <ExpiryBox rows={expiry} />
 
       <PeriodBoard today={sofiaToday()} />
 

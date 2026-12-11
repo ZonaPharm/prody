@@ -13,7 +13,7 @@ function fakeDb(tables: Record<string, Row[]>, opts: { missing?: string[] } = {}
     const missing = opts.missing?.includes(table)
     const run = () => {
       if (missing) return { data: null, error: { code: '42P01', message: `relation "public.${table}" does not exist` } }
-      if (cols && cols.some(c => tables[table]?.[0] && !(c in tables[table][0]) && !(table === 'products' && c === 'sales_tip'))) {
+      if (cols && cols.some(c => c !== '*' && tables[table]?.[0] && !(c in tables[table][0]) && !(table === 'products' && c === 'sales_tip'))) {
         return { data: null, error: { code: '42703', message: 'column missing' } }
       }
       return { data: (tables[table] || []).filter(r => filters.every(f => f(r))), error: null }
@@ -42,7 +42,17 @@ function fakeDb(tables: Record<string, Row[]>, opts: { missing?: string[] } = {}
     }
     return q
   }
-  return { db: { from }, writes }
+  // RPCs answer from tables['rpc:<name>']; without one, like a database without the function.
+  const rpc = (name: string) => {
+    const key = `rpc:${name}`
+    if (!(key in tables)) {
+      const err = { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } }
+      const q: any = { order: () => q, range: () => Promise.resolve(err), then: (res: any, rej?: any) => Promise.resolve(err).then(res, rej) }
+      return q
+    }
+    return from(key).select('*')
+  }
+  return { db: { from, rpc }, writes }
 }
 
 const TODAY = '2026-12-05'
@@ -112,5 +122,20 @@ describe('dailyHints', () => {
     t.stock_batches = t.stock_batches.map(b => ({ ...b, created_at: '2026-12-01T08:00:00Z' }))
     const { db } = fakeDb(t)
     expect(await dailyHints(db, S, TODAY)).toEqual([])
+  })
+
+  it('puts a product expiring within 60 days first, with its date', async () => {
+    const t: any = base()
+    t['rpc:expiring_stock'] = [
+      { store_id: S, product_id: 'p5', expiry_date: '2026-12-31', lot_number: null, quantity: 1, cost: 1, auto: false, delivery_item_id: null },
+      { store_id: S, product_id: 'p4', expiry_date: '2026-11-30', lot_number: null, quantity: 1, cost: 1, auto: false, delivery_item_id: null },
+    ]
+    t.expiry_checks = []
+    const { db } = fakeDb(t)
+    const out = await dailyHints(db, S, TODAY)
+    expect(out[0]).toMatchObject({ product_id: 'p5', expiry_date: '2026-12-31', units: 2 })
+    // Already past (p4) is not offered.
+    expect(out.find(h => h.product_id === 'p4')?.expiry_date ?? null).toBeNull()
+    expect(out.filter(h => h.product_id !== 'p5').every(h => h.expiry_date === null)).toBe(true)
   })
 })

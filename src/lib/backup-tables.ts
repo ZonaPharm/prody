@@ -54,6 +54,7 @@ export const TABLES = [
   'stock_count_lines',
   'stock_ledger_baseline',
   'sales_hints',
+  'expiry_checks',
   'fiscal_devices',
   'fiscal_unp_blocks',
   'fiscal_receipts',

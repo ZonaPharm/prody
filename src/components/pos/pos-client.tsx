@@ -22,6 +22,7 @@ import { clearCover, coverStartStore, needsCoverQuestion, readCover, saveCover }
 import { sofiaToday } from '@/lib/date-utils'
 import { Note } from '@/components/ui/text'
 import { DailyHintsChip, DailyHintsDialog, useDailyHints } from './daily-hints'
+import { tillWarning } from '@/lib/expiry/expiry'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { useFiscalTill, cartLines } from './fiscal/use-fiscal-till'
 import { PrintDialog, type PrintState } from './fiscal/fiscal-dialogs'
@@ -139,6 +140,9 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   }
 
   const handleAddToCart = (product: Product) => {
+    // Expired units in this store: a note, once per product in the cart; the sale goes on.
+    const old = !cart.items.some(i => i.product.id === product.id) && dailyHints.expired.find(e => e.product_id === product.id)
+    if (old) toast({ title: 'Срок на годност', description: tillWarning(old) })
     dispatch({ type: 'ADD', product })
   }
 
