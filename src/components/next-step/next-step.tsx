@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { ArrowRight, BellRing, CheckCircle2, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -123,14 +124,22 @@ function samePlace(a: string | null | undefined, b: string | null | undefined) {
   return a.split('#')[0] === b.split('#')[0]
 }
 
+/** The waiting task is this same thing (or this screen): not worth repeating. */
+function sameThing(top: WaitingTop, info: NextStepInfo, pathname: string) {
+  if (samePlace(top.href, info.action?.href)) return true
+  if (top.href && top.href.split(/[?#]/)[0] === pathname) return true
+  return (info.related ?? []).some(k => top.key === k || top.key.startsWith(k))
+}
+
 export function NextStepHost({ area }: { area?: 'admin' | 'seller' }) {
   const info = useCurrent()
+  const pathname = usePathname()
   const waiting = useWaitingTop(info, area)
   // The tick belongs to the window it was ticked in, not to the next one.
   const [hideFor, setHideFor] = useState<NextStepInfo | null>(null)
   const hide = !!info && hideFor === info
 
-  const more = info && waiting.top && !samePlace(waiting.top.href, info.action?.href) ? waiting.top : null
+  const more = info && waiting.top && !sameThing(waiting.top, info, pathname) ? waiting.top : null
   // A step that ends its process: only worth a window when something else waits.
   const empty = !!info && isEmpty(info)
   const drop = empty && waiting.ready && !more
@@ -168,7 +177,7 @@ export function NextStepHost({ area }: { area?: 'admin' | 'seller' }) {
                     <span className="min-w-0">
                       <span className="font-semibold text-slate-900">{l.who}</span>{' '}
                       <span className="text-slate-700">{l.what}</span>
-                      {l.you && <span className="ml-1.5 whitespace-nowrap rounded-full bg-blue-100 px-1.5 py-px text-[11px] font-medium text-blue-800">вие</span>}
+                      {l.you && l.who !== 'Вие' && <span className="ml-1.5 whitespace-nowrap rounded-full bg-blue-100 px-1.5 py-px text-[11px] font-medium text-blue-800">вие</span>}
                     </span>
                   </li>
                 ))}

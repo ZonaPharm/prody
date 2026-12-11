@@ -89,6 +89,7 @@ export function afterDelivery(d: DeliverySnap, v: NextViewer): NextStepInfo {
 
   return {
     kind: 'delivery-saved',
+    related: ['receive', `label-${d.id}`, 'trip'],
     title: `Доставка ${num} е записана`,
     done: d.received >= d.units
       ? `Всичко (${unitsText(d.units)}) е получено в Офис.`
@@ -151,6 +152,7 @@ export function afterLabelling(s: LabelledSnap, v: NextViewer): NextStepInfo {
 
   return {
     kind: 'labelled',
+    related: ['label-', 'trip'],
     title: 'Етикетирането е записано',
     done: sentence([
       `С етикет: ${unitsText(s.labelled)}`,
@@ -290,6 +292,7 @@ export function afterTrip(step: TripStep, t: TripSnap, v: NextViewer, opts: { pa
       : undefined
   return {
     kind: step,
+    related: ['trip', `plan-${t.id}`, `pack-${t.id}`, `send-${t.id}`, `handover-${t.id}`, `drive-${t.id}`, `pool-${t.id}`],
     title,
     done,
     next: tripLines(t, v),
@@ -332,6 +335,7 @@ export function afterAccepted(s: AcceptedSnap): NextStepInfo {
   }
   return {
     kind: 'store-accepted',
+    related: [`accept-${s.id}`, `collect-${s.id}`],
     title: `Пратка ${formatShipmentNumber(s.number)} е приета`,
     done: 'Стоката е във вашата наличност.',
     next,
@@ -343,6 +347,7 @@ export function afterAccepted(s: AcceptedSnap): NextStepInfo {
 export function afterCollected(s: { id: string; number: number; accepted: boolean }): NextStepInfo {
   return {
     kind: 'collected',
+    related: [`accept-${s.id}`, `collect-${s.id}`],
     title: 'Отбелязано: взехте го от куриера',
     next: [],
     // The checklist to accept it is on the same screen, under this.

@@ -36,6 +36,11 @@ export type NextStepInfo = {
   action?: { label: string; href: string } | null
   /** A short warning or tip under the steps: „Не правете нова заявка за същото.“ */
   note?: string | null
+  /**
+   * Keys (or key beginnings) of „Задачи“ cards about this same thing: the
+   * window does not repeat them under „Чака ви още“.
+   */
+  related?: string[]
 }
 
 /** Nothing to say: the step ends the process and nothing is expected. */
