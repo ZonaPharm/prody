@@ -5,8 +5,9 @@ import { sofiaToday } from '@/lib/date-utils'
 import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
 import { addDays, previousRange, rangeError, type Range } from '@/lib/ceo/period'
 import { mergeRows, sumPeriod, type SumRow } from '@/lib/ceo/period-sums'
-import { buildTaskReport, type TimelineRow } from '@/lib/ceo/tasks-report'
-import { readDeadlines } from '@/lib/ceo/deadlines-db'
+import { buildTaskReport } from '@/lib/ceo/tasks-report'
+import { buildEfficiency, type Efficiency } from '@/lib/ceo/efficiency'
+import { loadEfficiencyInputs } from '@/lib/ceo/efficiency-db'
 import { buildPlan, monthOf, monthsIn, type Target } from '@/lib/ceo/plan'
 import { buildWorkload, type WorkKind } from '@/lib/ceo/workload'
 import { readDoneManual, readOpenManual } from '@/lib/ceo/manual-tasks-db'
@@ -57,19 +58,14 @@ export async function GET(request: Request) {
 
   // Tasks: missing migration = no task report yet, the rest still shows.
   let tasks: ReturnType<typeof buildTaskReport> | null = null
+  let efficiency: Efficiency | null = null
   let tasksError: string | null = null
   let deadlines = {}
   try {
-    deadlines = await readDeadlines(admin)
-    const rows = await fetchAll<TimelineRow>(() => admin
-      .rpc('task_timeline', { p_since: `${addDays(range.from, -1)}T00:00:00Z` })
-      .order('kind').order('ref_id'))
-    const withDays = rows.map(r => ({
-      ...r,
-      done_day: r.done_at ? sofiaDay(r.done_at) : null,
-      started_day: r.started_at ? sofiaDay(r.started_at) : null,
-    }))
-    tasks = buildTaskReport(withDays, deadlines, range, Date.now())
+    const inputs = await loadEfficiencyInputs(admin, range)
+    deadlines = inputs.deadlines
+    tasks = buildTaskReport(inputs.timeline, deadlines, range, Date.now())
+    efficiency = buildEfficiency({ rows: inputs.rows, labelEvents: inputs.labelEvents, deadlines, range, prev, today, now: Date.now() })
   } catch (e) {
     tasksError = isMissingDbObject(e) ? 'Сроковете още не са в базата: пуснете миграцията 20261207_ceo_task_deadlines.sql' : ((e as any)?.message || 'Грешка')
   }
@@ -171,6 +167,7 @@ export async function GET(request: Request) {
     workload,
     deadlines,
     tasks,
+    efficiency,
     tasksError,
     plan,
     planError,

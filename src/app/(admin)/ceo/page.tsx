@@ -16,6 +16,7 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,11 +24,49 @@ export const dynamic = 'force-dynamic'
  * „Развитие“ — only for the CEO (Владимир, 2026-12-02): at one glance what
  * waits or is not right, how the stores and the people do, profit and margin,
  * what sells where and what stagnates. Admins see the computed sales figures
- * only while the switch at the bottom lets them (lib/reports/figures-access).
+ * only while the switch in „Настройки“ lets them (lib/reports/figures-access).
+ * In tabs (?v=, components/ceo/ceo-tabs.tsx); each reads only its own part.
  */
-export default async function CeoPage() {
+export default async function CeoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireCeo()
+  const tab = ceoTab((await searchParams).v)
 
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Развитие" intro="Какво чака днес, как вървят продажбите и екипът. Вижда го само CEO." />
+      <CeoTabs active={tab} />
+      <div className="space-y-6 pt-2">
+        <CeoPart tab={tab} user={user} />
+      </div>
+    </div>
+  )
+}
+
+async function CeoPart({ tab, user }: { tab: CeoTab; user: Awaited<ReturnType<typeof requireCeo>> }) {
+  if (tab === 'sales') {
+    return (
+      <>
+        <PeriodBoard today={sofiaToday()} view="sales" />
+        <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
+          <TurnoverSection withProfit title="" />
+        </Fold>
+      </>
+    )
+  }
+  if (tab === 'team') return <PeriodBoard today={sofiaToday()} view="team" />
+  if (tab === 'settings') {
+    const adminsSee = await adminsSeeFigures()
+    return (
+      <Fold id="ceo-admins" defaultOpen title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>
+        <AdminsFiguresSwitch initial={adminsSee} />
+      </Fold>
+    )
+  }
+  return <TodayPart user={user} />
+}
+
+/** „Днес“: the morning brief, the people board and what waits in the work. */
+async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>> }) {
   // What waits now in the work (deliveries, labels, trips, problems): the same
   // cards as „Задачи“, only the ones that ask for something.
   let waiting: Task[] | null = null
@@ -37,22 +76,17 @@ export default async function CeoPage() {
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
-  const [adminsSee, brief] = await Promise.all([
-    adminsSeeFigures(),
-    loadBrief(createAdminClient()).catch(e => {
-      console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
-      return null
-    }),
-  ])
+  const brief = await loadBrief(createAdminClient()).catch(e => {
+    console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+    return null
+  })
   // „Чака Вас“: what only the CEO decides (leave to approve) and what is wrong.
   const forYou = waiting?.filter(t => t.key.startsWith('leave-ask-') || t.tone === 'problem') ?? []
   const rest = waiting?.filter(t => !forYou.includes(t)) ?? []
   const day = new Date().toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', weekday: 'long', day: 'numeric', month: 'long' })
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Развитие" intro="С един поглед: какво чака, какво закъснява и кой какво прави, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
-
+    <>
       <section className="space-y-3" aria-labelledby="ceo-brief">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h2 id="ceo-brief" className="text-xl font-semibold text-slate-900">Сутрешен бриф</h2>
@@ -82,16 +116,6 @@ export default async function CeoPage() {
           <ul className="grid gap-3 p-3 lg:grid-cols-2">{rest.map(t => <TaskCard key={t.key} task={t} />)}</ul>
         </details>
       )}
-
-      <PeriodBoard today={sofiaToday()} />
-
-      <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
-        <TurnoverSection withProfit title="" />
-      </Fold>
-
-      <Fold id="ceo-admins" title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>
-        <AdminsFiguresSwitch initial={adminsSee} />
-      </Fold>
-    </div>
+    </>
   )
 }
