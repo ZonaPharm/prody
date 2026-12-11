@@ -48,16 +48,47 @@ function summary(d: any): InboxDocSummary {
   }
 }
 
-export async function listMessages(db: Db, filter: 'open' | 'all'): Promise<InboxMessageRow[]> {
+/** Words of a search, letters and digits only, for a prefix text search. */
+export function searchWords(q: string): string[] {
+  return (q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(w => w.length >= 2 || /\d/.test(w)).slice(0, 8)
+}
+
+/** `чай:* & 4711:*` — every word, as the start of a word. */
+export function tsQuery(words: string[]): string {
+  return words.map(w => `${w}:*`).join(' & ')
+}
+
+/**
+ * Messages that match a search: in a document (number, companies, ЕИК, lines,
+ * the text itself; the inbox_documents.search index) or in the subject/sender.
+ * Ids only, newest first, at most 100.
+ */
+export async function searchMessageIds(db: Db, q: string): Promise<string[]> {
+  const words = searchWords(q)
+  if (!words.length) return []
+  const { data: docs } = await (db.from('inbox_documents') as any)
+    .select('message_id, created_at').textSearch('search', tsQuery(words), { config: 'simple' })
+    .order('created_at', { ascending: false }).limit(200)
+  // Subject and sender: every word somewhere in them.
+  let mq = (db.from('inbox_messages') as any).select('id, created_at').neq('status', 'ignored')
+  for (const w of words) mq = mq.or(`subject.ilike."*${w}*",from_email.ilike."*${w}*",from_name.ilike."*${w}*"`)
+  const { data: msgs } = await mq.order('created_at', { ascending: false }).limit(100)
+  const all = [...(docs ?? []).map((d: any) => ({ id: d.message_id, at: d.created_at })), ...(msgs ?? []).map((m: any) => ({ id: m.id, at: m.created_at }))]
+  all.sort((a, b) => b.at.localeCompare(a.at))
+  return [...new Set(all.map(a => a.id as string))].slice(0, 100)
+}
+
+export async function listMessages(db: Db, filter: 'open' | 'all', ids?: string[]): Promise<InboxMessageRow[]> {
+  if (ids && !ids.length) return []
   let q = (db.from('inbox_messages') as any)
     .select(`id, from_email, from_name, subject, received_at, created_at, status, supplier:suppliers(name), documents:inbox_documents(${DOC_COLS})`)
     .order('created_at', { ascending: false })
     .limit(filter === 'open' ? 200 : 100)
-  q = filter === 'open' ? q.in('status', ['new', 'held']) : q.neq('status', 'ignored')
+  q = ids ? q.in('id', ids).neq('status', 'ignored') : filter === 'open' ? q.in('status', ['new', 'held']) : q.neq('status', 'ignored')
   const { data, error } = await q
   if (error) {
     // Without a foreign key PostgREST cannot embed the supplier: read it separately.
-    return listMessagesPlain(db, filter)
+    return listMessagesPlain(db, filter, ids)
   }
   return (data ?? []).map((m: any) => ({
     id: m.id, from_email: m.from_email, from_name: m.from_name, subject: m.subject, received_at: m.received_at, created_at: m.created_at, status: m.status,
@@ -66,16 +97,16 @@ export async function listMessages(db: Db, filter: 'open' | 'all'): Promise<Inbo
   }))
 }
 
-async function listMessagesPlain(db: Db, filter: 'open' | 'all'): Promise<InboxMessageRow[]> {
+async function listMessagesPlain(db: Db, filter: 'open' | 'all', ids?: string[]): Promise<InboxMessageRow[]> {
   let q = (db.from('inbox_messages') as any)
     .select(`id, from_email, from_name, subject, received_at, created_at, status, supplier_id, documents:inbox_documents(${DOC_COLS})`)
     .order('created_at', { ascending: false })
     .limit(filter === 'open' ? 200 : 100)
-  q = filter === 'open' ? q.in('status', ['new', 'held']) : q.neq('status', 'ignored')
+  q = ids ? q.in('id', ids).neq('status', 'ignored') : filter === 'open' ? q.in('status', ['new', 'held']) : q.neq('status', 'ignored')
   const { data, error } = await q
   if (error) throw error
-  const ids = [...new Set((data ?? []).map((m: any) => m.supplier_id).filter(Boolean))]
-  const { data: sup } = ids.length ? await (db.from('suppliers') as any).select('id, name').in('id', ids) : { data: [] }
+  const supIds = [...new Set((data ?? []).map((m: any) => m.supplier_id).filter(Boolean))]
+  const { data: sup } = supIds.length ? await (db.from('suppliers') as any).select('id, name').in('id', supIds) : { data: [] }
   const names = new Map((sup ?? []).map((s: any) => [s.id, s.name]))
   return (data ?? []).map((m: any) => ({
     id: m.id, from_email: m.from_email, from_name: m.from_name, subject: m.subject, received_at: m.received_at, created_at: m.created_at, status: m.status,

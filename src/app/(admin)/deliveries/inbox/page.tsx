@@ -5,7 +5,8 @@ import { DeliveriesTabs } from '@/components/deliveries/deliveries-tabs'
 import { Empty, Meta, Note, PageHeader } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import { sofiaDateTime } from '@/lib/date-utils'
-import { listMessages } from '@/lib/inbox/queries'
+import { listMessages, searchMessageIds } from '@/lib/inbox/queries'
+import { InboxSearch } from '@/components/inbox/inbox-search'
 import { loadSettings } from '@/lib/inbox/service'
 import { CheckNowButton, AutoRefresh } from '@/components/inbox/inbox-actions'
 import { DocChip } from '@/components/inbox/doc-chip'
@@ -16,21 +17,22 @@ export const dynamic = 'force-dynamic'
  * „Входящи“: the messages from the documents mailbox, newest first, each with
  * its files and how they were read. Open = something still to do.
  */
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ filter?: string; q?: string }> }) {
   await requireDeliveriesAdmin({ adminOnly: true })
   const sp = await searchParams
   const filter = sp.filter === 'all' ? 'all' : 'open'
+  const search = String(sp.q ?? '').trim().slice(0, 200)
   const db = createAdminClient()
   let rows: Awaited<ReturnType<typeof listMessages>> = []
   let missing = false
   try {
-    rows = await listMessages(db, filter)
+    rows = search ? await listMessages(db, 'all', await searchMessageIds(db, search)) : await listMessages(db, filter)
   } catch {
     // Before the migration 20261222_inbox_documents the tables are not there.
     missing = true
   }
   const settings = missing ? null : await loadSettings(db)
-  const open = filter === 'open' ? rows.length : rows.filter(r => r.status === 'new' || r.status === 'held').length
+  const open = filter === 'open' && !search ? rows.length : rows.filter(r => r.status === 'new' || r.status === 'held').length
   const busy = rows.some(r => r.documents.some(d => d.status === 'waiting' || d.status === 'reading'))
 
   return (
@@ -44,7 +46,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             <div className="inline-flex rounded-md border bg-white p-0.5">
               {([['open', 'За обработка'], ['all', 'Всички']] as const).map(([v, label]) => (
                 <Link key={v} href={v === 'open' ? '/deliveries/inbox' : '/deliveries/inbox?filter=all'}
-                  className={cn('rounded px-3 py-1 text-sm', filter === v ? 'bg-primary text-primary-foreground' : 'text-slate-600 hover:bg-slate-100')}>
+                  className={cn('rounded px-3 py-1 text-sm', filter === v && !search ? 'bg-primary text-primary-foreground' : 'text-slate-600 hover:bg-slate-100')}>
                   {label}
                 </Link>
               ))}
@@ -65,9 +67,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         <Meta>Последна проверка на пощата: {sofiaDateTime(settings.last_check_at)}{settings.address ? ` · ${settings.address}` : ''}</Meta>
       )}
       {busy && <AutoRefresh />}
+      {!missing && <InboxSearch initial={search} />}
+      {search && <Meta>{rows.length ? `Намерени: ${rows.length}${rows.length >= 100 ? ' (първите 100)' : ''}` : ''}</Meta>}
 
       {!missing && (rows.length === 0 ? (
-        <div className="rounded-lg border bg-white"><Empty>{filter === 'open' ? 'Няма документи за обработка.' : 'Още няма входящи писма.'}</Empty></div>
+        <div className="rounded-lg border bg-white"><Empty>{search ? `Нищо не е намерено за „${search}“.` : filter === 'open' ? 'Няма документи за обработка.' : 'Още няма входящи писма.'}</Empty></div>
       ) : (
         <ul className="divide-y rounded-lg border bg-white">
           {rows.map(m => (

@@ -20,6 +20,7 @@ import { DOC_KINDS, DELIVERY_KINDS, DOC_KIND_LABEL, type Check as DocCheck, type
 import { lineNet } from '@/lib/inbox/checks'
 import { DocumentViewer, type ViewerTab } from '@/components/inbox/document-viewer'
 import { DIRECTION_LABEL, documentAction, type Direction } from '@/lib/inbox/direction'
+import { deliverySummary, doneSummary } from '@/lib/inbox/summary'
 
 type Order = { id: string; number: number; status: string; created_at: string; delivery_id: string | null; supplier_id: string }
 type Line = {
@@ -468,6 +469,22 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
               <Meta>Документът остава тук за справка; натиснете „Готово“, когато е обработен.</Meta>
             </div>
           )}
+
+          <div className="space-y-1 rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950" data-testid="inbox-summary">
+            <SectionTitle className="text-sm">Какво ще стане</SectionTitle>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {(isDelivery ? deliverySummary({
+                supplierName,
+                orderNumber: orders.find(o => o.id === orderId)?.number ?? null,
+                lines: chosen.filter(l => l.product).map(l => {
+                  const c = Number(l.unit_cost.replace(',', '.'))
+                  return { name: l.product!.name || result.doc.lines[l.index]?.name || '', quantity: Number(l.quantity) || 0, unit_cost: l.unit_cost !== '' && Number.isFinite(c) ? c : null, last_cost: l.last_cost }
+                }),
+                skipped: lines.length - chosen.length,
+              }) : doneSummary(kind, dir)).map((t, i) => <li key={i}>{t}</li>)}
+            </ul>
+            <Meta>Записва се в Дневника, когато натиснете бутона.</Meta>
+          </div>
 
           {error && <Note tone="danger">{error}</Note>}
           <div className="flex flex-wrap gap-2">

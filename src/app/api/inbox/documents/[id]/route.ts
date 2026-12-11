@@ -6,6 +6,7 @@ import { logAction } from '@/lib/audit'
 import { evaluate, rereadDocument } from '@/lib/inbox/service'
 import { closeMessageIfDone } from '@/lib/inbox/to-delivery'
 import { DOC_KINDS } from '@/lib/inbox/types'
+import { doneSummary } from '@/lib/inbox/summary'
 
 export const maxDuration = 300
 
@@ -84,8 +85,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (row.status === 'reading') return NextResponse.json({ error: 'Документът се чете в момента' }, { status: 409 })
     await (db.from('inbox_documents') as any).update({ status: 'done', done_by: gate.user.id, done_at: new Date().toISOString() }).eq('id', id)
     await closeMessageIfDone(db, row.message_id, gate.user.id)
-    await logAction({ action: 'inbox_document_done', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: row.doc_number ?? '' })
-    return NextResponse.json({ ok: true })
+    const summary = row.result?.doc ? doneSummary(row.result.doc.kind, row.result.direction?.value ?? 'unknown') : ['Документът не е разчетен.', 'Наличностите и продажбите не се променят.']
+    await logAction({
+      action: 'inbox_document_done', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id,
+      details: `${row.doc_number ?? ''} ${summary.join(' ')}`.trim().slice(0, 2000), metadata: { summary },
+    })
+    return NextResponse.json({ ok: true, summary })
   }
 
   // reopen: a document marked done by mistake (not one made into a delivery).

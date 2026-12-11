@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { logAction } from '@/lib/audit'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
 import { docKey, cleanEik, DELIVERY_KINDS, type StoredResult } from './types'
+import { deliverySummary } from './summary'
 
 type Db = SupabaseClient<any, any, any>
 
@@ -81,7 +82,7 @@ export function mergeLines(base: Item[], lines: { product_id: string; quantity: 
 }
 
 export async function documentToDelivery(db: Db, actor: Actor, documentId: string, input: ToDeliveryInput):
-  Promise<{ ok: true; deliveryId: string; text: string } | { ok: false; error: string; status?: number }> {
+  Promise<{ ok: true; deliveryId: string; text: string; summary: string[] } | { ok: false; error: string; status?: number }> {
   const { data: row } = await (db.from('inbox_documents') as any)
     .select('*, message:inbox_messages(id, from_email)').eq('id', documentId).maybeSingle()
   if (!row) return { ok: false, error: 'Документът не е намерен.', status: 404 }
@@ -178,12 +179,25 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
   }
   await closeMessageIfDone(db, row.message_id, actor.id)
 
+  // „Какво ще стане“, from the lines as saved, into the Дневник.
+  const ids = [...new Set(input.lines.map(l => l.product_id))]
+  const { data: prods } = await (db.from('products') as any).select('id, name, cost_price').in('id', ids)
+  const byId = new Map<string, any>((prods ?? []).map((p: any) => [p.id, p]))
+  const summary = deliverySummary({
+    supplierName: supplier.name, orderNumber,
+    lines: input.lines.map(l => {
+      const p = byId.get(l.product_id)
+      return { name: p?.name ?? docLines[l.index].name, quantity: l.quantity, unit_cost: l.unit_cost, last_cost: p?.cost_price != null ? Number(p.cost_price) : null }
+    }),
+    skipped: Math.max(0, docLines.length - input.lines.length),
+  })
+
   await logAction({
     action: 'delivery_draft_from_inbox', userId: actor.id, userName: actor.name, entityType: 'delivery', entityId: deliveryId,
-    details: `${input.lines.length} реда, ${supplier.name}${docNumber ? ', док. ' + docNumber : ''}${orderNumber != null ? `, ПР-${String(orderNumber).padStart(6, '0')}` : ''}`,
-    metadata: { via: 'inbox', inbox_document_id: documentId },
+    details: `${input.lines.length} реда, ${supplier.name}${docNumber ? ', док. ' + docNumber : ''}${orderNumber != null ? `, ПР-${String(orderNumber).padStart(6, '0')}` : ''}. ${summary.join(' ')}`.slice(0, 2000),
+    metadata: { via: 'inbox', inbox_document_id: documentId, summary },
   })
-  return { ok: true, deliveryId, text: 'Черновата на доставката е готова. Проверете разпределението и натиснете „Запиши и приеми“.' }
+  return { ok: true, deliveryId, text: 'Черновата на доставката е готова. Проверете разпределението и натиснете „Запиши и приеми“.', summary }
 }
 
 /** A message whose documents are all done or skipped is done. */
