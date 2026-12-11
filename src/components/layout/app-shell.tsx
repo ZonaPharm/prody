@@ -26,6 +26,7 @@ import {
   Video,
 } from 'lucide-react'
 import { SwitchRoleButton } from '@/components/admin/switch-role-button'
+import { useWaiting, WaitingStrip, type WaitingSource } from '@/components/tasks/waiting'
 
 /**
  * One frame for both admin and seller screens.
@@ -80,6 +81,14 @@ const TONE: Record<NonNullable<ShellNavItem['badgeTone']>, string> = {
   amber: 'bg-amber-500 text-white',
 }
 
+/**
+ * Screens with a fixed panel on the right on a computer (the till's cart,
+ * src/components/pos/pos-client.tsx): the „Чака те“ strip keeps clear of it.
+ */
+const RIGHT_RAIL: Record<string, string> = {
+  '/record-sale': 'lg:mr-[412px]',
+}
+
 function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + '/')
 }
@@ -95,12 +104,13 @@ function Badge({ item }: { item: ShellNavItem }) {
 }
 
 export function AppShell({
-  navItems,
+  navItems: shellItems,
   tabHrefs,
   userName,
   roleLabel,
   switchRole,
   bell,
+  waiting: waitingSource,
   children,
 }: {
   navItems: ShellNavItem[]
@@ -110,11 +120,26 @@ export function AppShell({
   roleLabel?: string
   /** Which "switch view" button to show, if any. */
   switchRole?: 'seller' | 'admin'
-  /** "Задачи" in the phone's top bar, with the count of what waits for this person. */
-  bell?: { href: string; count: number }
+  /** "Задачи" in the phone's top bar (its count comes from `waiting`). */
+  bell?: { href: string }
+  /**
+   * Where „Чака те“ asks what waits for this person: the strip on top of every
+   * screen, the count on the bell and beside „Задачи“ in the menu.
+   */
+  waiting?: WaitingSource
   children: React.ReactNode
 }) {
   const pathname = usePathname()
+  const waiting = useWaiting(waitingSource, pathname)
+  const urgent = !!waiting?.top && waiting.top.tone !== 'do'
+  // The „Задачи“ item shows the same count as the bell: tasks still to do.
+  const navItems: ShellNavItem[] = waitingSource && waiting
+    ? shellItems.map(item => item.href === waitingSource.href
+      ? { ...item, badge: waiting.count, badgeTone: urgent ? 'red' : 'blue' }
+      : item)
+    : shellItems
+  const bellCount = waiting?.count ?? 0
+  const bellDot = !bellCount && !!waiting?.unread
   // The "Още" sheet remembers the screen it was opened on, so it closes by
   // itself as soon as the user goes to another screen.
   const [moreOpenOn, setMoreOpenOn] = useState<string | null>(null)
@@ -171,14 +196,15 @@ export function AppShell({
           <Link
             href={bell.href}
             className={`relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 ${isActive(pathname, bell.href) ? 'text-primary' : 'text-slate-600'}`}
-            aria-label={bell.count ? `Задачи: ${bell.count}` : 'Задачи'}
+            aria-label={bellCount ? `Задачи: ${bellCount} чакат теб` : bellDot ? 'Задачи: нови известия' : 'Задачи'}
           >
             <ListChecks className="h-5 w-5" />
-            {bell.count > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white ring-2 ring-white">
-                {bell.count > 99 ? '99+' : bell.count}
+            {bellCount > 0 && (
+              <span className={`absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white ring-2 ring-white ${urgent ? 'bg-red-600' : 'bg-blue-600'}`}>
+                {bellCount > 99 ? '99+' : bellCount}
               </span>
             )}
+            {bellDot && <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white" />}
           </Link>
         )}
         <button
@@ -191,6 +217,9 @@ export function AppShell({
       </header>
 
       <main className="flex-1 min-w-0 p-4 lg:p-6 pb-[calc(var(--bottom-nav-h)+1rem)] lg:pb-6">
+        {waitingSource && (
+          <WaitingStrip waiting={waiting} tasksHref={waitingSource.href} pathname={pathname} className={RIGHT_RAIL[pathname]} />
+        )}
         {children}
       </main>
 

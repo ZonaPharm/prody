@@ -133,7 +133,8 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
   const groupColors = ['border-l-blue-200 bg-blue-50/30', 'border-l-purple-200 bg-purple-50/30', 'border-l-teal-200 bg-teal-50/30', 'border-l-amber-200 bg-amber-50/30']
   let groupColorIdx = 0
   ;(sales || []).forEach((s: any) => {
-    if (s.sale_group_id) {
+    // Units returned by a partial сторно (split_from) are not another product of the sale.
+    if (s.sale_group_id && !s.split_from) {
       groupCounts[s.sale_group_id] = (groupCounts[s.sale_group_id] || 0) + 1
       if (!groupMeta[s.sale_group_id]) {
         groupMeta[s.sale_group_id] = {
@@ -300,7 +301,7 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
                   <span className="ml-auto flex items-center gap-2 text-xs tabular-nums">
                     {dateStr} {time}
                     {s.sale_group_id && withReceipt.has(s.sale_group_id) && <ReceiptButton saleGroupId={s.sale_group_id} />}
-                    {!s.voided && <VoidSaleButton saleId={s.id} />}
+                    {!s.voided && <VoidSaleButton saleId={s.id} quantity={s.quantity} price={Number(s.sale_price)} name={s.product?.name} />}
                   </span>
                 </div>
               </div>
@@ -318,7 +319,7 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
                 <span className="text-right font-semibold tabular-nums">{(s.quantity * Number(s.sale_price)).toFixed(2)} €</span>
                 <span className="flex items-center justify-end gap-1">
                   {s.sale_group_id && withReceipt.has(s.sale_group_id) && <ReceiptButton saleGroupId={s.sale_group_id} />}
-                  {!s.voided && <VoidSaleButton saleId={s.id} />}
+                  {!s.voided && <VoidSaleButton saleId={s.id} quantity={s.quantity} price={Number(s.sale_price)} name={s.product?.name} />}
                 </span>
               </div>
             </div>

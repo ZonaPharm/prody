@@ -6,6 +6,9 @@ import { Package2 } from 'lucide-react'
 import { VoidSaleButton } from '@/components/sales/void-sale-button'
 import { ReceiptButton } from '@/components/fiscal/receipt-button'
 import { groupsWithReceipt } from '@/lib/fiscal/documents'
+import { sumByPayment } from '@/lib/pos/today-totals'
+import { TodayTotals, PaymentBadge } from '@/components/pos/today-totals'
+import { fetchAll } from '@/lib/fetch-all'
 
 export const dynamic = 'force-dynamic'
 import { MySalesFilters } from './filters'
@@ -22,6 +25,8 @@ type SaleRow = {
   sale_group_id: string | null
   voided: boolean
   payment_method: string
+  /** Units returned by a partial сторно: the row they came from. */
+  split_from: string | null
 }
 
 interface PageProps {
@@ -54,7 +59,8 @@ export default async function MySalesPage({ searchParams }: PageProps) {
 
   let query = admin
     .from('sales')
-    .select('id, quantity, sale_price, sale_date, sale_group_id, voided, created_at, payment_method, product:products(name), store:stores(name)', { count: 'exact' })
+    // '*': split_from comes with migration 20261221 (partial сторно).
+    .select('*, product:products(name), store:stores(name)', { count: 'exact' })
     .eq('sold_by', user.id)
     .gte('sale_date', fromDate)
     .lte('sale_date', toDate)
@@ -81,22 +87,30 @@ export default async function MySalesPage({ searchParams }: PageProps) {
   const withReceipt = await groupsWithReceipt(admin as any, (sales || []).map((s: any) => s.sale_group_id))
 
   // Fetch totals for ENTIRE period (not just current page)
-  let totalsQuery = admin
-    .from('sales')
-    .select('quantity, sale_price')
-    .eq('sold_by', user.id)
-    .eq('voided', false)
-    .gte('sale_date', fromDate)
-    .lte('sale_date', toDate)
-  if (user.role === 'seller' && storeId) {
-    totalsQuery = totalsQuery.eq('store_id', storeId)
-  }
-  const { data: allActiveSales } = await totalsQuery
+  // Read page by page: past 1000 rows PostgREST would cut the sums short.
+  const allActiveSales = await fetchAll<any>(() => {
+    let totalsQuery = (admin.from('sales') as any)
+      .select('id, product_id, quantity, sale_price, payment_method, sale_group_id')
+      .eq('sold_by', user.id)
+      .eq('voided', false)
+      .gte('sale_date', fromDate)
+      .lte('sale_date', toDate)
+      .order('id')
+    if (user.role === 'seller' && storeId) {
+      totalsQuery = totalsQuery.eq('store_id', storeId)
+    }
+    return totalsQuery
+  })
 
-  const total = (allActiveSales || []).reduce((sum: number, s: any) => sum + s.quantity * Number(s.sale_price), 0)
+  // In cash and by card, as on the till („Днес продадохте“).
+  const byPayment = sumByPayment(allActiveSales)
+  const total = byPayment.total
   const activeCount = (allActiveSales || []).length
   const uniqueProducts = new Set((allActiveSales || []).map((s: any) => s.product_id)).size
-  const groupSales = (allActiveSales || []).filter((s: any) => s.sale_group_id).length
+  // Lines of a sale with more than one product (every till sale has a group id).
+  const linesPerGroup = new Map<string, number>()
+  for (const s of allActiveSales) if (s.sale_group_id) linesPerGroup.set(s.sale_group_id, (linesPerGroup.get(s.sale_group_id) || 0) + 1)
+  const groupSales = (allActiveSales || []).filter((s: any) => s.sale_group_id && (linesPerGroup.get(s.sale_group_id) || 0) > 1).length
 
   const rows: SaleRow[] = (sales || []).map((s: any) => ({
     id: s.id,
@@ -109,10 +123,12 @@ export default async function MySalesPage({ searchParams }: PageProps) {
     product_name: Array.isArray(s.product) ? (s.product[0]?.name ?? '—') : (s.product?.name ?? '—'),
     store_name: Array.isArray(s.store) ? (s.store[0]?.name ?? '—') : (s.store?.name ?? '—'),
     payment_method: s.payment_method || 'cash',
+    split_from: s.split_from ?? null,
   }))
 
   const groupCounts: Record<string, number> = {}
-  rows.forEach(r => { if (r.sale_group_id) groupCounts[r.sale_group_id] = (groupCounts[r.sale_group_id] || 0) + 1 })
+  // Units returned by a partial сторно are not another product of the sale.
+  rows.forEach(r => { if (r.sale_group_id && !r.split_from) groupCounts[r.sale_group_id] = (groupCounts[r.sale_group_id] || 0) + 1 })
 
   const groupColors = ['border-l-blue-200 bg-blue-50/30', 'border-l-purple-200 bg-purple-50/30', 'border-l-teal-200 bg-teal-50/30', 'border-l-amber-200 bg-amber-50/30']
   let groupColorIdx = 0
@@ -139,12 +155,15 @@ export default async function MySalesPage({ searchParams }: PageProps) {
         <MySalesFilters from={fromDate} to={toDate} />
       </div>
 
-      {/* KPI: three small boxes in one row, also on a phone */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        <div className="rounded-lg border bg-white p-3 sm:p-4">
-          <p className="text-xs sm:text-sm text-muted-foreground">Общо</p>
-          <p className="text-lg sm:text-2xl font-bold tabular-nums">{total.toFixed(2)} €</p>
-        </div>
+      {/* In cash / by card / total: the same boxes as on the till */}
+      <TodayTotals
+        sums={byPayment}
+        title={fromDate === today && toDate === today ? 'Днес продадохте' : 'За периода'}
+        showCount={false}
+      />
+
+      {/* KPI: two small boxes in one row, also on a phone */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-4">
         <div className="rounded-lg border bg-white p-3 sm:p-4">
           <p className="text-xs sm:text-sm text-muted-foreground">Продажби</p>
           <p className="text-lg sm:text-2xl font-bold tabular-nums">{activeCount}</p>
@@ -202,15 +221,13 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                   <span className="shrink-0 font-semibold tabular-nums">{(row.quantity * row.sale_price).toFixed(2)} €</span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
-                    {row.payment_method === 'card' ? 'Карта' : row.payment_method === 'transfer' ? 'Превод' : 'В брой'}
-                  </span>
+                  <PaymentBadge method={row.payment_method} />
                   {isGroup && <span className="rounded bg-blue-100 px-1.5 py-0.5 font-medium text-blue-600">група</span>}
                   {row.voided && <span className="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-600">сторнирана</span>}
                   <span className="tabular-nums">{sofiaDate(row.sale_date)} {sofiaTime(row.created_at)}</span>
                   <span className="ml-auto flex items-center gap-1">
                     {row.sale_group_id && withReceipt.has(row.sale_group_id) && <ReceiptButton saleGroupId={row.sale_group_id} />}
-                    {!row.voided && <VoidSaleButton saleId={row.id} />}
+                    {!row.voided && <VoidSaleButton saleId={row.id} quantity={row.quantity} price={row.sale_price} name={row.product_name} />}
                   </span>
                 </div>
               </div>
@@ -270,7 +287,7 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                       {(row.quantity * row.sale_price).toFixed(2)} €
                     </td>
                     <td className="px-4 py-3 text-center hidden sm:table-cell">
-                      {row.payment_method === 'card' ? 'Карта' : row.payment_method === 'transfer' ? 'Превод' : 'В брой'}
+                      <PaymentBadge method={row.payment_method} />
                     </td>
                     <td className="px-4 py-3 text-muted-foreground hidden md:table-cell">{row.store_name}</td>
                     <td className="px-4 py-3 text-right text-muted-foreground hidden sm:table-cell tabular-nums text-xs">
@@ -280,7 +297,7 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                     <td className="px-2 py-3">
                       <span className="flex items-center justify-end gap-1">
                         {row.sale_group_id && withReceipt.has(row.sale_group_id) && <ReceiptButton saleGroupId={row.sale_group_id} />}
-                        {!row.voided && <VoidSaleButton saleId={row.id} />}
+                        {!row.voided && <VoidSaleButton saleId={row.id} quantity={row.quantity} price={row.sale_price} name={row.product_name} />}
                       </span>
                     </td>
                   </tr>

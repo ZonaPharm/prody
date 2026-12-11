@@ -6,8 +6,6 @@ import { SellerLayoutClient } from './layout-client'
 import { deliveriesActive } from '@/lib/deliveries/feature'
 import { countWaitingShipments } from '@/lib/deliveries/work'
 import { staleCutoff } from '@/lib/requests/my-list'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { taskBadge } from '@/lib/deliveries/tasks-data'
 import { canSell, canWorkDeliveries, rolesOf, rolesText } from '@/lib/roles'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
@@ -42,16 +40,8 @@ export default async function SellerLayout({ children }: { children: React.React
   // anywhere (src/lib/deliveries/feature.ts). The badge counts those waiting
   // for the store's checklist.
   const shipmentsOn = deliveriesActive()
-  let shipmentBadge = 0
-  let taskCount = 0
-  if (shipmentsOn) {
-    ;[shipmentBadge, taskCount] = await Promise.all([
-      countWaitingShipments(supabase, user.store_id).catch(() => 0),
-      // "Задачи": new notifications and the trips this person drives; shipments
-      // to accept are counted on "Пратки" and added here too.
-      taskBadge(supabase, createAdminClient(), { role: 'seller', userId: user.id, storeId: user.store_id ?? null }).catch(() => 0),
-    ])
-  }
+  // "Задачи" counts in the browser after the page is shown (src/components/tasks/waiting.tsx).
+  const shipmentBadge = shipmentsOn ? await countWaitingShipments(supabase, user.store_id).catch(() => 0) : 0
   const sells = canSell(user)
   const base = sells ? navItems : []
   const items = [
@@ -76,7 +66,7 @@ export default async function SellerLayout({ children }: { children: React.React
       roleLabel={isAdminImpersonating ? undefined : rolesText(rolesOf(user))}
       requestBadge={requestBadge}
       shipmentBadge={shipmentBadge}
-      taskBadge={shipmentsOn ? taskCount + shipmentBadge : undefined}
+      tasksOn={shipmentsOn}
     >
       {children}
     </SellerLayoutClient>
