@@ -1,10 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ExternalLink, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Fold } from '@/components/ui/fold'
 import { Empty, Hint, Meta, Note } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import { PeriodBar } from './period-bar'
@@ -180,22 +179,6 @@ function OrderRow({ o, adminUrl }: { o: ShopOrder; adminUrl: string | null }) {
         )}
       </div>
     </li>
-  )
-}
-
-/**
- * „Поръчки от сайта“ as a folded section of the long page: reads the shop only
- * once it is opened.
- */
-export function ShopOrders({ today }: { today: string }) {
-  const [open, setOpen] = useState(false)
-  const [count, setCount] = useState<string>()
-  const onOpenChange = useCallback((o: boolean) => { if (o) setOpen(true) }, [])
-  return (
-    <Fold id="ceo-shop-orders" title="Поръчки от сайта" count={count} onOpenChange={onOpenChange}
-      hint="Поръчките и посещенията на онлайн магазина: по дни, откъде идват, кампании и купони.">
-      <ShopOrdersPanel today={today} active={open} onCount={setCount} />
-    </Fold>
   )
 }
 
