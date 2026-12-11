@@ -6,15 +6,31 @@
 #
 # Copies: the public schema (structure and data), the auth users needed to log
 # in, the exact privileges production gives each role on tables and functions,
-# and production's Storage policies. Does NOT copy Storage files:
-# product_images.url keeps pointing at the production bucket, so images still
-# render in staging (read-only).
+# and production's Storage policies. The photos (Storage files) are copied by
+# scripts/refresh-staging-photos.sh, which the GitHub Action runs after this.
 #
 # Production is only ever read from. Everything that writes goes to staging,
 # inside one transaction: if any step fails, staging is left as it was.
 #
-# Staging loses whatever only it had: its own test accounts and data in public.
+# Kept from staging (read from it before the swap, put back inside the same
+# transaction):
+#   - accounts that only staging has (test logins): auth.users, auth.identities
+#     and their public.users rows;
+#   - the settings tables in KEEP_STAGING_TABLES (staging's own values).
+# Everything else that only staging had (test data in public) is lost.
 # Its migration history (supabase_migrations) is left alone.
+#
+# Optional:
+#   EXTRA_MIGRATIONS_DIR  .sql files (migrations of open pull requests) run in
+#                         name order after the copy, in the same transaction.
+#                         Top-level BEGIN;/COMMIT; lines are taken out; any other
+#                         transaction control in them stops the refresh.
+#   DRY_RUN=1             does everything, then rolls back: staging is unchanged.
+#
+# Staging must not reach real people or devices, so after the copy it gets:
+# no SMTP password or recipients, no Discord webhook, every fiscal device off,
+# the mailbox reader and the automatic shop stock sync off (unless staging's own
+# settings say otherwise for those two).
 #
 # By hand, copy both URIs from the Supabase dashboard (project > Connect >
 # Session pooler; the pooler works over IPv4, the direct host may not):
@@ -70,6 +86,16 @@ fi
 # say) changes what these statements do.
 PSQL=(psql -X -v ON_ERROR_STOP=1 --quiet)
 
+DRY_RUN="${DRY_RUN:-0}"
+# Settings that staging keeps as its own (mailbox and shop sync settings are
+# tested there with their own values).
+KEEP_STAGING_TABLES="${KEEP_STAGING_TABLES:-public.inbox_settings public.shop_stock_settings}"
+
+if [ -n "${EXTRA_MIGRATIONS_DIR:-}" ] && [ ! -d "$EXTRA_MIGRATIONS_DIR" ]; then
+  echo "Error: EXTRA_MIGRATIONS_DIR=$EXTRA_MIGRATIONS_DIR is not a directory." >&2
+  exit 1
+fi
+
 # The dumps hold production data, password hashes included. Owner-only, and
 # removed on exit whatever happens.
 umask 077
@@ -97,7 +123,7 @@ prod_query() {
 # policy, e.g.
 #   fn  is_admin() anon=-      tbl sales authenticated=SIUD
 # Run against both databases at the end: any difference fails the refresh.
-PRIVILEGE_FINGERPRINT_SQL="
+PRIVILEGE_FINGERPRINT_BODY="
 select line from (
   select 'fn  ' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') ' || r.role || '=' ||
          case when has_function_privilege(r.role, p.oid, 'EXECUTE') then 'X' else '-' end as line
@@ -118,19 +144,35 @@ select line from (
   select 'pol ' || tablename || ' ' || policyname || ' ' || permissive || ' ' || cmd || ' ' ||
          roles::text || ' using=' || coalesce(qual, '-') || ' check=' || coalesce(with_check, '-')
   from pg_policies where schemaname = 'storage'
-) s order by 1;"
+) s"
+PRIVILEGE_FINGERPRINT_SQL="$PRIVILEGE_FINGERPRINT_BODY order by 1;"
 
-echo "==> 1/6  Dumping production schema"
+# Read-only queries against staging (before the swap) go through here.
+staging_query() {
+  "${PSQL[@]}" "$STAGING_DB_URL" -At "$@"
+}
+
+# A dollar-quote tag that does not occur in the given file, so its content can
+# be embedded in SQL as a literal.
+dollar_tag() {
+  local tag
+  while :; do
+    tag="\$rows_$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')\$"
+    grep -qF -- "$tag" "$1" || { echo "$tag"; return; }
+  done
+}
+
+echo "==> 1/8  Dumping production schema"
 pg_dump "$PROD_DB_URL" --schema-only --schema=public \
   --no-owner --no-privileges --quote-all-identifiers > "$DIR/schema.sql"
 
-echo "==> 2/6  Dumping production data"
+echo "==> 2/8  Dumping production data"
 pg_dump "$PROD_DB_URL" --data-only --schema=public \
   --no-owner --no-privileges --quote-all-identifiers > "$DIR/data.sql"
 
 # Only the two tables Supabase needs to authenticate a user. Copying all of
 # auth would drag in sessions and refresh tokens, which are worthless here.
-echo "==> 3/6  Dumping auth users"
+echo "==> 3/8  Dumping auth users"
 pg_dump "$PROD_DB_URL" --data-only \
   --table='auth.users' --table='auth.identities' \
   --no-owner --no-privileges --quote-all-identifiers > "$DIR/auth.sql"
@@ -142,7 +184,7 @@ pg_dump "$PROD_DB_URL" --data-only \
 # Each function's ACL is reproduced as production has it, roles beyond
 # anon/authenticated included: handle_new_user must stay callable by
 # supabase_auth_admin, or creating a user in staging fails.
-echo "==> 4/6  Reading production privileges"
+echo "==> 4/8  Reading production privileges"
 prod_query > "$DIR/function-acl.sql" <<'SQL'
 select stmt from (
   select p.oid, 0 as ord,
@@ -169,7 +211,7 @@ SQL
 # DROP SCHEMA public CASCADE below takes them with it. Rebuilt from production's
 # definitions; the ones that do not touch public are rebuilt too, so staging
 # ends up with exactly production's set.
-echo "==> 5/6  Reading production Storage policies"
+echo "==> 5/8  Reading production Storage policies"
 prod_query > "$DIR/storage-policies.sql" <<'SQL'
 select format('CREATE POLICY %I ON %I.%I AS %s FOR %s TO %s%s%s;',
               policyname, schemaname, tablename, permissive, cmd,
@@ -182,10 +224,77 @@ order by tablename, policyname;
 SQL
 prod_query -c "$PRIVILEGE_FINGERPRINT_SQL" > "$DIR/prod-privileges.txt"
 
-echo "==> 6/6  Replacing staging (one transaction)"
+# What staging keeps. Accounts: those whose id and e-mail production does not
+# have (staging's test logins). Read-only; nothing in staging changes here.
+echo "==> 6/8  Reading what staging keeps (test accounts, own settings)"
+prod_query -c "select coalesce(json_agg(json_build_object('id', id::text, 'email', lower(email))), '[]') from auth.users" \
+  > "$DIR/prod-accounts.json"
+STAGING_ONLY_USERS="
+  select u.id from auth.users u
+  where not exists (select 1 from json_array_elements(:'prod'::json) p
+                    where p->>'id' = u.id::text or p->>'email' = lower(u.email))"
+staging_query -v prod="$(cat "$DIR/prod-accounts.json")" > "$DIR/keep-auth-users.json" <<SQL
+select coalesce(json_agg(u), '[]') from auth.users u where u.id in ($STAGING_ONLY_USERS);
+SQL
+staging_query -v prod="$(cat "$DIR/prod-accounts.json")" > "$DIR/keep-auth-identities.json" <<SQL
+select coalesce(json_agg(i), '[]') from auth.identities i where i.user_id in ($STAGING_ONLY_USERS);
+SQL
+staging_query -v prod="$(cat "$DIR/prod-accounts.json")" > "$DIR/keep-users.json" <<SQL
+select coalesce(json_agg(u), '[]') from public.users u where u.id in ($STAGING_ONLY_USERS);
+SQL
+staging_query -v prod="$(cat "$DIR/prod-accounts.json")" > "$DIR/keep-emails.txt" <<SQL
+select coalesce(string_agg(u.email, ', ' order by u.email), '-') from auth.users u where u.id in ($STAGING_ONLY_USERS);
+SQL
+echo "    Staging-only accounts kept: $(cat "$DIR/keep-emails.txt")"
+
+: > "$DIR/keep-tables.txt"
+for t in $KEEP_STAGING_TABLES; do
+  if [ "$(staging_query -c "select to_regclass('$t') is not null")" = "t" ]; then
+    f="$DIR/keep-table-$(echo "$t" | tr -c 'a-z0-9_\n' '_').json"
+    staging_query -c "select coalesce(json_agg(t), '[]') from $t t" > "$f"
+    echo "$t $f" >> "$DIR/keep-tables.txt"
+    echo "    Staging settings kept: $t"
+  fi
+done
+
+# Migrations of open pull requests, in name order. Their own BEGIN/COMMIT are
+# removed (they would end the one transaction early) and anything else that
+# cannot run inside a transaction stops the refresh here, before staging is
+# touched: see scripts/refresh-staging-migration.py.
+: > "$DIR/extra.sql"
+if [ -n "${EXTRA_MIGRATIONS_DIR:-}" ]; then
+  echo "==> 7/8  Preparing migrations to re-apply"
+  while IFS= read -r -d '' f; do
+    name=$(basename "$f")
+    if ! body=$(python3 -I "$(dirname "$0")/refresh-staging-migration.py" "$f"); then
+      echo "REFUSING: $name cannot run inside the one refresh transaction (see above)." >&2
+      exit 1
+    fi
+    echo "    $name"
+    {
+      echo "-- ==== $name"
+      echo "SET search_path = public, extensions;"
+      printf '%s\n' "$body"
+      echo ";"
+    } >> "$DIR/extra.sql"
+  done < <(find "$EXTRA_MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -print0 | sort -z)
+else
+  echo "==> 7/8  No migrations to re-apply"
+fi
+
+if [ "$DRY_RUN" = "1" ]; then
+  echo "==> 8/8  Replacing staging (one transaction) - DRY RUN: rolled back at the end"
+else
+  echo "==> 8/8  Replacing staging (one transaction)"
+fi
+PROD_FP_TAG=$(dollar_tag "$DIR/prod-privileges.txt")
 if ! {
   cat <<'SQL'
 SET client_min_messages = warning;
+BEGIN;
+-- Marks this transaction. Checked again before COMMIT: if anything ended it
+-- early, the check runs outside it and stops the script.
+SELECT set_config('prody.refresh_txid', txid_current()::text, true);
 DROP SCHEMA IF EXISTS public CASCADE;
 CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
@@ -193,6 +302,25 @@ GRANT ALL ON SCHEMA public TO postgres;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 DELETE FROM auth.identities;
 DELETE FROM auth.users;
+
+-- Puts rows (a JSON array, as json_agg gives them) back into a table, using
+-- only the columns the rows have and the table still has. Generated columns
+-- are left to the table. Lives in pg_temp: gone when the session ends.
+CREATE FUNCTION pg_temp.put_rows(tbl text, rows json, replace boolean) RETURNS integer
+LANGUAGE plpgsql AS $fn$
+DECLARE cols text; n integer;
+BEGIN
+  IF to_regclass(tbl) IS NULL OR json_array_length(rows) = 0 THEN RETURN 0; END IF;
+  SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum) INTO cols
+  FROM pg_attribute a
+  WHERE a.attrelid = to_regclass(tbl) AND a.attnum > 0 AND NOT a.attisdropped
+    AND a.attgenerated = '' AND (rows->0)::jsonb ? a.attname;
+  IF replace THEN EXECUTE format('DELETE FROM %s', to_regclass(tbl)); END IF;
+  EXECUTE format('INSERT INTO %1$s (%2$s) OVERRIDING SYSTEM VALUE SELECT %2$s FROM json_populate_recordset(NULL::%1$s, $1)',
+                 to_regclass(tbl), cols) USING rows;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $fn$;
 SQL
 
   # session_replication_role=replica suppresses triggers and FK checks during
@@ -204,12 +332,21 @@ SQL
   cat "$DIR/auth.sql"
   echo "SET session_replication_role = replica;"
   cat "$DIR/data.sql"
+
+  # Staging's own test accounts, still with triggers off.
+  for pair in "auth.users:keep-auth-users" "auth.identities:keep-auth-identities" "public.users:keep-users"; do
+    tbl=${pair%%:*}; f="$DIR/${pair#*:}.json"; tag=$(dollar_tag "$f")
+    echo "SELECT pg_temp.put_rows('$tbl', ${tag}$(cat "$f")${tag}::json, false);"
+  done
   echo "SET session_replication_role = DEFAULT;"
   # The dumps reset search_path to empty; the policy expressions below name
   # public functions unqualified, as production stores them.
   echo "SET search_path = public, extensions;"
-
   cat <<'SQL'
+-- A kept test account whose store production does not have: no store.
+UPDATE public.users SET store_id = NULL
+WHERE store_id IS NOT NULL AND store_id NOT IN (SELECT id FROM public.stores);
+
 -- Table privileges: open, as Supabase sets them; RLS does the access control.
 -- Checked against production by the fingerprint below.
 GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
@@ -238,41 +375,106 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+SQL
 
--- Staging must not mail real people. The copied settings carry production's
--- SMTP password and recipient list, so a report sent from a preview deploy
--- would reach them. Clearing both stops every outgoing message.
-UPDATE public.email_settings SET smtp_pass = NULL, recipients = '[]'::jsonb;
--- The same for the error alerts (migration 20261117_app_errors), when production has them.
+  # Privileges and Storage policies must now be exactly production's. Checked
+  # here, before the pull request migrations change anything, so a difference
+  # stops the refresh and staging stays as it was. Only object names and role
+  # letters are printed, never data.
+  echo "CREATE TEMP TABLE prod_fp (line text) ON COMMIT DROP;"
+  echo "INSERT INTO prod_fp SELECT unnest(string_to_array(${PROD_FP_TAG}$(cat "$DIR/prod-privileges.txt")${PROD_FP_TAG}, E'\\n'));"
+  echo "CREATE TEMP TABLE staging_fp ON COMMIT DROP AS $PRIVILEGE_FINGERPRINT_BODY;"
+  cat <<'SQL'
+DO $$
+DECLARE missing text; extra text; total integer;
+BEGIN
+  SELECT string_agg(line, E'\n') INTO missing FROM (SELECT line FROM prod_fp EXCEPT SELECT line FROM staging_fp ORDER BY 1 LIMIT 20) m;
+  SELECT string_agg(line, E'\n') INTO extra FROM (SELECT line FROM staging_fp EXCEPT SELECT line FROM prod_fp ORDER BY 1 LIMIT 20) e;
+  IF missing IS NOT NULL OR extra IS NOT NULL THEN
+    RAISE EXCEPTION E'staging privileges differ from production.\nOnly in production:\n%\nOnly in staging:\n%',
+      coalesce(missing, '-'), coalesce(extra, '-');
+  END IF;
+  SELECT count(*) INTO total FROM prod_fp;
+  RAISE WARNING 'Privileges match production: % checks.', total;
+END $$;
+SQL
+
+  # Migrations of open pull requests (step 7).
+  cat "$DIR/extra.sql"
+  echo "SET session_replication_role = DEFAULT;"
+  echo "SET search_path = public, extensions;"
+
+  # Staging keeps its own values for these settings (step 6).
+  while read -r tbl f; do
+    [ -n "$tbl" ] || continue
+    tag=$(dollar_tag "$f")
+    echo "SELECT pg_temp.put_rows('$tbl', ${tag}$(cat "$f")${tag}::json, true);"
+  done < "$DIR/keep-tables.txt"
+
+  cat <<'SQL'
+-- Staging must not reach real people or devices. The copied settings carry
+-- production's SMTP password and recipients, Discord webhook and fiscal devices.
 DO $do$
 BEGIN
+  UPDATE public.email_settings SET smtp_pass = NULL, recipients = '[]'::jsonb;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
                AND table_name = 'email_settings' AND column_name = 'error_alert_to') THEN
     EXECUTE $q$UPDATE public.email_settings SET error_alert_to = '[]'::jsonb$q$;
   END IF;
+  IF to_regclass('public.discord_settings') IS NOT NULL THEN
+    EXECUTE $q$UPDATE public.discord_settings SET webhook_url = NULL$q$;
+  END IF;
+  -- A sale in staging must never print a real receipt in a store.
+  IF to_regclass('public.fiscal_devices') IS NOT NULL THEN
+    EXECUTE $q$UPDATE public.fiscal_devices SET is_active = false$q$;
+  END IF;
 END
 $do$;
+SQL
+  # Mailbox reader and automatic shop sync: off, unless staging's own settings
+  # were kept above (those are staging's choice).
+  if ! grep -q '^public.inbox_settings ' "$DIR/keep-tables.txt"; then
+    echo "DO \$\$ BEGIN IF to_regclass('public.inbox_settings') IS NOT NULL THEN EXECUTE 'UPDATE public.inbox_settings SET enabled = false'; END IF; END \$\$;"
+  fi
+  if ! grep -q '^public.shop_stock_settings ' "$DIR/keep-tables.txt"; then
+    echo "DO \$\$ BEGIN IF to_regclass('public.shop_stock_settings') IS NOT NULL THEN EXECUTE 'UPDATE public.shop_stock_settings SET auto_enabled = false'; END IF; END \$\$;"
+  fi
 
+  cat <<'SQL'
 -- PostgREST caches the schema. Dropping it invalidates that cache, and until
 -- it reloads every request fails with PGRST205, which the app surfaces as an
 -- endless redirect back to /login. Delivered when the transaction commits.
 NOTIFY pgrst, 'reload schema';
-SQL
-} | "${PSQL[@]}" --single-transaction "$STAGING_DB_URL" > /dev/null 2> "$DIR/load.err"; then
-  show_errors "$DIR/load.err"
-  echo "FAILED: nothing was changed in staging (the load runs as one transaction)." >&2
-  exit 1
-fi
 
-echo
-echo "Checking staging privileges and Storage policies against production..."
-"${PSQL[@]}" "$STAGING_DB_URL" -At -c "$PRIVILEGE_FINGERPRINT_SQL" > "$DIR/staging-privileges.txt"
-if ! diff -u "$DIR/prod-privileges.txt" "$DIR/staging-privileges.txt"; then
-  echo "FAILED: staging privileges differ from production (lines above: - production, + staging)." >&2
-  echo "The data is in place, but do not test permissions on staging until this is fixed." >&2
+-- Still the transaction that began at the top?
+DO $$
+BEGIN
+  IF current_setting('prody.refresh_txid', true) IS DISTINCT FROM txid_current()::text THEN
+    RAISE EXCEPTION 'REFRESH SPLIT: the transaction was ended early, staging may be partly changed; run the refresh again';
+  END IF;
+END $$;
+SQL
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "ROLLBACK;"
+  else
+    echo "COMMIT;"
+  fi
+} | "${PSQL[@]}" "$STAGING_DB_URL" > /dev/null 2> "$DIR/load.err"; then
+  show_errors "$DIR/load.err"
+  if grep -q 'REFRESH SPLIT' "$DIR/load.err"; then
+    echo "FAILED: staging may be partly changed. Run the refresh again." >&2
+  else
+    echo "FAILED: nothing was changed in staging (the load runs as one transaction)." >&2
+  fi
   exit 1
 fi
-echo "Privileges match: $(wc -l < "$DIR/prod-privileges.txt" | tr -d ' ') checks."
+grep -E '^(WARNING|psql:.*WARNING):?.*Privileges match' "$DIR/load.err" | sed -E 's/^.*WARNING: +/    /' || true
+
+if [ "$DRY_RUN" = "1" ]; then
+  echo
+  echo "DRY RUN OK: everything above ran in staging and was rolled back. Staging is unchanged."
+  exit 0
+fi
 
 echo
 echo "Done. Staging mirrors production as of $(date -u +'%Y-%m-%d %H:%M UTC')."
