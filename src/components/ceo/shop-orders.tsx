@@ -8,9 +8,11 @@ import { Empty, Hint, Meta, Note } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import { PeriodBar } from './period-bar'
 import { PctBadge } from './store-row'
-import { matchPreset, presetRange, rangeError, rangeLabel, type PresetKey, type Range } from '@/lib/ceo/period'
+import { matchPreset, presetRange, previousRange, rangeError, rangeLabel, type PresetKey, type Range } from '@/lib/ceo/period'
 import { STATUS_LABEL, change, matches, type OrderFilter, type Row, type ShopOrder, type Summary } from '@/lib/shop-orders/summary'
-import type { Traffic, TrafficRow } from '@/lib/site-traffic/umami'
+import type { Site, SiteSum, Traffic } from '@/lib/site-traffic/umami'
+import type { SiteRow } from '@/lib/site-traffic/sites-db'
+import { OtherSites, SiteTicks, TrafficBody, UmamiSettingsForm } from './umami-panel'
 
 type Data =
   | { configured: false }
@@ -25,7 +27,16 @@ type Data =
     adminUrl: string | null
   }
 
-type TrafficData = { configured: false } | ({ configured: true } & Traffic)
+type TrafficData =
+  | { configured: false }
+  | {
+    configured: true
+    shop: (Traffic & { site: Site }) | null
+    others: SiteSum[]
+    othersError: string | null
+    sites: SiteRow[]
+    dbError: string | null
+  }
 
 const KEY = 'prody_ceo_shop_period'
 const PAGE = 30
@@ -104,39 +115,9 @@ function Rows({ rows, total, kind, onPick, limit, extra }: {
   )
 }
 
-function VisitRows({ title, rows, limit = 8 }: { title: string; rows: TrafficRow[]; limit?: number }) {
-  const [all, setAll] = useState(false)
-  const total = rows.reduce((a, r) => a + r.visits, 0)
-  if (rows.length === 0) return null
-  const shown = all ? rows : rows.slice(0, limit)
+function Sub({ title, count, children, open }: { title: string; count?: React.ReactNode; children: React.ReactNode; open?: boolean }) {
   return (
-    <div className="space-y-1">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{title}</div>
-      <ul className="divide-y rounded-lg border">
-        {shown.map(r => (
-          <li key={r.key} className="flex min-w-0 items-center gap-3 px-3 py-2">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm text-slate-900" title={r.label}>{r.label}</span>
-              <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
-                <span className="block h-full rounded-full bg-sky-500/70" style={{ width: `${Math.max(2, total ? (r.visits / total) * 100 : 0)}%` }} />
-              </span>
-            </span>
-            <span className="shrink-0 text-right text-sm tabular-nums text-slate-900">{r.visits.toLocaleString('bg-BG')}</span>
-          </li>
-        ))}
-      </ul>
-      {rows.length > limit && (
-        <button type="button" onClick={() => setAll(a => !a)} className="text-sm text-primary hover:underline">
-          {all ? 'Покажи по-малко' : `Покажи всички (${rows.length})`}
-        </button>
-      )}
-    </div>
-  )
-}
-
-function Sub({ title, count, children }: { title: string; count?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <details className="group rounded-lg border">
+    <details className="group rounded-lg border" open={open}>
       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm font-semibold text-slate-900">
         <span>{title}</span>
         {count != null && <span className="text-sm font-normal text-slate-500">{count}</span>}
@@ -192,8 +173,9 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
   const open = active
   const [range, setRange] = useState<Range>(() => presetRange('month', today))
   const [data, setData] = useState<Data | null>(null)
-  const [traffic, setTraffic] = useState<TrafficData | null>(null)
+  const [traffic, setTraffic] = useState<{ for: Range; d: TrafficData } | null>(null)
   const [trafficError, setTrafficError] = useState('')
+  const [trafficTick, setTrafficTick] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [filter, setFilter] = useState<{ f: OrderFilter; label: string } | null>(null)
@@ -237,17 +219,22 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
       .then(d => { if (id === latest.current) setData(d) })
       .catch(e => { if (id === latest.current) setError(e instanceof Error ? e.message : 'Грешка при зареждане') })
       .finally(() => { if (id === latest.current) setLoading(false) })
-    // Visits from Umami come on their own: a slow or missing Umami never holds up the orders.
-    setTrafficError('')
+  }, [open, range, tick])
+
+  // Visits from Umami come on their own: a slow or missing Umami never holds up the orders.
+  const latestTraffic = useRef(0)
+  useEffect(() => {
+    if (!open) return
+    const id = ++latestTraffic.current
     fetch(`/api/ceo/site-traffic?from=${range.from}&to=${range.to}`)
       .then(async r => {
         const d = await r.json()
         if (!r.ok) throw new Error(d.error || 'Посещенията не се заредиха')
         return d as TrafficData
       })
-      .then(d => { if (id === latest.current) setTraffic(d) })
-      .catch(e => { if (id === latest.current) { setTraffic(null); setTrafficError(e instanceof Error ? e.message : 'Посещенията не се заредиха') } })
-  }, [open, range, tick])
+      .then(d => { if (id === latestTraffic.current) { setTraffic({ for: range, d }); setTrafficError('') } })
+      .catch(e => { if (id === latestTraffic.current) { setTraffic(null); setTrafficError(e instanceof Error ? e.message : 'Посещенията не се заредиха') } })
+  }, [open, range, tick, trafficTick])
 
   const pick = (f: OrderFilter, label: string) => {
     setFilter({ f, label })
@@ -261,7 +248,10 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
     () => (ready ? ready.orders.filter(o => matches(o, filter?.f ?? null)).sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time)) : []),
     [ready, filter],
   )
-  const visits = traffic && traffic.configured && traffic.range.from === range.from && traffic.range.to === range.to ? traffic : null
+  const umami = traffic && traffic.for.from === range.from && traffic.for.to === range.to ? traffic.d : null
+  const visits = umami && umami.configured && umami.shop ? umami.shop : null
+  const newSites = umami && umami.configured ? umami.sites.filter(x => x.isNew).length : 0
+  const reloadTraffic = () => setTrafficTick(t => t + 1)
   const chartRows = useMemo(() => {
     const byDay = new Map(visits?.byDay.map(d => [d.day, d.visits]) ?? [])
     return s?.byDay.map(d => ({ ...d, short: dm(d.day), visits: visits ? (byDay.get(d.day) ?? 0) : null })) ?? []
@@ -320,8 +310,6 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
               </>
             )}
           </div>
-          {traffic && !traffic.configured && <Meta>Посещенията не са свързани: във Vercel трябват UMAMI_URL, UMAMI_WEBSITE_ID и UMAMI_API_KEY (или UMAMI_USERNAME и UMAMI_PASSWORD).</Meta>}
-          {trafficError && <Note tone="warn" small>Посещения: {trafficError}</Note>}
           {ready.prevTotals && <Meta>Сравнение с {rangeLabel(ready.prev)}: {plural(ready.prevTotals.orders, 'поръчка', 'поръчки')}, {round(ready.prevTotals.value)}.</Meta>}
 
           {s.notCounted.length > 0 && (
@@ -406,16 +394,7 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
                 </Sub>
                 {visits && visits.totals.visits > 0 && (
                   <Sub title="Посещения на сайта" count={visits.totals.visits.toLocaleString('bg-BG')}>
-                    <div className="space-y-3">
-                      <Meta>
-                        {visits.totals.visitors.toLocaleString('bg-BG')} различни посетители, {visits.totals.pageviews.toLocaleString('bg-BG')} отворени страници
-                        {visits.totals.visits > 0 && `, ${Math.round((visits.totals.bounces / visits.totals.visits) * 100)} % си тръгват след една страница`}.
-                      </Meta>
-                      <VisitRows title="Откъде идват посетителите" rows={visits.channels} />
-                      <VisitRows title="Сайтове, които препращат" rows={visits.referrers} />
-                      <VisitRows title="Първа отворена страница" rows={visits.entries} />
-                      <VisitRows title="Устройство" rows={visits.devices} />
-                    </div>
+                    <TrafficBody t={visits} />
                   </Sub>
                 )}
                 <Sub title="Устройство и плащане">
@@ -447,6 +426,38 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
               </Sub>
             )}
           </div>
+        </div>
+      )}
+
+      {!loading && (umami || trafficError) && (
+        <div className="space-y-2">
+          <div className="text-sm font-semibold text-slate-900">Сайтове</div>
+          {trafficError && <Note tone="warn" small>Посещения: {trafficError}</Note>}
+          {umami && !umami.configured && <Note small>Посещенията от Umami не са свързани. Попълнете „Настройки на Umami“.</Note>}
+          {umami?.configured && umami.dbError && <Note tone="warn" small>{umami.dbError}</Note>}
+          {umami?.configured && !umami.shop && <Meta>Сайтът на магазина не е намерен в Umami. Посочете ID на сайта му в „Настройки на Umami“.</Meta>}
+          {newSites > 0 && (
+            <Note small>
+              В Umami {newSites === 1 ? 'има нов сайт' : `има ${newSites} нови сайта`}. Изберете в „Кои сайтове се броят“ дали да се брои.
+            </Note>
+          )}
+          {umami?.configured && (
+            <Sub title="Другите сайтове" count={umami.others.reduce((t, x) => t + x.visits, 0).toLocaleString('bg-BG')}>
+              <div className="space-y-2">
+                {umami.othersError && <Note tone="warn" small>{umami.othersError}</Note>}
+                <OtherSites key={`${range.from}:${range.to}`} sites={umami.others} range={range} prevLabel={`спрямо ${rangeLabel(previousRange(range))}`} />
+              </div>
+            </Sub>
+          )}
+          {umami?.configured && umami.sites.length > 0 && (
+            <Sub title="Кои сайтове се броят" open={newSites > 0}
+              count={newSites > 0 ? `${newSites} ${newSites === 1 ? 'нов' : 'нови'}` : `${umami.sites.filter(x => x.included).length} от ${umami.sites.length}`}>
+              <SiteTicks sites={umami.sites} onChanged={reloadTraffic} />
+            </Sub>
+          )}
+          <Sub title="Настройки на Umami" open={(umami != null && !umami.configured) || !!trafficError}>
+            <UmamiSettingsForm onSaved={reloadTraffic} />
+          </Sub>
         </div>
       )}
     </div>

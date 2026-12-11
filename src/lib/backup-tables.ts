@@ -74,6 +74,8 @@ export const TABLES = [
   'ai_usage',
   'ai_actions',
   'email_settings',
+  'umami_settings',
+  'umami_sites',
   'discord_settings',
   'audit_logs',
   'backup_runs',
@@ -102,6 +104,7 @@ export const ORDER_BY: Record<string, readonly string[]> = {
   leave_substitutes: ['user_id', 'substitute_id'],
   leave_allowances: ['user_id', 'year'],
   stock_ledger_baseline: ['product_id', 'store_id'],
+  umami_sites: ['website_id'],
 }
 
 export function orderColumns(table: string): readonly string[] {

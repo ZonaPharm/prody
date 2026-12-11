@@ -3,9 +3,15 @@
  * next to the shop's orders on „Развитие“: visits by day, where visitors come
  * from, and so how many of them order. Read only: a log-in, then GET requests.
  *
- * Env: UMAMI_URL, UMAMI_WEBSITE_ID and either UMAMI_API_KEY (an Umami API key,
- * „umami_…“, in newer Umami: Settings → API keys) or UMAMI_USERNAME +
- * UMAMI_PASSWORD (best a view-only Umami user). Never logged.
+ * Several sites (Владимир, 2026-12-11: the own products' sites too). The
+ * shop's site (UMAMI_WEBSITE_ID, or found by the WooCommerce domain) is set
+ * against the orders; of the other sites the Umami account sees, only those
+ * the CEO ticked count (table umami_sites, sites-db.ts) — a new one waits.
+ *
+ * Settings: saved by the CEO in Prody (umami_settings, settings-db.ts), else
+ * Vercel env UMAMI_URL, optional UMAMI_WEBSITE_ID, and either UMAMI_API_KEY
+ * (an Umami API key, „umami_…“, in newer Umami: Settings → API keys) or
+ * UMAMI_USERNAME + UMAMI_PASSWORD (best a view-only Umami user). Never logged.
  *
  * Umami changed its answers between versions: v2 gives stats as
  * `{ visits: { value, prev } }`, newer ones `{ visits: 7, comparison: {…} }`;
@@ -25,20 +31,28 @@ export type Traffic = {
   devices: TrafficRow[]
 }
 
-type Creds = { base: string; websiteId: string; apiKey: string; username: string; password: string }
+export type Creds = { base: string; websiteId: string; apiKey: string; username: string; password: string }
 
-function creds(): Creds | null {
-  const base = process.env.UMAMI_URL
-  const websiteId = process.env.UMAMI_WEBSITE_ID
-  const apiKey = process.env.UMAMI_API_KEY || ''
-  const username = process.env.UMAMI_USERNAME || ''
-  const password = process.env.UMAMI_PASSWORD || ''
-  if (!base || !websiteId || !(apiKey || (username && password))) return null
-  return { base: base.replace(/\/$/, ''), websiteId, apiKey, username, password }
+/** Settings from Vercel env: the fallback when none are saved in Prody (settings-db.ts). */
+export function credsFromEnv(): Creds | null {
+  return makeCreds({
+    url: process.env.UMAMI_URL,
+    // The shop's own site in Umami; without it, found by the shop's domain.
+    websiteId: process.env.UMAMI_WEBSITE_ID,
+    apiKey: process.env.UMAMI_API_KEY,
+    username: process.env.UMAMI_USERNAME,
+    password: process.env.UMAMI_PASSWORD,
+  })
 }
 
-export function umamiConfigured(): boolean {
-  return creds() !== null
+/** Settings from any source, complete enough to read. */
+export function makeCreds(v: { url?: string | null; websiteId?: string | null; apiKey?: string | null; username?: string | null; password?: string | null }): Creds | null {
+  const base = (v.url || '').trim()
+  const apiKey = (v.apiKey || '').trim()
+  const username = (v.username || '').trim()
+  const password = v.password || ''
+  if (!base || !(apiKey || (username && password))) return null
+  return { base: base.replace(/\/$/, ''), websiteId: (v.websiteId || '').trim(), apiKey, username, password }
 }
 
 // ── pure helpers ────────────────────────────────────────────────────────────
@@ -148,35 +162,77 @@ async function token(c: Creds, f: typeof fetch, fresh = false): Promise<string> 
 /** For tests. */
 export function forgetUmamiToken() { cached = null }
 
-export async function fetchTraffic(r: Range, prev: Range | null, f: typeof fetch = fetch): Promise<Traffic> {
-  const c = creds()
-  if (!c) throw new Error('Umami не е настроен')
+export type Site = { id: string; name: string; domain: string }
+export type SiteSum = Site & { visits: number; visitors: number; pageviews: number; prevVisits: number | null }
+
+type Get = (path: string, params?: Record<string, string | number>) => Promise<unknown>
+
+/** A signed-in reader of the Umami API (GET only). */
+async function client(c: Creds, f: typeof fetch): Promise<Get> {
   // An API key goes as is (as a bearer token, and in Umami Cloud's own header); no log-in.
   let t = c.apiKey || await token(c, f)
-
-  const get = async (path: string, params: Record<string, string | number>, retried = false): Promise<unknown> => {
+  const get = async (path: string, params: Record<string, string | number> = {}, retried = false): Promise<unknown> => {
     const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))
-    const res = await f(`${c.base}/api/websites/${encodeURIComponent(c.websiteId)}${path}?${q}`, {
+    const res = await f(`${c.base}/api${path}${q.size ? `?${q}` : ''}`, {
       headers: c.apiKey ? { Authorization: `Bearer ${t}`, 'x-umami-api-key': c.apiKey } : { Authorization: `Bearer ${t}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     })
     if (res.status === 401 && c.apiKey) throw new Error('Umami не прие ключа (UMAMI_API_KEY)')
     if (res.status === 401 && !retried) { t = await token(c, f, true); return get(path, params, true) }
-    if (!res.ok) throw new Error(res.status === 404 ? 'Umami не намери сайта (провери UMAMI_WEBSITE_ID)' : `Umami отказа (${res.status})`)
+    if (!res.ok) throw new Error(res.status === 404 ? 'Umami не намери сайта' : `Umami отказа (${res.status})`)
     return res.json()
   }
+  return get
+}
 
+/** The list of websites in either Umami shape: an array, or { data: [...] }. */
+export function readSites(raw: unknown): Site[] {
+  const list = Array.isArray(raw) ? raw : Array.isArray((raw as { data?: unknown })?.data) ? (raw as { data: unknown[] }).data : []
+  return list
+    .map(w => w as { id?: unknown; websiteId?: unknown; name?: unknown; domain?: unknown })
+    .map(w => ({ id: String(w.id ?? w.websiteId ?? ''), name: String(w.name ?? w.domain ?? ''), domain: String(w.domain ?? '') }))
+    .filter(w => w.id)
+}
+
+const hostOf = (u: string) => {
+  try { return new URL(u.includes('://') ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase() } catch { return '' }
+}
+
+/** The shop's site: the set id, else the one whose domain is the shop's. */
+export function pickShopSite(sites: Site[], websiteId: string, shopUrl: string | undefined): string {
+  if (websiteId) return websiteId
+  const host = shopUrl ? hostOf(shopUrl) : ''
+  return (host && sites.find(s => hostOf(s.domain) === host)?.id) || ''
+}
+
+async function sitesOf(c: Creds, get: Get): Promise<Site[]> {
+  let all: Site[] = []
+  try {
+    all = readSites(await get('/websites', { pageSize: 200 }))
+  } catch (e) {
+    // Without the list, the shop's site set by id still works.
+    if (!c.websiteId) throw e
+  }
+  if (c.websiteId && !all.some(s => s.id === c.websiteId)) all.push({ id: c.websiteId, name: c.websiteId, domain: '' })
+  return all
+}
+
+/** Which of the other sites count: decided by the caller (the CEO's ticks). */
+export type Chooser = (sites: Site[], shopId: string) => Promise<Set<string>>
+
+async function traffic(get: Get, websiteId: string, r: Range, prev: Range | null): Promise<Traffic> {
+  const site = `/websites/${encodeURIComponent(websiteId)}`
   const ms = rangeMs(r)
   const base = { ...ms, timezone: 'Europe/Sofia' }
   // Stats and days must come; the lists are extras (older Umami lacks some types).
-  const [stats, days] = await Promise.all([get('/stats', ms), get('/pageviews', { ...base, unit: 'day' })])
+  const [stats, days] = await Promise.all([get(`${site}/stats`, ms), get(`${site}/pageviews`, { ...base, unit: 'day' })])
   const extra = await Promise.allSettled([
-    get('/metrics', { ...base, type: 'channel', limit: 20 }),
-    get('/metrics', { ...base, type: 'referrer', limit: 20 }),
-    get('/metrics', { ...base, type: 'entry', limit: 20 }),
-    get('/metrics', { ...base, type: 'device', limit: 10 }),
-    prev ? get('/stats', rangeMs(prev)) : Promise.resolve(null),
+    get(`${site}/metrics`, { ...base, type: 'channel', limit: 20 }),
+    get(`${site}/metrics`, { ...base, type: 'referrer', limit: 20 }),
+    get(`${site}/metrics`, { ...base, type: 'entry', limit: 20 }),
+    get(`${site}/metrics`, { ...base, type: 'device', limit: 10 }),
+    prev ? get(`${site}/stats`, rangeMs(prev)) : Promise.resolve(null),
   ])
   const ok = (i: number) => (extra[i].status === 'fulfilled' ? (extra[i] as PromiseFulfilledResult<unknown>).value : null)
   const prevStats = ok(4)
@@ -191,4 +247,53 @@ export async function fetchTraffic(r: Range, prev: Range | null, f: typeof fetch
     entries: readRows(ok(2), 'entry'),
     devices: readRows(ok(3), 'device'),
   }
+}
+
+export type TrafficOverview = {
+  /** The shop's own site, set against the orders; null when it is not found. */
+  shop: (Traffic & { site: Site }) | null
+  /** The other sites that count, most visited first, with the period before. */
+  others: SiteSum[]
+  othersError: string | null
+  /** Every site the Umami account sees, and which one is the shop's. */
+  sites: Site[]
+  shopId: string
+}
+
+/** The shop's site in full and the visits of the other sites that count. */
+export async function fetchTrafficOverview(c: Creds, r: Range, prev: Range | null, choose: Chooser, f: typeof fetch = fetch): Promise<TrafficOverview> {
+  const get = await client(c, f)
+  const sites = await sitesOf(c, get)
+  const shopId = pickShopSite(sites, c.websiteId, process.env.WOOCOMMERCE_URL)
+  const shopSite = sites.find(s => s.id === shopId) || null
+  const counted = await choose(sites, shopId)
+
+  const others = sites.filter(s => s.id !== shopId && counted.has(s.id))
+  const [shop, sums] = await Promise.all([
+    shopSite ? traffic(get, shopSite.id, r, prev).then(t => ({ ...t, site: shopSite })) : Promise.resolve(null),
+    Promise.allSettled(others.map(async (s): Promise<SiteSum> => {
+      const path = `/websites/${encodeURIComponent(s.id)}/stats`
+      const [cur, before] = await Promise.all([get(path, rangeMs(r)), prev ? get(path, rangeMs(prev)).catch(() => null) : Promise.resolve(null)])
+      const t = readStats(cur)
+      return { ...s, visits: t.visits, visitors: t.visitors, pageviews: t.pageviews, prevVisits: before ? readStats(before).visits : null }
+    })),
+  ])
+  const failed = sums.filter(x => x.status === 'rejected').length
+  return {
+    shop,
+    others: sums.flatMap(x => (x.status === 'fulfilled' ? [x.value] : [])).sort((a, b) => b.visits - a.visits),
+    othersError: failed ? `${failed} от сайтовете не се прочетоха` : null,
+    sites,
+    shopId,
+  }
+}
+
+/** One site in full (a drill-down from the list), only the shop's or one that counts. */
+export async function fetchSiteTraffic(c: Creds, siteId: string, r: Range, prev: Range | null, choose: Chooser, f: typeof fetch = fetch): Promise<Traffic & { site: Site }> {
+  const get = await client(c, f)
+  const sites = await sitesOf(c, get)
+  const shopId = pickShopSite(sites, c.websiteId, process.env.WOOCOMMERCE_URL)
+  const site = sites.find(s => s.id === siteId)
+  if (!site || (site.id !== shopId && !(await choose(sites, shopId)).has(site.id))) throw new Error('Този сайт не се брои')
+  return { ...(await traffic(get, site.id, r, prev)), site }
 }

@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   profile: null as null | Record<string, unknown>,
   fetchShopOrders: vi.fn(),
   configured: true,
+  settings: null as null | Record<string, unknown>,
+  writes: [] as unknown[],
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -19,6 +21,19 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }))
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: () => ({
+    from: (t: string) => {
+      const q: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'order']) q[m] = () => q
+      q.maybeSingle = () => Promise.resolve({ data: t === 'umami_settings' ? mocks.settings : null, error: null })
+      q.upsert = (row: unknown) => { mocks.writes.push([t, row]); return Promise.resolve({ error: null }) }
+      q.update = (row: unknown) => { mocks.writes.push([t, row]); return { eq: () => ({ select: () => Promise.resolve({ data: [{ website_id: 'x' }], error: null }) }) } }
+      return q
+    },
+  }),
+}))
+vi.mock('@/lib/audit', () => ({ logAction: async () => {} }))
 vi.mock('@/lib/date-utils', () => ({ sofiaToday: () => '2026-12-11' }))
 vi.mock('@/lib/shop-orders/fetch', () => ({
   fetchShopOrders: mocks.fetchShopOrders,
@@ -94,8 +109,44 @@ describe('GET /api/ceo/site-traffic', () => {
   })
   it('says when Umami is not connected', async () => {
     mocks.profile = CEO
+    mocks.settings = null
     delete process.env.UMAMI_URL
     const { GET: traffic } = await import('./site-traffic/route')
     expect(await (await traffic(new Request('http://x/api/ceo/site-traffic?from=2026-12-01&to=2026-12-11'))).json()).toEqual({ configured: false })
+  })
+})
+
+describe('Umami settings and site ticks', () => {
+  beforeEach(() => { mocks.writes = [] })
+
+  it('an admin can neither read nor change them', async () => {
+    mocks.profile = ADMIN
+    const settings = await import('./umami-settings/route')
+    const traffic = await import('./site-traffic/route')
+    expect((await settings.GET()).status).toBe(403)
+    expect((await settings.PUT(new Request('http://x', { method: 'PUT', body: '{"url":"https://a.bg"}' }))).status).toBe(403)
+    expect((await traffic.PUT(new Request('http://x', { method: 'PUT', body: '{"id":"x","included":true}' }))).status).toBe(403)
+    expect(mocks.writes).toEqual([])
+  })
+
+  it('the CEO reads them without the password and saves a new one', async () => {
+    mocks.profile = CEO
+    mocks.settings = { url: 'https://analytics.test', username: 'u', password: 'secret', api_key: null, website_id: null }
+    const settings = await import('./umami-settings/route')
+    const got = await (await settings.GET()).json()
+    expect(JSON.stringify(got)).not.toContain('secret')
+    expect(got).toMatchObject({ url: 'https://analytics.test', password_set: true })
+    const put = await settings.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ username: 'v', password: 'new' }) }))
+    expect(put.status).toBe(200)
+    expect(JSON.stringify(await put.json())).not.toContain('secret')
+    expect(mocks.writes[0]).toMatchObject(['umami_settings', { id: true, username: 'v', password: 'new' }])
+  })
+
+  it('the CEO ticks a site', async () => {
+    mocks.profile = CEO
+    const traffic = await import('./site-traffic/route')
+    expect((await traffic.PUT(new Request('http://x', { method: 'PUT', body: '{"id":"x","included":true}' }))).status).toBe(200)
+    expect(mocks.writes[0]).toMatchObject(['umami_sites', { included: true, decided_by: 'me' }])
+    expect((await traffic.PUT(new Request('http://x', { method: 'PUT', body: '{"id":""}' }))).status).toBe(400)
   })
 })
