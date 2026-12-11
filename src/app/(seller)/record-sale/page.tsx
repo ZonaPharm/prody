@@ -12,7 +12,7 @@ import { Product } from '@/components/pos/cart-types'
 import { AlertTriangle } from 'lucide-react'
 import { tillDevice } from '@/lib/fiscal/server'
 
-type Store = { id: string; name: string }
+type Store = { id: string; name: string; phone?: string | null }
 
 interface PageProps {
   searchParams: Promise<{ store?: string }>
@@ -51,7 +51,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     .order('id'))
 
   const storesRead: Promise<Store[] | null> = (admin.from('stores') as any)
-    .select('id, name')
+    .select('id, name, phone')
     .eq('is_active', true)
     .order('name')
     .then((r: { data: Store[] | null }) => r.data)

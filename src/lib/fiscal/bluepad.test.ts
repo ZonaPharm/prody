@@ -147,6 +147,16 @@ describe('card slip on the fiscal receipt', () => {
     for (const l of bare) expect(l.length).toBe(34)
   })
 
+  it('prints the store phone when the terminal has only the country code', () => {
+    const result = readPaymentResult(hex(REAL.result), 30)
+    const tags = readReceiptData(hex(REAL.receipt))
+    const t = (o: { storePhone?: string | null }) => cardSlipLines(result, tags, o).map(l => l.trimEnd())
+    expect(t({ storePhone: '02 123 4567' })).toContain('02 123 4567')
+    expect(t({ storePhone: '02 123 4567' })).not.toContain('+359')
+    expect(t({ storePhone: null })).toContain('+359')
+    expect(t({ storePhone: '  ' })).toContain('+359')
+  })
+
   it('still prints the essentials without receipt data', () => {
     const result = readPaymentResult(decodeFrames(hex(CAP.result)).frames[0].data, 50)
     const lines = cardSlipLines(result, null, { now: new Date(2026, 11, 5, 17, 41) })
