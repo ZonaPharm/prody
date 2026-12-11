@@ -26,7 +26,7 @@ export const ceoTabHref = (key: CeoTab) => (key === 'today' ? '/ceo' : `/ceo?v=$
 export function CeoTabs({ active }: { active: CeoTab }) {
   return (
     <nav aria-label="Части на „Развитие“"
-      className="sticky top-0 z-10 -mx-3 overflow-x-auto border-b bg-slate-50/95 px-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:bg-white sm:px-1">
+      className="sticky top-14 z-20 -mx-4 overflow-x-auto border-b bg-slate-50/95 px-4 backdrop-blur lg:top-0 sm:mx-0 sm:rounded-xl sm:border sm:bg-white sm:px-1">
       <ul className="flex min-w-max gap-1 py-1">
         {CEO_TABS.map(t => (
           <li key={t.key}>

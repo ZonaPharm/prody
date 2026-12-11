@@ -230,7 +230,7 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
       <div className="inline-flex rounded-lg border bg-white p-0.5" role="tablist">
         {([['sales', 'Продажби'], ['tasks', 'Ефективност'], ['load', 'Натоварване']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cn('h-9 rounded-md px-4 text-sm font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
+            className={cn('h-9 rounded-md px-3 text-sm sm:px-4 font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
             {label}
           </button>
         ))}

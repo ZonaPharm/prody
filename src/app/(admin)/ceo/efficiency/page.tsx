@@ -11,9 +11,9 @@ import { PRESETS, presetRange, previousRange, rangeError, rangeLabel, type Range
 import { loadEfficiencyInputs } from '@/lib/ceo/efficiency-db'
 import { EFF_KINDS, buildEfficiency, effTone, formatDuration, nowMs, speedWord, type EffKind } from '@/lib/ceo/efficiency'
 import { drillKind, drillPerson, type DrillTask } from '@/lib/ceo/efficiency-drill'
-import { EFF_LABEL, taskHref, taskTitle } from '@/lib/ceo/task-links'
+import { EFF_LABEL, TONE_TEXT, drillHref, limitText, taskHref, taskTitle } from '@/lib/ceo/task-links'
 import { isMissingDbObject } from '@/lib/ceo/gate'
-import { OnTimeRule, TONE_TEXT, TimeChange, drillHref, limitText } from '@/components/ceo/efficiency-sections'
+import { OnTimeRule, TimeChange } from '@/components/ceo/efficiency-sections'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,7 +63,7 @@ function TaskList({ tasks, name, storeName, showWho, empty, limit = 15 }: {
             <li key={`${t.kind}-${t.ref_id}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2 sm:px-4">
               <div className="min-w-0">
                 {href ? <Link href={href} className="font-medium text-slate-900 hover:underline">{title}</Link> : <span className="font-medium text-slate-900">{title}</span>}
-                <Meta>{[showWho ? (t.who ? name(t.who) : 'никой не я е поел') : EFF_LABEL[t.kind], storeName(t.store_id),
+                <Meta>{[showWho ? (t.who ? name(t.who) : 'никой не я е поел') : '', storeName(t.store_id),
                   t.done_at ? `свършена ${new Date(t.done_at).toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', day: 'numeric', month: 'numeric' })}` : ''].filter(Boolean).join(' · ')}</Meta>
               </div>
               <div className="ml-auto text-right text-sm tabular-nums">
@@ -233,7 +233,7 @@ export default async function EfficiencyPage({ searchParams }: { searchParams: S
           sub={speed ? <span className={cn('text-sm', speed.tone === 'good' ? 'text-emerald-700' : speed.tone === 'bad' ? 'text-red-700' : 'text-slate-600')}>{speed.text}</span> : undefined} />
         <Tile label="Свършени" value={p?.done ?? 0} sub={p && p.noLimit > 0 ? <Meta>{p.noLimit} без срок</Meta> : undefined} />
         <Tile label="Навреме / закъснели" value={<><span className="text-emerald-700">{p?.onTime ?? 0}</span> <span className="text-slate-400">/</span> <span className={p?.late ? 'text-red-700' : undefined}>{p?.late ?? 0}</span></>} />
-        <Tile label="На негово име сега" value={d.open.length} sub={p?.openLate ? <span className="text-sm text-red-700">{p.openLate} след срока</span> : undefined} />
+        <Tile label="Поети сега" value={d.open.length} sub={p?.openLate ? <span className="text-sm text-red-700">{p.openLate} след срока</span> : undefined} />
       </div>
       <OnTimeRule />
 
@@ -264,7 +264,7 @@ export default async function EfficiencyPage({ searchParams }: { searchParams: S
       </section>
 
       <section className="space-y-2">
-        <SectionTitle count={d.open.length ? `${d.open.length}` : undefined}>На негово име сега</SectionTitle>
+        <SectionTitle count={d.open.length ? `${d.open.length}` : undefined}>Поети сега, най-дълго чакащите първо</SectionTitle>
         <TaskList tasks={d.open} name={name} storeName={storeName} showWho={false} empty="Няма поети задачи." />
       </section>
       <section className="space-y-2">

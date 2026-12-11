@@ -6,18 +6,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Empty, Meta, Note } from '@/components/ui/text'
 import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/utils'
-import { EFF_KINDS, effTone, formatDuration, speedWord, type EffKind, type Efficiency, type Limit, type StageEff } from '@/lib/ceo/efficiency'
-import { EFF_LABEL } from '@/lib/ceo/task-links'
+import { EFF_KINDS, effTone, formatDuration, speedWord, type Efficiency, type StageEff } from '@/lib/ceo/efficiency'
+import { EFF_LABEL, EFF_SHORT, TONE_TEXT, drillHref, limitText } from '@/lib/ceo/task-links'
 import type { Range } from '@/lib/ceo/period'
-
-export const EFF_SHORT: Record<EffKind, string> = {
-  label: 'етикети', pack: 'опаковане', send: 'изпращане', store: 'приемане', problem: 'проблеми', manual: 'възложени',
-}
-
-export const TONE_TEXT = { good: 'text-emerald-700', warn: 'text-amber-700', bad: 'text-red-700' } as const
-
-export const drillHref = (q: Record<string, string>, range: Range) =>
-  `/ceo/efficiency?${new URLSearchParams({ ...q, from: range.from, to: range.to })}`
 
 /** What „навреме“ means, in one line. */
 export function OnTimeRule() {
@@ -27,12 +18,6 @@ export function OnTimeRule() {
       Задачите от „Нова задача“ са навреме до датата им.
     </Meta>
   )
-}
-
-export function limitText(l: Limit): string {
-  if (!l) return 'без срок'
-  if ('at' in l) return 'до датата си'
-  return l.source === 'ceo' ? `срок ${formatDuration(l.hours)}` : `обичайно до ${formatDuration(l.hours)}`
 }
 
 /**
@@ -52,7 +37,7 @@ export function EfficiencyTab({ eff, range, name, sub }: {
   return (
     <>
       <Meta>
-        Ефективност = колко от задачите на човека са свършени навреме, от всички свършени за периода и закъснелите на негово име сега.
+        Ефективност = колко от задачите на човека са свършени навреме, от всички свършени за периода плюс поетите сега, които вече са след срока.
         Закъсняла задача се брои на този, който я е поел. Натиснете човек за подробности.
       </Meta>
       <OnTimeRule />
@@ -146,7 +131,7 @@ export function StagesSection({ eff, range, prevLabel }: { eff: Efficiency; rang
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <div className="min-w-[10rem] flex-1">
                   <div className="font-medium text-slate-900">{EFF_LABEL[k]}</div>
-                  <Meta>{limitText(s.limit)}</Meta>
+                  <Meta>{k === 'manual' ? 'всяка до датата си' : limitText(s.limit)}</Meta>
                 </div>
                 <Figure label="Обикновено отнема">
                   {formatDuration(s.median)}{' '}
