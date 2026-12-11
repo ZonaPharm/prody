@@ -68,7 +68,7 @@ export async function productNames(db: Db, ids: string[]): Promise<Map<string, s
  * The „Срок на годност“ cards on „Задачи“: the seller's store, or Офис for the
  * admin area. Empty while the migration is not run.
  */
-export async function expiryTaskCards(db: Db, store: { id: string; name: string } | null, today: string, href: string): Promise<Task[]> {
+export async function expiryTaskCards(db: Db, store: { id: string; name: string; warehouse?: boolean } | null, today: string, href: string): Promise<Task[]> {
   if (!store) return []
   const items = await loadExpiry(db, store.id, today)
   if (items.length === 0) return []

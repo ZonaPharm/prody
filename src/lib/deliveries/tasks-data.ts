@@ -413,8 +413,9 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     (async () => {
       const storeId = who.role === 'seller' ? who.storeId : await warehouseId(admin)
       if (!storeId) return [] as Task[]
-      const { data } = await admin.from('stores').select('id, name').eq('id', storeId).maybeSingle()
-      return expiryTaskCards(admin, data ?? null, today, who.role === 'seller' ? '/my-expiry' : '/expiry')
+      const { data } = await admin.from('stores').select('id, name, is_warehouse').eq('id', storeId).maybeSingle()
+      return expiryTaskCards(admin, data ? { id: data.id, name: data.name, warehouse: !!data.is_warehouse } : null, today,
+        who.role === 'seller' ? '/my-expiry' : '/expiry')
     })().catch(logEmpty<Task[]>('expiry', [])),
   ])
   const all = sortTasks([

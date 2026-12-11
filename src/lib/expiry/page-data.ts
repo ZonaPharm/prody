@@ -10,6 +10,8 @@ export type ExpiryRowView = ExpiryItem & { name: string }
 export type ExpiryPageData = {
   stores: { id: string; name: string }[]
   storeId: string
+  /** The chosen store is Офис: it sends to the stores, it does not sell. */
+  warehouse: boolean
   today: string
   rows: ExpiryRowView[]
 }
@@ -34,6 +36,7 @@ export async function expiryPageData(admin: any, person: { role?: unknown; roles
   return {
     stores: stores.map(s => ({ id: s.id, name: s.name })),
     storeId,
+    warehouse: storeId === warehouse,
     today,
     rows: items.map(i => ({ ...i, name: names.get(i.product_id) ?? 'Продукт' })),
   }

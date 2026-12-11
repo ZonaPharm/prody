@@ -7,7 +7,7 @@ import { Check, PackageX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
-import { LEVEL_NUM, daysText, itemDateText, type ExpiryLevel } from '@/lib/expiry/expiry'
+import { LEVEL_NUM, STORE_TEXT, WAREHOUSE_TEXT, daysText, itemDateText, type ExpiryLevel } from '@/lib/expiry/expiry'
 import type { ExpiryPageData, ExpiryRowView } from '@/lib/expiry/page-data'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +23,7 @@ export function ExpiryBoard({ data, basePath }: { data: ExpiryPageData; basePath
   const urgent = data.rows.filter(r => r.level === 'urgent')
   const soon = data.rows.filter(r => r.level === 'soon')
   const store = data.stores.find(s => s.id === data.storeId)?.name ?? ''
+  const say = data.warehouse ? WAREHOUSE_TEXT : STORE_TEXT
   const open = noDate.length + expired.length + urgent.filter(r => !r.seen).length + soon.filter(r => !r.seen).length
 
   return (
@@ -54,13 +55,13 @@ export function ExpiryBoard({ data, basePath }: { data: ExpiryPageData; basePath
       ) : null}
 
       <Group title="Без въведен срок" rows={noDate} storeId={data.storeId}
-        hint="При приемането не е въведен срок, затова се брои за изтекъл. Погледнете опаковката: въведете срока или извадете бройките от продажба." />
+        hint="При приемането не е въведен срок, затова се брои за изтекъл. Погледнете опаковката: въведете срока или извадете бройките." />
       <Group title="Изтекъл срок" rows={expired} storeId={data.storeId}
-        hint="Извадете ги от рафта и отбележете колко. Бройките излизат от наличността с причина „Изтекъл срок“." />
+        hint={`${say.expired} Причина: „Изтекъл срок“.`} />
       <Group title="Изтичат до 30 дни" rows={urgent} storeId={data.storeId}
-        hint="Сложете ги отпред и ги предлагайте първи. Показват се и в „Днес може да предложите“ в касата." />
+        hint={data.warehouse ? say.urgent : `${say.urgent} Показват се и в „Днес може да предложите“ в касата.`} />
       <Group title="Изтичат до 60 дни" rows={soon} storeId={data.storeId}
-        hint="Предлагайте ги с предимство. След „Видях“ ще ви напомним пак 30 дни преди срока." />
+        hint={`${say.soon} След „Видях“ ще напомним пак 30 дни преди срока.`} />
     </div>
   )
 }

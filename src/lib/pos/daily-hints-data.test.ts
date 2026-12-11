@@ -134,8 +134,8 @@ describe('dailyHints', () => {
     const { db } = fakeDb(t)
     const out = await dailyHints(db, S, TODAY)
     expect(out[0]).toMatchObject({ product_id: 'p5', expiry_date: '2026-12-31', units: 2 })
-    // Already past (p4) is not offered.
-    expect(out.find(h => h.product_id === 'p4')?.expiry_date ?? null).toBeNull()
+    // Already past (p4) is not offered at all, not even as a slow product.
+    expect(out.find(h => h.product_id === 'p4')).toBeUndefined()
     expect(out.filter(h => h.product_id !== 'p5').every(h => h.expiry_date === null)).toBe(true)
   })
 })

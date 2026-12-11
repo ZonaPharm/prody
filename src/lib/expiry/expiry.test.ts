@@ -180,3 +180,14 @@ describe('CEO', () => {
     expect(moveHint(past, soldMap([{ store_id: 'S2', product_id: 'P1', quantity: 9 }]), ['S2'])).toBeNull()
   })
 })
+
+describe('expiryTasks in Офис', () => {
+  it('says to send them first instead of offering them', () => {
+    const items = expiryItems([row({ expiry_date: '2026-12-20' }), row({ product_id: 'P2', expiry_date: '2027-01-31' })], [], TODAY)
+    const tasks = expiryTasks(items, new Map(), { id: 'S1', name: 'Офис', warehouse: true }, '/expiry')
+    expect(tasks.map(t => t.detail)).toEqual([
+      'Изпратете ги първи към магазините, преди по-новите.',
+      'При следващото изпращане към магазините сложете първо тях.',
+    ])
+  })
+})

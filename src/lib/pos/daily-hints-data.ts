@@ -61,7 +61,9 @@ export async function dailyHints(db: Db, storeId: string, today: string, preload
   ])
 
   const activeIds = new Set(active.map(p => p.id))
-  const slow = findSlowProducts({ batches, sales, today, activeIds })
+  // Never offer what has expired units in the store (or no date typed yet): that is for „Срок на годност“.
+  const expiredIds = new Set(expiring.filter(i => i.level === 'expired').map(i => i.product_id))
+  const slow = findSlowProducts({ batches, sales, today, activeIds }).filter(p => !expiredIds.has(p.product_id))
   const soon = soonByProduct(expiring).filter(e => activeIds.has(e.product_id))
   const expiryOf = new Map(soon.map(e => [e.product_id, e.expiry_date]))
   // „в магазина: N бр.“ counts all the product's units in the store, not only the expiring ones.

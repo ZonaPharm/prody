@@ -165,13 +165,26 @@ export function daysText(days: number): string {
   return `изтече преди ${-days} дни`
 }
 
+/** What to do, in a store that sells and in Офис (which sends to the stores). */
+export const STORE_TEXT = {
+  expired: 'Извадете ги от рафта и ги отбележете. Бройките излизат от наличността.',
+  urgent: 'Сложете ги отпред и ги предлагайте първи.',
+  soon: 'Предлагайте ги с предимство.',
+}
+export const WAREHOUSE_TEXT = {
+  expired: 'Отделете ги от стоката за изпращане и ги отбележете. Бройките излизат от наличността.',
+  urgent: 'Изпратете ги първи към магазините, преди по-новите.',
+  soon: 'При следващото изпращане към магазините сложете първо тях.',
+}
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
  * The cards on „Задачи“ for one store: one per level that waits (expired, 30, 60),
  * listing the products. `href` opens the page where each product is marked.
  */
-export function expiryTasks(items: ExpiryItem[], names: Map<string, string>, store: { id: string; name: string }, href: string): Task[] {
+export function expiryTasks(items: ExpiryItem[], names: Map<string, string>, store: { id: string; name: string; warehouse?: boolean }, href: string): Task[] {
+  const say = store.warehouse ? WAREHOUSE_TEXT : STORE_TEXT
   const mine = openItems(items.filter(i => i.store_id === store.id))
   const out: Task[] = []
   const line = (i: ExpiryItem) => `${names.get(i.product_id) ?? 'Продукт'} · ${itemDateText(i)} · ${i.quantity} бр.`
@@ -205,7 +218,7 @@ export function expiryTasks(items: ExpiryItem[], names: Map<string, string>, sto
       icon: 'alert',
       label: 'Срок на годност',
       title: `Изтекъл срок в ${store.name}: ${plural(expired.length, 'продукт', 'продукта')}, ${units(expired)} бр.`,
-      detail: 'Извадете ги от рафта и ги отбележете. Бройките излизат от наличността.',
+      detail: say.expired,
       items: lines(expired),
       href,
       cta: 'Извади от продажба',
@@ -219,7 +232,7 @@ export function expiryTasks(items: ExpiryItem[], names: Map<string, string>, sto
       icon: 'calendar',
       label: 'Срок на годност',
       title: `Изтичат до 30 дни в ${store.name}: ${plural(urgent.length, 'продукт', 'продукта')}`,
-      detail: 'Сложете ги отпред и ги предлагайте първи.',
+      detail: say.urgent,
       items: lines(urgent),
       href,
       cta: 'Прегледай',
@@ -233,7 +246,7 @@ export function expiryTasks(items: ExpiryItem[], names: Map<string, string>, sto
       icon: 'calendar',
       label: 'Срок на годност',
       title: `Изтичат до 60 дни в ${store.name}: ${plural(soon.length, 'продукт', 'продукта')}`,
-      detail: 'Предлагайте ги с предимство.',
+      detail: say.soon,
       items: lines(soon),
       href,
       cta: 'Прегледай',
