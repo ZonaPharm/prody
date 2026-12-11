@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.umami_sites (
   domain     text NOT NULL DEFAULT '' CONSTRAINT umami_sites_domain_check CHECK (length(domain) <= 300),
   included   boolean NOT NULL DEFAULT false,
   decided_at timestamptz,
-  decided_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  decided_by uuid,
   first_seen timestamptz NOT NULL DEFAULT now()
 );
 
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.umami_settings (
   password   text CONSTRAINT umami_settings_password_check CHECK (password IS NULL OR length(password) <= 500),
   api_key    text CONSTRAINT umami_settings_api_key_check CHECK (api_key IS NULL OR length(api_key) <= 500),
   website_id text CONSTRAINT umami_settings_website_id_check CHECK (website_id IS NULL OR length(website_id) <= 100),
-  updated_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
