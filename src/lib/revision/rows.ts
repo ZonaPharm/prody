@@ -33,6 +33,8 @@ export type RevisionRow = {
   onWay: number
   /** Ever had a batch in this store (kept for the record; the list goes by stock). */
   inStore: boolean
+  /** Inactive in the catalogue but still holding units here: shown in red, to be cleared. */
+  inactive?: boolean
   line: RevisionLine | null
 }
 

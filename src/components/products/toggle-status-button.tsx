@@ -19,11 +19,16 @@ export function ToggleStatusButton({ productId, currentStatus }: ToggleStatusBut
     setLoading(true)
     try {
       const newStatus = currentStatus === 'active' ? 'inactive' : 'active'
-      await fetch('/api/products/toggle-status', {
+      const res = await fetch('/api/products/toggle-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ product_id: productId, status: newStatus }),
       })
+      // Units left in a store: the product page shows them and how to clear them.
+      if (res.status === 409) {
+        router.push(`/catalog/${productId}?clear=1`)
+        return
+      }
       router.refresh()
     } catch {
       // ignore

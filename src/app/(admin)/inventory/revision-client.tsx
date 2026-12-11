@@ -248,6 +248,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
               по-късно. Накрая „Прегледай и потвърди“ показва само разликите.
             </Hint>
             {data.onWayShipments.length > 0 && <OnWayNote data={data} storeName={storeName} />}
+            <InactiveNote rows={data.rows} storeName={storeName} />
             <Button onClick={start} disabled={busy}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Започни ревизия
             </Button>
@@ -360,6 +361,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
           )}
 
           {data.onWayShipments.length > 0 && <OnWayNote data={data} storeName={storeName} />}
+          <InactiveNote rows={data.rows} storeName={storeName} />
 
           <div className="divide-y rounded-md border bg-white">
             {visible.length === 0 && (
@@ -433,6 +435,20 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   )
 }
 
+/** Inactive products that still hold units in this store: counted like the rest, then cleared on the product page. */
+function InactiveNote({ rows, storeName }: { rows: RevisionData['rows']; storeName: string }) {
+  const list = rows.filter(r => r.inactive && r.stock > 0)
+  if (list.length === 0) return null
+  const units = list.reduce((s, r) => s + r.stock, 0)
+  return (
+    <Note tone="danger">
+      {list.length === 1 ? '1 неактивен продукт' : `${list.length} неактивни продукта`} още {list.length === 1 ? 'има' : 'имат'} {units} бр. в {storeName}
+      (с червено „Неактивен“). Пребройте ги като всички други. После от „Неактивен · разчисти“ запишете какво е станало
+      с бройките: преместени към друг продукт или отписани с причина.
+    </Note>
+  )
+}
+
 function OnWayNote({ data, storeName }: { data: RevisionData; storeName: string }) {
   return (
     <Note tone="warn">
@@ -481,7 +497,16 @@ function CountRow({ row, state, inputRef, onSave, onNext }: {
   return (
     <div className={cn('flex items-center gap-3 px-3 py-2', diff != null && diff !== 0 && 'bg-amber-50/60')}>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-slate-900" title={row.name}>{row.name}</p>
+        <p className="truncate text-sm font-medium text-slate-900" title={row.name}>
+          {row.inactive && (
+            <a href={`/catalog/${row.id}?clear=1`} target="_blank" rel="noreferrer"
+              className="mr-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800 hover:bg-red-200"
+              title="Неактивен в каталога, а има бройки. Запишете какво е станало с тях.">
+              Неактивен · разчисти
+            </a>
+          )}
+          {row.name}
+        </p>
         <Meta className="truncate">
           в системата <span className="font-semibold text-slate-800">{expected}</span>
           {row.onWay > 0 && <span className="text-amber-700"> · още {row.onWay} на път</span>}
