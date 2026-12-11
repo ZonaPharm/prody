@@ -11,6 +11,8 @@ import { cn } from '@/lib/utils'
 import { formatTripNumber } from '@/lib/deliveries/format'
 import { whenText } from '@/lib/deliveries/notify-text'
 import { REJECT_DAYS, linesText, planRows, type MoveSuggestion, type OrderSuggestion, type Suggestions } from '@/lib/ceo/suggestions'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterPickupApproved, afterSuggestedOrder } from '@/lib/next-step/ceo-suggestions'
 import { formatPickupNumber, isOpen, pickupHref, stageLabel, units, type Pickup } from '@/lib/pickups/pickups'
 
 type Proposal = { trip_id: string; trip_number: number; driver_id: string | null; driver_name: string | null; date: string | null } | null
@@ -214,6 +216,12 @@ function OrderCard({ s, storeName, onDone }: { s: OrderSuggestion; storeName: Ma
     })
     setBusy(null)
     if (!r.ok) { setError(r.data?.error ?? 'Не мина. Опитайте пак.'); return }
+    if (decision === 'approve') {
+      showNextStep(afterSuggestedOrder({
+        supplier: s.supplier_name, orderId: r.data?.order_id ?? null, number: r.data?.number ?? null,
+        units: chosen.reduce((a, l) => a + l.qty, 0),
+      }))
+    }
     onDone(decision === 'approve'
       ? <>Чернова {r.data?.number ? `ПР-${r.data.number}` : ''} към {s.supplier_name} е готова.{' '}
           {r.data?.order_id && <Link className="underline" href={`/deliveries/orders/${r.data.order_id}`}>Отвори я</Link>}{' '}
@@ -272,6 +280,14 @@ function MoveCard({ s, drivers, today, onDone }: { s: Move; drivers: Data['drive
     })
     setBusy(null)
     if (!r.ok) { setError(r.data?.error ?? 'Не мина. Опитайте пак.'); return }
+    if (decision === 'approve' && r.data?.pickup_id) {
+      showNextStep(afterPickupApproved({
+        id: r.data.pickup_id, number: r.data.number ?? null, from: s.from_name, to: s.to_name,
+        units: chosen.reduce((a, l) => a + l.qty, 0),
+        driver: drivers.find(d => d.id === driver)?.name ?? null, date: date || null,
+        tripNumber: withTrip && s.proposal ? s.proposal.trip_number : null,
+      }, today))
+    }
     onDone(decision === 'approve'
       ? <>Одобрено: {s.from_name} → {s.to_name} ({formatPickupNumber(r.data?.number)}). {s.from_name} получава задача да отдели стоката{driver ? ', шофьорът да я вземе' : ', Офис да избере шофьор'}.{' '}
           {r.data?.pickup_id && <Link className="underline" href={pickupHref(r.data.pickup_id, true)}>Проследи</Link>}</>

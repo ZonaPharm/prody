@@ -6,6 +6,8 @@ import { Hand, UserCheck } from 'lucide-react'
 import type { TaskClaim } from '@/lib/deliveries/tasks'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterClaim } from '@/lib/next-step/build'
 
 /**
  * „Поемам“ (Владимир, 2026-12-04): take a task on one's own name, so it is clear
@@ -20,7 +22,13 @@ export const AUTO_TEXT: Record<NonNullable<TaskClaim['auto']>, (who: string | nu
   last: who => who ? `За ${who}: последно е работил в магазина` : 'Твоя е: последно ти си работил в магазина',
 }
 
-export function ClaimControl({ claim, me, className }: { claim: TaskClaim; me: string; className?: string }) {
+export function ClaimControl({ claim, me, task, className }: {
+  claim: TaskClaim
+  me: string
+  /** The card, for „Какво следва“ once taken. */
+  task?: { title: string; href: string | null; cta: string | null }
+  className?: string
+}) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -40,6 +48,7 @@ export function ClaimControl({ claim, me, className }: { claim: TaskClaim; me: s
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) setError(json.error || 'Не мина. Опитайте пак.')
+      else if (take && task) showNextStep(afterClaim(task))
       if (res.ok || res.status === 409) router.refresh()
     } catch {
       setError('Няма връзка. Опитайте пак.')

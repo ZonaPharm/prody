@@ -36,7 +36,7 @@ describe('manual tasks', () => {
     const c = manualCard(T({ due_at: '2026-12-04T21:59:00Z', note: 'Новата козметика отпред' }), 'Мира', NOW)
     expect(c).toMatchObject({
       key: 'manual-m1', tone: 'late', label: 'Задача от Мира', title: 'Подреди витрината',
-      when: 'Срокът беше вчера', detail: 'Новата козметика отпред · Около 1,5 ч.', manual: { id: 'm1' },
+      when: 'Срокът беше вчера', detail: 'Новата козметика отпред · Около 1,5 ч.', manual: { id: 'm1', from: 'Мира' },
     })
     expect(manualCard(T(), null, NOW)).toMatchObject({ tone: 'do', label: 'Задача', when: undefined, detail: 'Около 1,5 ч.' })
   })

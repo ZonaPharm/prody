@@ -10,6 +10,8 @@ import { Label } from '@/components/ui/label'
 import { DateField } from '@/components/ui/date-field'
 import { GROUP_LABEL, type WorkGroup } from '@/lib/ceo/workload'
 import type { BriefPerson } from '@/lib/ceo/brief-data'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterTaskGiven } from '@/lib/next-step/build'
 
 /**
  * „Нова задача“ (Владимир, 2026-12-05): work given directly that does not come
@@ -60,6 +62,10 @@ export function ManualTaskDialog({ open, onOpenChange, people, personId, today }
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setError(json.error || 'Не мина. Опитайте пак.'); return }
+      showNextStep(afterTaskGiven({
+        person: people.find(p => p.id === who)?.name ?? 'Човекът',
+        due: due ? `${due.slice(8, 10)}.${due.slice(5, 7)}` : null,
+      }))
       setTitle(''); setNote(''); setHours(''); setDue('')
       onOpenChange(false)
       router.refresh()

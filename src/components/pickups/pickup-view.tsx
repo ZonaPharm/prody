@@ -10,6 +10,8 @@ import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import { formatShipmentNumber, formatTripNumber } from '@/lib/deliveries/format'
 import { whenText } from '@/lib/deliveries/notify-text'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterPickupStep, type PickupStep } from '@/lib/next-step/ceo-suggestions'
 import { STAGES, formatPickupNumber, stageIndex, units, type OpenTrip, type Pickup, type PickupAction } from '@/lib/pickups/pickups'
 
 export type PickupCan = Partial<Record<PickupAction, boolean>>
@@ -65,17 +67,35 @@ export function PickupView({ pickup: p, can, drivers = [], trips = [], pickupTri
   const [cancelOpen, setCancelOpen] = useState(false)
   const [reason, setReason] = useState('')
 
+  const ownTrips = trips.filter(t => !t.carrier)
+  const tookUnits = () => p.lines.reduce((a, l) => a + Math.max(0, Math.floor(Number(took[l.product_id]) || 0)), 0)
+
+  /** „Какво следва“ after a step, with what this screen knows. */
+  const nextStep = (key: string) => {
+    const step: PickupStep | null = key === 'aside' ? 'set_aside' : key === 'plan' ? 'plan' : key === 'picked' ? 'picked'
+      : key === 'together' || key === 'alone' ? 'ship' : key === 'cancel' ? 'cancel' : null
+    if (!step) return
+    const planTrip = ownTrips.find(t => t.id === trip)
+    showNextStep(afterPickupStep(step, {
+      id: p.id, number: p.number, from: p.from_name, to: p.to_name,
+      units: step === 'picked' ? tookUnits() : step === 'ship' ? units(p, true) : units(p),
+      driver: step === 'plan' ? (drivers.find(d => d.id === driver)?.name ?? null) : p.driver_name,
+      date: step === 'plan' ? (date || null) : p.planned_date,
+      tripNumber: step === 'plan' ? (planTrip?.number ?? null) : p.trip_number,
+    }, today, { office, together: key === 'together' }))
+  }
+
   const run = async (key: string, body: unknown, message: string) => {
     setBusy(key); setError(null); setDone(null)
     const r = await post(p.id, body)
     setBusy(null)
     if (!r.ok) { setError(r.data?.error ?? 'Не мина. Опитайте пак.'); return null }
     setDone(message)
+    nextStep(key)
     router.refresh()
     return r.data
   }
 
-  const ownTrips = trips.filter(t => !t.carrier)
   const picked = p.status === 'picked' || p.status === 'shipped'
 
   return (

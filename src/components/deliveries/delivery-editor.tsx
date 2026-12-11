@@ -37,6 +37,7 @@ import { useStoreStock } from './use-store-stock'
 import { currentStockOf } from '@/lib/deliveries/store-stock'
 import { Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 import { compareWithOrder, diffSentence, formatOrderNumber, type OrderedLine } from '@/lib/supplier-orders/format'
+import { afterStep } from '@/components/next-step/next-step'
 
 /** The order this draft delivery was made from ("Пристигна"), to check what came against it. */
 export type FromOrder = { id: string; number: number; lines: OrderedLine[] }
@@ -317,6 +318,7 @@ export function DeliveryEditor({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Доставката не можа да се запише')
       savedVersion.current = version.current
+      if (!data.receive_error) afterStep('delivery-saved', { id })
       // Saved, but the stock could not go in: "Получаване" still does it by hand.
       router.push(data.receive_error ? `/deliveries/${id}/receive` : `/deliveries/${id}`)
       router.refresh()
