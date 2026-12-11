@@ -22,6 +22,8 @@ type SaleRow = {
   sale_group_id: string | null
   voided: boolean
   payment_method: string
+  /** Units returned by a partial сторно: the row they came from. */
+  split_from: string | null
 }
 
 interface PageProps {
@@ -54,7 +56,8 @@ export default async function MySalesPage({ searchParams }: PageProps) {
 
   let query = admin
     .from('sales')
-    .select('id, quantity, sale_price, sale_date, sale_group_id, voided, created_at, payment_method, product:products(name), store:stores(name)', { count: 'exact' })
+    // '*': split_from comes with migration 20261221 (partial сторно).
+    .select('*, product:products(name), store:stores(name)', { count: 'exact' })
     .eq('sold_by', user.id)
     .gte('sale_date', fromDate)
     .lte('sale_date', toDate)
@@ -109,10 +112,12 @@ export default async function MySalesPage({ searchParams }: PageProps) {
     product_name: Array.isArray(s.product) ? (s.product[0]?.name ?? '—') : (s.product?.name ?? '—'),
     store_name: Array.isArray(s.store) ? (s.store[0]?.name ?? '—') : (s.store?.name ?? '—'),
     payment_method: s.payment_method || 'cash',
+    split_from: s.split_from ?? null,
   }))
 
   const groupCounts: Record<string, number> = {}
-  rows.forEach(r => { if (r.sale_group_id) groupCounts[r.sale_group_id] = (groupCounts[r.sale_group_id] || 0) + 1 })
+  // Units returned by a partial сторно are not another product of the sale.
+  rows.forEach(r => { if (r.sale_group_id && !r.split_from) groupCounts[r.sale_group_id] = (groupCounts[r.sale_group_id] || 0) + 1 })
 
   const groupColors = ['border-l-blue-200 bg-blue-50/30', 'border-l-purple-200 bg-purple-50/30', 'border-l-teal-200 bg-teal-50/30', 'border-l-amber-200 bg-amber-50/30']
   let groupColorIdx = 0
@@ -210,7 +215,7 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                   <span className="tabular-nums">{sofiaDate(row.sale_date)} {sofiaTime(row.created_at)}</span>
                   <span className="ml-auto flex items-center gap-1">
                     {row.sale_group_id && withReceipt.has(row.sale_group_id) && <ReceiptButton saleGroupId={row.sale_group_id} />}
-                    {!row.voided && <VoidSaleButton saleId={row.id} />}
+                    {!row.voided && <VoidSaleButton saleId={row.id} quantity={row.quantity} price={row.sale_price} name={row.product_name} />}
                   </span>
                 </div>
               </div>
@@ -280,7 +285,7 @@ export default async function MySalesPage({ searchParams }: PageProps) {
                     <td className="px-2 py-3">
                       <span className="flex items-center justify-end gap-1">
                         {row.sale_group_id && withReceipt.has(row.sale_group_id) && <ReceiptButton saleGroupId={row.sale_group_id} />}
-                        {!row.voided && <VoidSaleButton saleId={row.id} />}
+                        {!row.voided && <VoidSaleButton saleId={row.id} quantity={row.quantity} price={row.sale_price} name={row.product_name} />}
                       </span>
                     </td>
                   </tr>

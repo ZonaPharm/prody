@@ -15,6 +15,8 @@ type Prepared = {
   original: { receipt_id: string; unp: string; receiptNumber: string; receiptDateTime: string; fiscalMemorySerial: string }
   line: { name: string; quantity: number; unitPrice: number; vatGroup: VatGroup }
   payment: PaymentMethod
+  /** Units on the sale row; line.quantity is what this сторно takes back. */
+  rowQuantity?: number
 }
 
 type Step =
@@ -39,14 +41,19 @@ export function refundPayment(p: { payment: PaymentMethod; device: { card_termin
  * computer, through ErpNet.FP), then sent to Prody, which voids the sale and returns
  * the stock. Without the printed сторно the sale stays.
  */
-export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
+export function FiscalReversalDialog({ saleId, quantity, open, onClose, onDone }: {
   saleId: string
+  /** Units to take back; fewer than the row holds is a partial сторно. Default: the whole row. */
+  quantity?: number
   open: boolean
   onClose: () => void
   onDone: () => void
 }) {
   const [step, setStep] = useState<Step>({ s: 'loading' })
   const [reason, setReason] = useState<ReversalReason>('refund')
+  // The id the returned units get (partial сторно); one per dialog, so „Да, излезе“
+  // after a lost answer records the same сторно.
+  const [partId] = useState(() => crypto.randomUUID())
 
   useEffect(() => {
     if (!open) return
@@ -60,17 +67,24 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
         if (gone) return
         if (!r.ok) setStep({ s: 'error', text: j.error || 'Грешка' })
         else if (!j.fiscal) setStep({ s: 'error', text: 'Тази продажба няма касов бон.' })
-        else setStep({ s: 'ready', p: j as Prepared })
+        else {
+          const p = j as Prepared
+          // Never more than the row still holds (another сторно may have taken some).
+          const units = quantity != null ? Math.min(quantity, p.line.quantity) : p.line.quantity
+          setStep({ s: 'ready', p: { ...p, rowQuantity: p.line.quantity, line: { ...p.line, quantity: units } } })
+        }
       })
       .catch(() => { if (!gone) setStep({ s: 'error', text: 'Няма интернет. Сторното иска интернет.' }) })
     return () => { gone = true }
-  }, [open, saleId])
+  }, [open, saleId, quantity])
 
   async function send(p: Prepared, fiscal: Record<string, unknown>) {
     const res = await fetch('/api/sales/void', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sale_id: saleId, reason, fiscal }),
+      body: JSON.stringify(p.line.quantity < (p.rowQuantity ?? p.line.quantity)
+        ? { sale_id: saleId, reason, fiscal, quantity: p.line.quantity, part_id: partId }
+        : { sale_id: saleId, reason, fiscal }),
     })
     if (!res.ok) {
       const j = await res.json().catch(() => ({}))
@@ -110,6 +124,9 @@ export function FiscalReversalDialog({ saleId, open, onClose, onDone }: {
         {(step.s === 'ready' || step.s === 'printing') && (
           <>
             <p className="text-sm"><b>{step.p.line.name}</b> × {step.p.line.quantity} = <b className="tabular-nums">{total.toFixed(2)} €</b></p>
+            {step.p.rowQuantity != null && step.p.line.quantity < step.p.rowQuantity && (
+              <Meta>Сторно на {step.p.line.quantity} от {step.p.rowQuantity} бр. Остават продадени {step.p.rowQuantity - step.p.line.quantity} бр.</Meta>
+            )}
             <Meta>Бон № {step.p.original.receiptNumber} · УНП {step.p.original.unp}</Meta>
             <fieldset className="space-y-2" disabled={step.s === 'printing'}>
               <legend className="mb-1 text-sm font-medium">Причина</legend>

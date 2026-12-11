@@ -45,6 +45,8 @@ export type SaleRow = {
   voided_at: string | null
   voided_by: string | null
   created_at: string
+  /** Units returned by a partial сторно: the row they were split from (migration 20261221). */
+  split_from?: string | null
 }
 
 export type CorrectionRow = {
@@ -287,6 +289,9 @@ export function buildProductHistory(input: {
 
   const salesWithMovement = new Set<string>()
   for (const m of movements) if (m.type === 'sell' && m.sale_id) salesWithMovement.add(m.sale_id)
+  // Rows with units returned later by a partial сторно (their units left with this row's sale).
+  const partlyVoided = new Set<string>()
+  for (const s of sales) if (s.split_from) partlyVoided.add(s.split_from)
 
   for (const [k, rows] of groups) {
     const first = rows[0]
@@ -374,6 +379,7 @@ export function buildProductHistory(input: {
             sale?.payment_method && PAYMENT_LABEL[sale.payment_method],
             receipt && `бон ${receipt}`,
             sale?.voided && 'сторнирана по-късно',
+            !sale?.voided && first.sale_id && partlyVoided.has(first.sale_id) && 'част сторнирана по-късно',
           ]),
           saleId: first.sale_id,
           href: null,
@@ -390,6 +396,7 @@ export function buildProductHistory(input: {
           detail: joinDetail([
             sale && `продажба от ${sale.created_at.slice(8, 10)}.${sale.created_at.slice(5, 7)}.${sale.created_at.slice(0, 4)}`,
             sale && lookups.userName(sale.sold_by) && `продавач ${lookups.userName(sale.sold_by)}`,
+            sale?.split_from && 'частично сторно',
             first.notes,
           ]),
           saleId: first.sale_id,
@@ -457,6 +464,9 @@ export function buildProductHistory(input: {
   // 2. Sales with no 'sell' movement (before 30.08.2026): they took the units too.
   for (const s of sales) {
     if (salesWithMovement.has(s.id)) continue
+    // Returned by a partial сторно: the units left with the original row's 'sell'
+    // movement. Only a split of an old sale (no movement) took them here.
+    if (s.split_from && salesWithMovement.has(s.split_from)) continue
     const price = num(s.sale_price)
     drafts.push({
       key: `S|${s.id}`,
@@ -469,6 +479,7 @@ export function buildProductHistory(input: {
         s.payment_method && PAYMENT_LABEL[s.payment_method],
         lookups.receiptNumber(s.sale_group_id) && `бон ${lookups.receiptNumber(s.sale_group_id)}`,
         s.voided && 'сторнирана по-късно',
+        !s.voided && partlyVoided.has(s.id) && 'част сторнирана по-късно',
       ]),
       fromStoreId: null,
       toStoreId: null,
