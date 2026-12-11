@@ -37,7 +37,14 @@ const asText = (n: number | null | undefined) => (n == null ? '' : n.toFixed(2).
  * A difference asks for a short reason; counting again is always possible and
  * every count is kept for the CEO (src/lib/pos/cash-close.ts).
  */
-export function CashCloseDialog({ open, onClose, storeId, storeName }: { open: boolean; onClose: () => void; storeId: string; storeName: string }) {
+export function CashCloseDialog({ open, onClose, storeId, storeName, onCounted }: {
+  open: boolean
+  onClose: () => void
+  storeId: string
+  storeName: string
+  /** Opened from „Z отчет“: after the count the seller goes on to the Z report. */
+  onCounted?: () => void
+}) {
   const [info, setInfo] = useState<Info | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [counted, setCounted] = useState('')
@@ -141,6 +148,9 @@ export function CashCloseDialog({ open, onClose, storeId, storeName }: { open: b
 
         {info && !result && (
           <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save() }}>
+            {onCounted && (
+              <Note tone="warn" small>Преди Z отчета пребройте парите в касата. Така веднага се вижда дали липсва нещо.</Note>
+            )}
             {info.last && (
               <Note tone="info" small>
                 Днес касата е броена {info.counts_today === 1 ? 'веднъж' : `${info.counts_today} пъти`}; последно в {sofiaTime(info.last.created_at)}: <b>{info.last.difference_text}</b>. Можете да преброите пак.
@@ -206,7 +216,11 @@ export function CashCloseDialog({ open, onClose, storeId, storeName }: { open: b
               )
             )}
             {problem && <Note tone="danger" small>{problem}</Note>}
-            <Button variant={result.difference === 0 ? 'default' : 'outline'} className="h-11 w-full" onClick={onClose}>Готово</Button>
+            {onCounted ? (
+              <Button className="h-12 w-full text-base" onClick={onCounted} data-testid="close-to-z">Към Z отчета</Button>
+            ) : (
+              <Button variant={result.difference === 0 ? 'default' : 'outline'} className="h-11 w-full" onClick={onClose}>Готово</Button>
+            )}
           </div>
         )}
       </DialogContent>

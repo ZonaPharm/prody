@@ -352,7 +352,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         onNotPrinted={() => setPrintState({ phase: 'refused', error: 'Бонът не излезе. Опитайте пак.' })}
       />
       {fiscalDevice && (
-        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} onPrinted={klen.readSoon} />
+        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)} onPrinted={klen.readSoon} />
       )}
 
       <CashCloseDialog open={closeOpen} onClose={() => setCloseOpen(false)} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)} />

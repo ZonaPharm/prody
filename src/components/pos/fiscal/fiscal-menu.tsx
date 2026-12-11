@@ -13,6 +13,9 @@ import type { QueuedSale } from '@/lib/fiscal/queue'
 import { terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { TerminalLinkPanel } from './terminal-link'
 import { FiscalDayDialog } from '@/components/fiscal/fiscal-day'
+import { CashCloseDialog } from '../cash-close-dialog'
+import { zStepFrom, type ZStep } from '@/lib/pos/z-step'
+import { ZStepPanel } from './z-step-panel'
 
 /**
  * „Касов апарат“ in the till: whether sales are waiting for the internet, and the
@@ -50,12 +53,13 @@ const COMMAND_TEXT: Record<DeviceCommand, string> = {
   xreport: 'X отчет', zreport: 'Z отчет', deposit: 'Внесени пари', withdraw: 'Изнесени пари', duplicate: 'Дубликат',
 }
 
-export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrinted }: {
+export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, storeName, onPrinted }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   device: TillDevice
   fiscal: Fiscal
   storeId?: string
+  storeName?: string
   /** The device printed something: Prody copies its text from the device shortly after. */
   onPrinted?: (delayMs?: number) => void
 }) {
@@ -63,7 +67,29 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [money, setMoney] = useState<{ kind: 'deposit' | 'withdraw'; amount: string } | null>(null)
   const [confirmZ, setConfirmZ] = useState(false)
+  const [zStep, setZStep] = useState<ZStep | null>(null)
+  const [countOpen, setCountOpen] = useState(false)
   const [dayOpen, setDayOpen] = useState(false)
+
+  /** „Z отчет“ pressed: is there a count of the drawer after the last sale? */
+  async function askZ() {
+    setResult(null)
+    setConfirmZ(true)
+    if (!storeId) { setZStep(null); return }
+    setZStep({ phase: 'checking' })
+    try {
+      const r = await fetch(`/api/pos/cash-close?store=${storeId}`, { cache: 'no-store' })
+      const d = await r.json().catch(() => null)
+      setZStep(zStepFrom(r.ok ? d : null))
+    } catch {
+      setZStep(zStepFrom(null))
+    }
+  }
+
+  function closeZ() {
+    setConfirmZ(false)
+    setZStep(null)
+  }
 
   async function log(kind: DeviceCommand, ok: boolean, message: string | null, amount?: number) {
     try {
@@ -89,7 +115,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
     } finally {
       setBusy(null)
       setMoney(null)
-      setConfirmZ(false)
+      closeZ()
     }
   }
 
@@ -110,7 +136,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
   const disabled = busy !== null
 
   return (
-    <Dialog open={open} onOpenChange={o => { if (!busy) { onOpenChange(o); setResult(null); setMoney(null); setConfirmZ(false) } }}>
+    <Dialog open={open} onOpenChange={o => { if (!busy) { onOpenChange(o); setResult(null); setMoney(null); closeZ() } }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" data-testid="fiscal-menu">
         <DialogHeader><DialogTitle>Касов апарат {device.model ? `· ${device.model}` : ''}</DialogTitle></DialogHeader>
         <Meta>№ {device.serial_number}</Meta>
@@ -140,7 +166,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
         <SectionTitle className="mt-2">Отчети и пари</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('xreport')}>{busy === 'xreport' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'X отчет'}</Button>
-          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setConfirmZ(true)}>Z отчет (край на деня)</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void askZ()} data-testid="z-open">Z отчет (край на деня)</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'deposit', amount: '' })}>Внеси пари</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'withdraw', amount: '' })}>Изнеси пари</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('duplicate')}>{busy === 'duplicate' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Дубликат на последния бон'}</Button>
@@ -160,13 +186,8 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
         )}
 
         {confirmZ && (
-          <div className="space-y-2 rounded-md border p-3">
-            <p className="text-sm">Z отчетът приключва деня в касовия апарат. Пуска се веднъж, в края на деня, след последната продажба.</p>
-            <div className="flex gap-2">
-              <Button className="h-11 flex-1" disabled={disabled} onClick={() => void run('zreport')}>{busy === 'zreport' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Пусни Z отчет'}</Button>
-              <Button variant="outline" className="h-11" disabled={disabled} onClick={() => setConfirmZ(false)}>Отказ</Button>
-            </div>
-          </div>
+          <ZStepPanel step={zStep} busy={busy === 'zreport'} disabled={disabled}
+            onCount={() => setCountOpen(true)} onRun={() => void run('zreport')} onCancel={closeZ} />
         )}
 
         {money && (
@@ -185,6 +206,10 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
         {result && <Note tone={result.ok ? 'success' : 'danger'}>{result.text}</Note>}
         <Hint small>Сторно се прави от „Моите продажби“ → „Сторно“, на този компютър.</Hint>
         {storeId && <FiscalDayDialog open={dayOpen} onOpenChange={setDayOpen} storeId={storeId} />}
+        {storeId && (
+          <CashCloseDialog open={countOpen} onClose={() => setCountOpen(false)} storeId={storeId} storeName={storeName ?? ''}
+            onCounted={() => { setCountOpen(false); void askZ() }} />
+        )}
       </DialogContent>
     </Dialog>
   )
