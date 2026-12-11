@@ -72,7 +72,7 @@ export function manualCard(t: ManualTask, byName: string | null, now: number): T
     title: t.title,
     when: t.due_at ? `${late ? 'Срокът беше' : 'До'} ${dueText(t.due_at, now)}` : undefined,
     detail: [t.note, est ? `Около ${hoursText(est)}` : null].filter(Boolean).join(' · ') || undefined,
-    manual: { id: t.id },
+    manual: { id: t.id, from: byName },
   }
 }
 

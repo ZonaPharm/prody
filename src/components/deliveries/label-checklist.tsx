@@ -14,6 +14,7 @@ import { ProductThumb } from './product-picker'
 import { NextStep } from './step-trail'
 import { ChecklistSteps, ProblemButton, ProblemDialog, ProblemText, RowTick, SignBar, postJson, rowTone } from './checklist-ui'
 import { Note } from '@/components/ui/text'
+import { afterStep } from '@/components/next-step/next-step'
 
 /** The label sheets for these lines (at most 300 in one go), in a new tab. */
 function printHref(itemIds: string[]): string {
@@ -107,6 +108,7 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
       setState({})
       setSplits({})
       setReadyNow(data.ready ?? 0)
+      afterStep('labelled', { params: { labelled: data.labelled ?? 0, ready: data.ready ?? 0, signals: data.signals ?? 0 } })
       setDone(
         `Етикетирани ${data.labelled} бр.` +
           (data.ready ? `, от тях ${data.ready} бр. са готови за магазините` : '') +

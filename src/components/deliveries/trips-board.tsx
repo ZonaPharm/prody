@@ -20,6 +20,7 @@ import { NextStep } from './step-trail'
 import { OfficeStockButton, type StoreChoice } from './office-stock-dialog'
 import { CourierSync } from './courier-parts'
 import { Empty, Hint, Note } from '@/components/ui/text'
+import { afterStep } from '@/components/next-step/next-step'
 
 export type StoreReadyView = StoreReady & { name: string; lines?: ReadyLine[] }
 
@@ -64,6 +65,7 @@ export function TripsBoard({ trips, ready, storeName, filter, waitingLabel = 0, 
         planned_time: date && time ? time : null,
       }, 'Курсът не беше създаден')
       if (data.warning) window.alert(data.warning)
+      afterStep('trip-created', { id: data.trip_id })
       router.push(`/deliveries/trips/${data.trip_id}`)
       router.refresh()
     } catch (e: any) {

@@ -10,6 +10,8 @@ import { RejectRequestButton } from '@/components/inventory/reject-request-butto
 import { sofiaDate, sofiaDateTime } from '@/lib/date-utils'
 import { getImageSrc } from '@/lib/images'
 import { PageHeader } from '@/components/ui/text'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterRequest } from '@/lib/next-step/build'
 
 interface ProductItem {
   id: string
@@ -118,6 +120,7 @@ export function LowStockClient({
         flash(err.error || 'Заявката не мина')
         return
       }
+      showNextStep(afterRequest({ products: cart.length, units: cart.reduce((n, i) => n + i.qty, 0) }))
       setCart([])
       setShowCart(false)
       setToast(`Изпратени ${cart.length} заявки`)

@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { ProductThumb } from './product-picker'
 import { ProblemButton, ProblemDialog, ProblemText, RowTick, SignBar, postJson, rowTone } from './checklist-ui'
 import { Empty, Note } from '@/components/ui/text'
+import { afterStep } from '@/components/next-step/next-step'
 
 /**
  * One shipment, line by line. Two uses:
@@ -67,8 +68,10 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
     try {
       if (mode === 'pack') {
         await postJson(`/api/deliveries/shipments/${shipmentId}/pack`, { ...pack.body, box_count: boxCount }, 'Опаковането не мина')
+        afterStep('packed', { id: shipmentId })
       } else {
         await postJson(`/api/shipments/${shipmentId}/confirm`, { lines: confirm.lines }, 'Потвърждението не мина')
+        afterStep('store-accepted', { id: shipmentId })
       }
       router.push(doneHref)
       router.refresh()
