@@ -15,6 +15,7 @@ import { formatShipmentNumber } from '@/lib/deliveries/format'
 import { handoverMissing, handoverText } from '@/lib/couriers/handover'
 import type { DriverOption, ShipmentView, TripDetail } from '@/lib/deliveries/work'
 import { postJson } from './checklist-ui'
+import { afterStep } from '@/components/next-step/next-step'
 
 /**
  * The courier parts of a trip: how the boxes reach the courier ("Предаване"), the
@@ -162,6 +163,7 @@ function HandoverDialog({ trip, carrier, drivers, today, onClose }: {
         office_code: mode === 'dropoff' ? office.code : null,
         office_name: mode === 'dropoff' ? office.name.trim() || null : null,
       }, 'Предаването не беше записано')
+      afterStep('handover-set', { id: trip.id })
       onClose()
       router.refresh()
     } catch (e: any) {
@@ -456,6 +458,7 @@ export function CollectCard({ shipmentId, note, toStore, carrierName, doneAt, mi
     setError('')
     try {
       await postJson(`/api/shipments/${shipmentId}/collected`, {}, 'Не беше отбелязано')
+      afterStep('collected', { id: shipmentId })
       router.refresh()
     } catch (e: any) {
       setError(e.message)

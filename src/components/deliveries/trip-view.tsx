@@ -30,6 +30,7 @@ import { OfficeStockButton, type StoreChoice } from './office-stock-dialog'
 import { Meta, Note, PageHeader } from '@/components/ui/text'
 import { CARRIERS, CARRIER_NAME, isCarrier, normaliseWaybill, trackingUrl, type Carrier } from '@/lib/deliveries/carriers'
 import { CollectRow, CourierSync, HandoverSection, WaybillApi, type CourierApi, type StorePick } from './courier-parts'
+import { afterStep } from '@/components/next-step/next-step'
 
 /**
  * One trip: its shipments by store, each packed with its own checklist; then
@@ -304,6 +305,7 @@ function SendDialog({ trip, drivers, boxes, units, onClose }: {
     setError('')
     try {
       await postJson(`/api/deliveries/trips/${trip.id}/send`, { driver_id: driver, password }, 'Курсът не тръгна')
+      afterStep('trip-sent', { id: trip.id })
       onClose()
       router.refresh()
     } catch (e: any) {
@@ -460,6 +462,7 @@ function CourierSendDialog({ trip, carrier, boxes, units, onClose }: {
     setError('')
     try {
       await postJson(`/api/deliveries/trips/${trip.id}/send`, {}, 'Курсът не тръгна')
+      afterStep('trip-sent', { id: trip.id })
       onClose()
       router.refresh()
     } catch (e: any) {
