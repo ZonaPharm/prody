@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { ProductThumb } from './product-picker'
 import { RowTick } from './checklist-ui'
 import { Hint, Meta, Note, PageHeader } from '@/components/ui/text'
+import { afterStep } from '@/components/next-step/next-step'
 
 export type ReceiveRowView = {
   item_id: string
@@ -108,6 +109,7 @@ export function ReceiveChecklist({ deliveryId, number, rows, userName }: {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Приемането не мина')
+      afterStep('delivery-saved', { id: deliveryId })
       router.push(`/deliveries/${deliveryId}`)
       router.refresh()
     } catch (e: any) {

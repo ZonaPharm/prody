@@ -5,13 +5,15 @@ import { useRouter } from 'next/navigation'
 import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterTaskDone } from '@/lib/next-step/build'
 
 /**
  * „Готово“ on a task the CEO gave directly (manual_tasks), with an optional
  * note for them („какво направих“). The card goes away; they get a notification.
  * It asks once more first (QA 05.12): a slip of the finger must not close it.
  */
-export function ManualDone({ id, className }: { id: string; className?: string }) {
+export function ManualDone({ id, from, className }: { id: string; from?: string | null; className?: string }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [sure, setSure] = useState(false)
@@ -30,6 +32,7 @@ export function ManualDone({ id, className }: { id: string; className?: string }
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setError(json.error || 'Не мина. Опитайте пак.'); setSure(false) }
+      else showNextStep(afterTaskDone({ from: from ?? null }))
       if (res.ok || res.status === 409) router.refresh()
     } catch {
       setError('Няма връзка. Опитайте пак.')

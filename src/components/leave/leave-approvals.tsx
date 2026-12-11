@@ -10,6 +10,8 @@ import {
   KIND_LABEL, busyText, dayCount, daysWord, leaveBalance, rangeText, substituteOptions, workDays,
   type Allowance, type LeaveRow, type Person, type SubstituteLink,
 } from '@/lib/leave/leave'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterLeaveAnswered } from '@/lib/next-step/build'
 
 /**
  * CEO: every leave waiting, with the substitute already chosen (the first free
@@ -70,6 +72,10 @@ function ApprovalCard({ leave: l, today, busy, links, people, leaves, allowances
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) setError(json.error || 'Не мина. Опитайте пак.')
+      else {
+        const sub = typeof body.substitute_id === 'string' ? body.substitute_id : null
+        showNextStep(afterLeaveAnswered({ approved: body.action === 'approve', person: nameOf(l.user_id), substitute: sub ? nameOf(sub) : null }))
+      }
       if (res.ok || res.status === 409) router.refresh()
     } catch {
       setError('Няма връзка. Опитайте пак.')

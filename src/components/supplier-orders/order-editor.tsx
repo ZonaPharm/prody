@@ -23,6 +23,8 @@ import { cn } from '@/lib/utils'
 import { OrderLinesTable, PlanChips, StoreTotals } from './order-lines-table'
 import { splitTable } from '@/lib/supplier-orders/split-table'
 import { Empty, Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterOrderSent } from '@/lib/next-step/build'
 
 /**
  * A new order to a supplier, in three steps shown at the top:
@@ -219,6 +221,7 @@ export function OrderEditor({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Поръчката не тръгна')
+      showNextStep(afterOrderSent({ supplier: supplier?.name ?? 'Доставчикът', emailed: via === 'email' }))
       router.push(`/deliveries/orders/${orderId}?sent=${via}`)
       router.refresh()
     } catch (e: any) {

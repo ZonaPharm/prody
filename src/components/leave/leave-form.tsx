@@ -13,6 +13,8 @@ import {
   type Allowance, type LeaveKind, type LeaveRow, type Person, type SubstituteLink,
 } from '@/lib/leave/leave'
 import { LeaveDatePicker } from './leave-date-picker'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterLeaveAsked } from '@/lib/next-step/build'
 
 const STEPS = ['Вид', 'Дни', 'Изпрати'] as const
 
@@ -80,6 +82,7 @@ export function LeaveForm({ open, me, ceo, today, people, busy, links, mine, all
         if (res.status === 409) router.refresh()
         return
       }
+      showNextStep(afterLeaveAsked({ forOther: forOther ? nameOf(who) : null, byCeo: direct }))
       close()
       router.refresh()
     } catch {
