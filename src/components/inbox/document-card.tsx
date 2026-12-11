@@ -206,7 +206,14 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
       {(doc.status === 'waiting' || doc.status === 'reading') && (
         <Note tone="info"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />{doc.status === 'reading' ? 'Чете се… (до минута)' : 'Чака да бъде прочетен.'}</Note>
       )}
-      {doc.status === 'skipped' && <Note tone="info">{doc.error || 'Този файл не се чете.'}</Note>}
+      {doc.status === 'skipped' && (doc.readable
+        ? (
+          <div className="space-y-2">
+            <Note tone="info">Файлът дойде, преди Prody да чете този вид документи.</Note>
+            <Button variant="outline" onClick={() => reread(false)} disabled={!!busy}>{busy === 'reread' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Прочети</Button>
+          </div>
+        )
+        : <Note tone="info">{doc.error || 'Този файл не се чете.'}</Note>)}
       {doc.status === 'failed' && (
         <div className="space-y-2">
           <Note tone="danger">{doc.error || 'Документът не се прочете.'}</Note>

@@ -6,7 +6,7 @@
  * Every write here is with the service key; the routes check the person first.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { fileKind, readDocument, type SupplierHints } from './read'
+import { fileKind, readDocument, storedKind, unreadableText, type SupplierHints } from './read'
 import { matchDocument } from './match'
 import { documentChecks } from './checks'
 import { imapErrorText, messagesFrom, pollMailbox, type MailMessage } from './imap'
@@ -33,7 +33,7 @@ async function knownSenders(db: Db): Promise<Map<string, string | null>> {
 
 /** Files that are no document: signatures, calendar invites, small pictures in the text (logos). */
 export function skipAttachment(a: { filename: string; contentType: string; size: number; inline: boolean }): boolean {
-  if (/\.(p7s|p7m|asc|sig|ics|vcf|eml|msg)$/i.test(a.filename)) return true
+  if (/\.(p7s|p7m|asc|sig|ics|vcf|eml|msg|mobileconfig)$/i.test(a.filename)) return true
   if (/pkcs7|pgp-signature|calendar|vcard/i.test(a.contentType)) return true
   if (a.contentType.startsWith('image/') && (a.inline || a.size < 30_000)) return true
   return false
@@ -89,9 +89,9 @@ export async function ingestMessage(db: Db, msg: MailMessage, supplierId: string
       mime: a.contentType,
       size_bytes: a.size,
       storage_path: tooBig ? null : path,
-      file_kind: kind,
+      file_kind: storedKind(kind),
       status: read ? 'waiting' : 'skipped',
-      error: tooBig ? 'Файлът е над 20 MB и не е взет.' : kind === 'other' ? 'Този вид файл не се чете (само PDF, снимки, XML, Excel).' : null,
+      error: tooBig ? 'Файлът е над 20 MB и не е взет.' : kind === 'other' ? unreadableText(a.filename) : null,
       supplier_id: supplierId,
     })
   }
@@ -250,11 +250,17 @@ export async function processQueue(db: Db, budgetMs: number): Promise<number> {
 
 /** "Прочети отново" from the screen: this one document, now. */
 export async function rereadDocument(db: Db, id: string, opts: { asImage?: boolean } = {}): Promise<{ ok: boolean; error?: string }> {
+  const { data: row } = await (db.from('inbox_documents') as any).select('file_name, mime').eq('id', id).maybeSingle()
+  if (!row) return { ok: false, error: 'Документът не е намерен.' }
+  if (fileKind(row.file_name, row.mime ?? '') === 'other') return { ok: false, error: unreadableText(row.file_name) }
   const { data } = await (db.from('inbox_documents') as any)
     .update({ status: 'reading', reading_since: new Date().toISOString() })
-    .eq('id', id).in('status', ['waiting', 'held', 'read', 'failed'])
+    .eq('id', id).in('status', ['waiting', 'held', 'read', 'failed', 'skipped'])
+    .not('storage_path', 'is', null)
     .select('*, message:inbox_messages(from_email, supplier_id)')
   if (!data?.length) return { ok: false, error: 'Документът се чете в момента или вече е обработен.' }
+  // A file skipped before Prody could read its kind (Word): its message is open again.
+  await (db.from('inbox_messages') as any).update({ status: 'new' }).eq('id', data[0].message_id).eq('status', 'done')
   await readClaimed(db, data[0], opts)
   return { ok: true }
 }

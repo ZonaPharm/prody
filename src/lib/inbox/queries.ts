@@ -1,6 +1,7 @@
 /** What the „Входящи“ screens read (service key, after the admin gate). */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { worstLevel } from './checks'
+import { fileKind } from './read'
 import type { StoredResult } from './types'
 
 type Db = SupabaseClient<any, any, any>
@@ -15,6 +16,8 @@ export type InboxDocSummary = {
   error: string | null
   level: 'ok' | 'warn' | 'bad' | null
   delivery_id: string | null
+  /** Prody can read this kind of file now (a Word file skipped before it could). */
+  readable: boolean
 }
 
 export type InboxMessageRow = {
@@ -29,13 +32,16 @@ export type InboxMessageRow = {
   documents: InboxDocSummary[]
 }
 
-const DOC_COLS = 'id, file_name, file_kind, status, doc_kind, doc_number, error, result, delivery_id, created_at'
+const DOC_COLS = 'id, file_name, file_kind, mime, storage_path, status, doc_kind, doc_number, error, result, delivery_id, created_at'
 
 function summary(d: any): InboxDocSummary {
   const r = d.result as StoredResult | null
+  // The kind is worked out from the name again: Word files are stored as 'other'.
+  const kind = fileKind(d.file_name, d.mime ?? '')
   return {
-    id: d.id, file_name: d.file_name, file_kind: d.file_kind, status: d.status, doc_kind: d.doc_kind, doc_number: d.doc_number,
+    id: d.id, file_name: d.file_name, file_kind: kind, status: d.status, doc_kind: d.doc_kind, doc_number: d.doc_number,
     error: d.error, level: r?.checks ? worstLevel(r.checks) : null, delivery_id: d.delivery_id,
+    readable: kind !== 'other' && !!d.storage_path,
   }
 }
 
@@ -107,7 +113,10 @@ export async function getMessage(db: Db, id: string) {
     : { data: [] }
   return {
     message,
-    documents: docs ?? [],
+    documents: (docs ?? []).map((d: any) => {
+      const kind = fileKind(d.file_name, d.mime ?? '')
+      return { ...d, file_kind: kind, readable: kind !== 'other' && !!d.storage_path }
+    }),
     suppliers: suppliers ?? [],
     senderKnown: (known ?? []).length > 0,
     orders: (orders ?? []) as (OrderOption & { supplier_id: string })[],

@@ -162,7 +162,7 @@ describe('reading helpers', () => {
     expect(fileKind('x', 'image/jpeg')).toBe('image')
     expect(fileKind('e.xml', 'application/octet-stream')).toBe('xml')
     expect(fileKind('t.xlsx', '')).toBe('sheet')
-    expect(fileKind('a.docx', 'application/msword')).toBe('other')
+    expect(fileKind('a.docx', 'application/msword')).toBe('word')
   })
 
   it('a scanned PDF has no text', () => {

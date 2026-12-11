@@ -48,11 +48,14 @@ export const docLineSchema = z.object({
 })
 export type DocLine = z.infer<typeof docLineSchema>
 
-const party = z.object({
+/** The AI sometimes writes null for a whole part ("buyer": null); that means "not there". */
+const orMissing = <T extends z.ZodTypeAny>(schema: T) => z.preprocess(v => (v === null ? undefined : v), schema)
+
+const party = orMissing(z.object({
   name: text(200).optional().default(null),
   eik: text(20).optional().default(null),
   vat_number: text(20).optional().default(null),
-}).default({ name: null, eik: null, vat_number: null })
+}).default({ name: null, eik: null, vat_number: null }))
 
 export const readDocSchema = z.object({
   kind: z.preprocess(v => (DOC_KINDS as readonly string[]).includes(String(v)) ? v : 'other', z.enum(DOC_KINDS)),
@@ -62,12 +65,16 @@ export const readDocSchema = z.object({
   buyer: party,
   currency: text(10).optional().default(null),
   order_ref: text(60).optional().default(null),
-  totals: z.object({
+  totals: orMissing(z.object({
     net: num.optional().default(null),
     vat: num.optional().default(null),
     gross: num.optional().default(null),
-  }).default({ net: null, vat: null, gross: null }),
-  lines: z.array(docLineSchema).max(500).default([]),
+  }).default({ net: null, vat: null, gross: null })),
+  // Empty entries are dropped; past 500 lines the rest is cut, not refused.
+  lines: orMissing(z.preprocess(
+    v => (Array.isArray(v) ? v.filter(l => l && typeof l === 'object').slice(0, 500) : v),
+    z.array(docLineSchema).default([]),
+  )),
   notes: text(1000).optional().default(null),
 })
 export type ReadDoc = z.infer<typeof readDocSchema>

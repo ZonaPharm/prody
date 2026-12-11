@@ -22,7 +22,7 @@ export function DocChip({ doc }: { doc: InboxDocSummary }) {
     doc.status === 'waiting' ? 'чака четене'
     : doc.status === 'reading' ? 'чете се…'
     : doc.status === 'failed' ? 'не се прочете'
-    : doc.status === 'skipped' ? 'не се чете'
+    : doc.status === 'skipped' ? (doc.readable ? 'може да се прочете' : 'не се чете')
     : doc.status === 'done' ? (doc.delivery_id ? 'доставка' : 'готово')
     : doc.level === 'bad' ? 'има несъответствия'
     : doc.level === 'warn' ? 'да се провери'

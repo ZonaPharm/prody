@@ -17,8 +17,23 @@ import { callDeepSeek, type UserPart } from '@/lib/assistant/deepseek'
 import { ASSISTANT_MODEL, costUsd } from '@/lib/assistant/pricing'
 import { readDocSchema, type ReadDoc } from './types'
 import { readUblXml } from './xml'
+import { docxText } from './docx'
 
-export type FileKind = 'pdf' | 'image' | 'xml' | 'sheet' | 'other'
+/**
+ * 'word' is stored as 'other' in inbox_documents.file_kind (the column's check
+ * predates Word files); what is read is decided again from the name each time.
+ */
+export type FileKind = 'pdf' | 'image' | 'xml' | 'sheet' | 'word' | 'other'
+
+export function storedKind(kind: FileKind): 'pdf' | 'image' | 'xml' | 'sheet' | 'other' {
+  return kind === 'word' ? 'other' : kind
+}
+
+/** Why a file is not read, in the person's words. */
+export function unreadableText(name: string): string {
+  if (/\.(doc|rtf|odt|pages)$/i.test(name)) return 'Старият формат на Word (.doc) не се чете. Помолете за PDF или .docx.'
+  return 'Този вид файл не се чете (само PDF, снимки, XML, Excel и Word .docx).'
+}
 
 export type ReadOutcome =
   | { ok: true; doc: ReadDoc; by: 'xml' | 'ai_text' | 'ai_image'; costUsd: number; pages?: number }
@@ -35,6 +50,7 @@ export function fileKind(name: string, type: string): FileKind {
   if (t === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf'
   if (/[/+]xml$/.test(t) || /\.xml$/i.test(name)) return 'xml'
   if (/\.(xlsx|xls|csv|ods)$/i.test(name) || /spreadsheet|excel|csv/.test(t)) return 'sheet'
+  if (/\.(docx|docm)$/i.test(name) || /wordprocessingml/.test(t)) return 'word'
   return 'other'
 }
 
@@ -119,16 +135,40 @@ export function parseAnswer(content: string | null | undefined): ReadDoc | null 
   }
 }
 
-async function ask(parts: UserPart[], hints?: SupplierHints | null): Promise<{ doc: ReadDoc | null; cost: number }> {
+/** Why an answer could not be used, for the error shown on the document. */
+export function answerProblem(content: string | null | undefined, finish: string | null | undefined): string {
+  if (finish === 'length') return 'отговорът на AI е прекъснат (твърде дълъг документ)'
+  if (finish === 'content_filter') return 'AI отказа да го прочете'
+  if (!content || !content.trim()) return 'AI върна празен отговор'
+  const start = content.indexOf('{')
+  const end = content.lastIndexOf('}')
+  if (start < 0 || end <= start) return 'AI не върна данни'
+  try {
+    const r = readDocSchema.safeParse(JSON.parse(content.slice(start, end + 1)))
+    if (r.success) return ''
+    const i = r.error.issues[0]
+    return `AI върна непълни данни (${i?.path.join('.') || 'документ'})`
+  } catch {
+    return 'AI върна повреден отговор'
+  }
+}
+
+async function ask(parts: UserPart[], hints?: SupplierHints | null): Promise<{ doc: ReadDoc | null; cost: number; problem: string }> {
   const res = await callDeepSeek({
     model: ASSISTANT_MODEL,
     messages: [{ role: 'system', content: PROMPT + hintsText(hints) }, { role: 'user', content: parts }],
     response_format: { type: 'json_object' },
+    // Without thinking: the reasoning took the whole budget on long documents
+    // and the answer came back cut (empty). Reading needs no long reasoning.
+    thinking: { type: 'disabled' },
     temperature: 0,
-    max_tokens: 8000,
+    max_tokens: 32000,
   })
   const cost = res.usage ? costUsd(res.model || ASSISTANT_MODEL, res.usage) : 0
-  return { doc: parseAnswer(res.choices?.[0]?.message?.content as string | null), cost }
+  const choice = res.choices?.[0]
+  const content = choice?.message?.content as string | null
+  const doc = parseAnswer(content)
+  return { doc, cost, problem: doc ? '' : answerProblem(content, choice?.finish_reason) }
 }
 
 const askText = (name: string, text: string, hints?: SupplierHints | null) =>
@@ -162,7 +202,8 @@ export function hintsText(h: SupplierHints | null | undefined): string {
   return t
 }
 
-const UNREADABLE = 'AI не можа да разчете документа. Опитайте „Прочети като снимка“ или го въведете ръчно.'
+const unreadable = (problem: string, pdf: boolean) =>
+  `AI не можа да разчете документа${problem ? ` (${problem})` : ''}. ${pdf ? 'Опитайте „Прочети като снимка“ или го въведете ръчно.' : 'Опитайте „Прочети отново“ или го въведете ръчно.'}`
 
 /**
  * Reads one file. `asImage`: send the PDF pages as pictures even when the PDF
@@ -177,7 +218,7 @@ export async function readDocument(name: string, type: string, bytes: Uint8Array
       const doc = readUblXml(source)
       if (doc) return { ok: true, doc, by: 'xml', costUsd: 0 }
       const r = await askText(name, cleanText(source), h)
-      return r.doc ? { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost } : { ok: false, error: UNREADABLE, costUsd: r.cost }
+      return r.doc ? { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost } : { ok: false, error: unreadable(r.problem, false), costUsd: r.cost }
     }
     if (kind === 'pdf') {
       let text = ''
@@ -189,13 +230,18 @@ export async function readDocument(name: string, type: string, bytes: Uint8Array
           return { ok: false, error: 'PDF файлът не можа да се отвори.', costUsd: 0 }
         }
       }
+      let spent = 0
       if (!opts.asImage && !isScan(text)) {
         const r = await askText(name, text, h)
-        return r.doc ? { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost, pages } : { ok: false, error: UNREADABLE, costUsd: r.cost }
+        if (r.doc) return { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost, pages }
+        // The text of some PDFs comes out jumbled: try the pages as pictures once.
+        spent = r.cost
       }
       const img = await pdfPages(bytes)
       const r = await askImages(name, img.images, img.pages, h)
-      return r.doc ? { ok: true, doc: r.doc, by: 'ai_image', costUsd: r.cost, pages: img.pages } : { ok: false, error: UNREADABLE, costUsd: r.cost }
+      return r.doc
+        ? { ok: true, doc: r.doc, by: 'ai_image', costUsd: spent + r.cost, pages: img.pages }
+        : { ok: false, error: unreadable(r.problem, false), costUsd: spent + r.cost }
     }
     if (kind === 'image') {
       let url: string
@@ -205,15 +251,26 @@ export async function readDocument(name: string, type: string, bytes: Uint8Array
         return { ok: false, error: 'Снимката не можа да се отвори.', costUsd: 0 }
       }
       const r = await askImages(name, [url], 1, h)
-      return r.doc ? { ok: true, doc: r.doc, by: 'ai_image', costUsd: r.cost } : { ok: false, error: UNREADABLE, costUsd: r.cost }
+      return r.doc ? { ok: true, doc: r.doc, by: 'ai_image', costUsd: r.cost } : { ok: false, error: unreadable(r.problem, false), costUsd: r.cost }
     }
     if (kind === 'sheet') {
       const wb = XLSX.read(bytes, { type: 'array' })
       const text = wb.SheetNames.map(n => `--- Лист „${n}“ ---\n` + XLSX.utils.sheet_to_csv(wb.Sheets[n], { blankrows: false })).join('\n\n')
       const r = await askText(name, cleanText(text), h)
-      return r.doc ? { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost } : { ok: false, error: UNREADABLE, costUsd: r.cost }
+      return r.doc ? { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost } : { ok: false, error: unreadable(r.problem, false), costUsd: r.cost }
     }
-    return { ok: false, error: 'Този вид файл не се чете.', costUsd: 0 }
+    if (kind === 'word') {
+      let text: string
+      try {
+        text = cleanText(await docxText(bytes))
+      } catch {
+        return { ok: false, error: 'Word файлът не можа да се отвори.', costUsd: 0 }
+      }
+      if (text.length < 20) return { ok: false, error: 'Word файлът е празен.', costUsd: 0 }
+      const r = await askText(name, text, h)
+      return r.doc ? { ok: true, doc: r.doc, by: 'ai_text', costUsd: r.cost } : { ok: false, error: unreadable(r.problem, false), costUsd: r.cost }
+    }
+    return { ok: false, error: unreadableText(name), costUsd: 0 }
   } catch (e) {
     const { deepseekErrorText } = await import('@/lib/assistant/deepseek')
     return { ok: false, error: deepseekErrorText(e), costUsd: 0 }
