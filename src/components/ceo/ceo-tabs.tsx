@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 export const CEO_TABS = [
   { key: 'today', label: 'Днес' },
   { key: 'sales', label: 'Продажби' },
+  { key: 'online', label: 'Онлайн магазин' },
   { key: 'team', label: 'Екип' },
   { key: 'settings', label: 'Настройки' },
 ] as const

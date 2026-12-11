@@ -17,6 +17,7 @@ import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
 import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
+import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +54,7 @@ async function CeoPart({ tab, user }: { tab: CeoTab; user: Awaited<ReturnType<ty
       </>
     )
   }
+  if (tab === 'online') return <ShopOrdersPanel today={sofiaToday()} />
   if (tab === 'team') return <PeriodBoard today={sofiaToday()} view="team" />
   if (tab === 'settings') {
     const adminsSee = await adminsSeeFigures()
