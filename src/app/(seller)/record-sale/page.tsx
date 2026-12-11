@@ -9,6 +9,7 @@ import { orderCategoriesByUse } from '@/lib/pos/categories'
 import { POSClient } from '@/components/pos/pos-client'
 import { coverStoreToday } from '@/lib/leave/data'
 import { Product } from '@/components/pos/cart-types'
+import { getOfficeStock } from '@/lib/requests/office-stock'
 import { AlertTriangle } from 'lucide-react'
 import { tillDevice } from '@/lib/fiscal/server'
 
@@ -70,6 +71,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     images,
     { data: recentSales },
     coverStoreId,
+    officeStock,
   ] = await Promise.all([
     storesRead,
     // Products with stock in THIS store from stock_batches (admin bypasses RLS)
@@ -127,6 +129,9 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     // Отпуски: standing in for a colleague today (approved leave) opens the till on
     // their store without asking. Never in the way of selling: a failure is "no".
     coverStoreToday(admin, user.id).catch(() => null),
+    // Free Офис stock: „Заяви“ on a sold-out product only when Офис can send it
+    // (a store may ask only for that). A failure keeps the button as before.
+    getOfficeStock(admin).catch((err: unknown) => { console.error('record-sale: office stock', err); return null }),
   ])
 
   if (!stores || stores.length === 0) {
@@ -187,6 +192,7 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
   const outOfStockFinal = outOfStockProductsWithMeta.map((p: any) => ({
     ...p,
     image_url: imageMap[p.id] || null,
+    office_free: officeStock ? (officeStock[p.id]?.free ?? 0) : null,
   }))
 
   const productsWithImages: Product[] = (sortedProducts || []).map((p: any) => ({

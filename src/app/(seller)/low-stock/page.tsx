@@ -3,7 +3,8 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { LowStockClient } from './low-stock-client'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
-import { getOfficeStock, notRequestableReason, type OfficeStockMap } from '@/lib/requests/office-stock'
+import { getOfficeStock, type OfficeStockMap } from '@/lib/requests/office-stock'
+import { lowStockOffer, storeQuantities } from '@/lib/requests/low-offer'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,12 +57,10 @@ export default async function LowStockPage() {
       .order('id')),
   ])
 
-  const productQtys: Record<string, number> = {}
-  ;(batches || []).forEach((b: any) => {
-    productQtys[b.product_id] = (productQtys[b.product_id] || 0) + b.quantity_remaining
-  })
+  const productQtys = storeQuantities(batches || [])
 
-  const productIds = Object.keys(productQtys)
+  // Low here AND free in Офис only: a store asks for what Офис can send.
+  const productIds = Object.keys(productQtys).filter(id => (officeStock[id]?.free ?? 0) > 0)
   // Products for search: only what Офис can send now.
   const freeIds = Object.keys(officeStock).filter(id => officeStock[id].free > 0)
   const [storeProducts, freeProducts] = await Promise.all([
@@ -80,19 +79,7 @@ export default async function LowStockPage() {
       freeIds,
     ),
   ])
-  const products = storeProducts.sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), 'bg'))
-
-  const items = (products || []).map((p: any) => ({
-    id: p.id,
-    name: p.name,
-    price: p.price,
-    category: p.category?.name || (Array.isArray(p.category) ? p.category[0]?.name : null),
-    min_quantity: p.min_quantity || 5,
-    current_qty: productQtys[p.id] || 0,
-    office_qty: officeStock[p.id]?.free ?? 0,
-    office_reason: notRequestableReason(officeStock[p.id]),
-  })).filter((p: any) => p.current_qty <= p.min_quantity)
-    .sort((a: any, b: any) => a.current_qty - b.current_qty)
+  const items = lowStockOffer(storeProducts, productQtys, officeStock)
 
   const allProducts = freeProducts
     .map((p: any) => ({ ...p, office_qty: officeStock[p.id].free }))

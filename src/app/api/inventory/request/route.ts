@@ -14,7 +14,9 @@ export async function POST(request: NextRequest) {
   const { data: profile } = await (supabase.from('users') as any)
     .select('*').eq('id', user.id).single()
 
-  const storeId = profile?.store_id || store_id
+  // A seller asks for their own store only; an admin for the store they chose.
+  const isAdmin = hasRole(profile, 'admin')
+  const storeId = isAdmin ? (store_id || profile?.store_id) : profile?.store_id
   if (!storeId) return NextResponse.json({ error: 'No store assigned' }, { status: 400 })
 
   const qty = Number(quantity || 10)
@@ -22,7 +24,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Невалидно количество в заявката' }, { status: 400 })
   }
   // Same rule as request-batch: a store asks only for free Офис stock.
-  if (!hasRole(profile, 'admin')) {
+  if (!isAdmin) {
     let problem: string | null
     try {
       problem = await requestProblem(createAdminClient(), [{ product_id: String(product_id), quantity: qty }])
@@ -33,7 +35,9 @@ export async function POST(request: NextRequest) {
     if (problem) return NextResponse.json({ error: problem }, { status: 409 })
   }
 
-  const { data, error } = await (supabase.from('stock_requests') as any)
+  // Written with the service role, only after the checks above (see request-batch).
+  const admin = createAdminClient()
+  const { data, error } = await (admin.from('stock_requests') as any)
     .insert({
       product_id,
       store_id: storeId,
@@ -48,7 +52,6 @@ export async function POST(request: NextRequest) {
 
   // Log event (if table exists)
   try {
-    const admin = createAdminClient()
     await (admin.from('request_events') as any).insert({
       request_id: data.id,
       status: 'pending',

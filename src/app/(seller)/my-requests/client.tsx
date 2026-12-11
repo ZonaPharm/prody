@@ -11,6 +11,8 @@ import { useToast } from '@/hooks/use-toast'
 import { sofiaTime, sofiaDate } from '@/lib/date-utils'
 import { getImageSrc } from '@/lib/images'
 import { ProductInfoButton } from '@/components/products/product-info'
+import { requestStage, STAGE_COLOR, STAGE_LABEL, type Stage } from '@/lib/requests/stage'
+import { formatShipmentNumber } from '@/lib/deliveries/format'
 import { NOT_REQUESTABLE_TEXT, type NotRequestable } from '@/lib/requests/office-stock'
 import { Empty, Hint, Meta, Note, PageHeader } from '@/components/ui/text'
 import { splitMyRequests, STALE_DAYS } from '@/lib/requests/my-list'
@@ -25,6 +27,8 @@ interface MyRequest {
   id: string; product_name: string; quantity: number
   status: string; notes: string | null; created_at: string
   accepted_at?: string; in_transit_at?: string; delivered_at?: string
+  /** The shipment it travels in, once in a trip: П-number and its status. */
+  shipment_number?: number | null; shipment_status?: string | null
 }
 
 interface LowStockItem {
@@ -53,17 +57,9 @@ interface Props {
   incoming?: Record<string, string>
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: 'Чакаща', accepted: 'Приета', in_transit: 'На път',
-  delivered: 'Доставена', fulfilled: 'Изпълнена',
-  confirmed: 'Потвърдена', partial: 'Частична', rejected: 'Отказана',
-}
-
-const STATUS_COLOR: Record<string, string> = {
-  pending: 'bg-amber-100 text-amber-800', accepted: 'bg-sky-100 text-sky-800',
-  in_transit: 'bg-indigo-100 text-indigo-800', delivered: 'bg-teal-100 text-teal-800',
-  fulfilled: 'bg-blue-100 text-blue-800', confirmed: 'bg-green-100 text-green-800',
-  partial: 'bg-orange-100 text-orange-800', rejected: 'bg-red-100 text-red-800',
+/** Заявена → Одобрена → В курс → На път → Получена (src/lib/requests/stage.ts). */
+function stageOf(r: MyRequest): Stage {
+  return requestStage(r.status, r.shipment_status)
 }
 
 // short: what fits three tabs side by side on a phone.
@@ -491,10 +487,11 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
       {/* Tab: Low Stock */}
       {tab === 'low' && (
         <div className="space-y-4">
+          <Hint>Продуктите под минимума при вас, които Офис има свободни сега.</Hint>
           {lowStockItems.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <Package className="mx-auto h-12 w-12 text-slate-200 mb-3" />
-              <p>Всички продукти са с достатъчни наличности</p>
+              <p>{officeFailed ? 'Не успяхме да прочетем наличността в Офис. Опитайте пак след малко.' : 'Няма продукти под минимума, които Офис може да изпрати сега.'}</p>
             </div>
           ) : (
             <div className="border rounded-xl divide-y">
@@ -556,10 +553,17 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
                 <p className="text-sm text-muted-foreground">
                   {detail.quantity} бр. · {sofiaDate(detail.created_at)} {sofiaTime(detail.created_at)}
                 </p>
+                {detail.shipment_number != null && ['in_trip', 'on_way'].includes(stageOf(detail)) && (
+                  <p className="text-xs text-indigo-700">
+                    Идва с пратка {formatShipmentNumber(detail.shipment_number)}: приемете я в „Пратки“.
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-2">
-                <Badge className={STATUS_COLOR[detail.status]}>{STATUS_LABEL[detail.status]}</Badge>
-                {detail.status === 'delivered' && (
+                <Badge className={STAGE_COLOR[stageOf(detail)]}>{STAGE_LABEL[stageOf(detail)]}</Badge>
+                {/* Old way (Прехвърли и изпрати): the stock is already in the store, the
+                    seller confirms it. A request in a shipment closes with „Пратки“. */}
+                {['in_transit', 'delivered'].includes(detail.status) && detail.shipment_number == null && (
                   <Button size="sm" onClick={() => { confirmReceipt(detail.id, detail.quantity); setDetail(null) }}>
                     <CheckCircle2 className="mr-1 h-3 w-3" /> Потвърди
                   </Button>
@@ -657,8 +661,8 @@ function MyRequestRow({ r, onOpen, muted = false }: { r: MyRequest; onOpen: (r: 
         </p>
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        <Badge className={`text-[10px] ${STATUS_COLOR[r.status]}`}>
-          {STATUS_LABEL[r.status]}
+        <Badge className={`text-[10px] ${STAGE_COLOR[stageOf(r)]}`}>
+          {STAGE_LABEL[stageOf(r)]}
         </Badge>
       </div>
     </div>

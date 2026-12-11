@@ -287,6 +287,9 @@ export function LowStockClient({
           Ниски наличности
           {items.length > 0 && <span className="text-xs font-normal text-muted-foreground">({items.length})</span>}
         </h2>
+        {items.length === 0 && (
+          <p className="text-sm text-muted-foreground">Няма продукти под минимума, които Офис може да изпрати сега.</p>
+        )}
         {items.length > 0 && (
           <div className="rounded-lg border bg-white overflow-hidden">
             <table className="w-full text-sm">
