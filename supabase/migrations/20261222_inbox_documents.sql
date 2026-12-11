@@ -28,9 +28,16 @@
 BEGIN;
 
 ALTER TABLE public.suppliers ADD COLUMN IF NOT EXISTS eik text;
-ALTER TABLE public.suppliers DROP CONSTRAINT IF EXISTS suppliers_eik_check;
-ALTER TABLE public.suppliers ADD CONSTRAINT suppliers_eik_check
-  CHECK (eik IS NULL OR eik ~ '^[0-9]{9}([0-9]{4})?$');
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'suppliers_eik_check' AND conrelid = 'public.suppliers'::regclass
+  ) THEN
+    ALTER TABLE public.suppliers ADD CONSTRAINT suppliers_eik_check
+      CHECK (eik IS NULL OR eik ~ '^[0-9]{9}([0-9]{4})?$');
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public.inbox_settings (
   id               smallint PRIMARY KEY DEFAULT 1 CONSTRAINT inbox_settings_one_row CHECK (id = 1),
