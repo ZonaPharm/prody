@@ -3,7 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { deliveriesEnabledFor } from './feature'
 import { firstIssue } from './schemas'
 import { rpcErrorResponse, type RpcErrorLike } from '@/lib/rpc-error'
-import { canWorkDeliveries, hasRole } from '@/lib/roles'
+import { canWorkDeliveries, hasRole, isCeo } from '@/lib/roles'
 import type { z } from 'zod'
 
 /**
@@ -23,8 +23,9 @@ export type Gate =
 
 /** What only an admin does in Доставки (Владимир, 2026-11-12): entering, receiving and distributing to the stores, suppliers, resolving problems. */
 export const ADMIN_ONLY_TEXT = 'Само администратор може да прави това'
+export const CEO_ONLY_TEXT = 'Само CEO вижда входящите документи'
 
-export async function deliveriesGate(opts: { adminOnly?: boolean } = {}): Promise<Gate> {
+export async function deliveriesGate(opts: { adminOnly?: boolean; ceoOnly?: boolean } = {}): Promise<Gate> {
   const supabase = await createServerSupabaseClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
@@ -43,6 +44,10 @@ export async function deliveriesGate(opts: { adminOnly?: boolean } = {}): Promis
   }
   if (opts.adminOnly && !hasRole(profile, 'admin')) {
     return { ok: false, response: NextResponse.json({ error: ADMIN_ONLY_TEXT }, { status: 403 }) }
+  }
+  // Входящите документи по пощата: само CEO (Владимир, 2026-12-11).
+  if (opts.ceoOnly && !isCeo(profile)) {
+    return { ok: false, response: NextResponse.json({ error: CEO_ONLY_TEXT }, { status: 403 }) }
   }
   return {
     ok: true,

@@ -18,6 +18,7 @@ import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
 import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
 import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
+import { DocumentTurnover } from '@/components/ceo/document-turnover'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,6 +51,9 @@ async function CeoPart({ tab, user }: { tab: CeoTab; user: Awaited<ReturnType<ty
         <PeriodBoard today={sofiaToday()} view="sales" />
         <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
           <TurnoverSection withProfit title="" />
+        </Fold>
+        <Fold id="ceo-documents" title="Оборот по документи" hint="Купено и продадено на фирми по фактурите от пощата, по месеци и фирми, и какво не е платено.">
+          <DocumentTurnover db={createAdminClient()} />
         </Fold>
       </>
     )

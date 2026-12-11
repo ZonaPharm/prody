@@ -11,6 +11,7 @@ import { AiSettings } from './ai-settings'
 import { AssistantAccess } from './assistant-access'
 import { MinQtyManager } from './min-qty-manager'
 import { EmailSettings } from './email-settings'
+import { InboxSettings } from './inbox-settings'
 import { UsersManager } from './users-manager'
 import { AuditLogs } from './audit-logs'
 import { AppErrors } from './app-errors'
@@ -29,6 +30,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const { tab } = await searchParams
   // Suppliers belong to the deliveries feature and show only where it is on.
   const deliveries = deliveriesEnabledFor(user.email)
+  // Входящите документи по пощата: само CEO (Владимир, 2026-12-11).
+  const inbox = deliveries && isCeo(user)
   // Open errors on the tab itself, so they are seen without opening it.
   // Before the app_errors migration this is simply null and the tab shows none.
   const { count: openErrors } = await (createAdminClient().from('app_errors') as any)
@@ -43,6 +46,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     { value: 'min-qty', label: 'Мин. количества' },
     { value: 'ai', label: 'AI' },
     { value: 'email', label: 'Имейл' },
+    ...(inbox ? [{ value: 'inbox', label: 'Входящ мейл' }] : []),
     { value: 'users', label: 'Потребители' },
     { value: 'logs', label: 'Логове' },
     { value: 'errors', label: openErrors ? `Грешки (${openErrors})` : 'Грешки' },
@@ -87,6 +91,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <TabsContent value="email">
           <EmailSettings />
         </TabsContent>
+        {inbox && (
+          <TabsContent value="inbox">
+            <InboxSettings />
+          </TabsContent>
+        )}
         <TabsContent value="users">
           <UsersManager viewerIsCeo={isCeo(user)} />
         </TabsContent>

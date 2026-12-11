@@ -17,6 +17,7 @@ import { formatHours } from '@/lib/ceo/tasks-report'
 const sofiaDayOf = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
 import { getStoreOptions } from './queries'
 import { readyByStore, labelItems } from './queue'
+import { openCount } from '@/lib/inbox/queries'
 import {
   countOpenProblems,
   getLabelItems,
@@ -390,7 +391,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, inboxWaiting] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -408,6 +409,8 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     manualTasks(admin, who.userId).catch(logEmpty<Task[]>('manual tasks', [])),
     myMeetings(admin, who.userId),
     getLeaveTaskRows(admin, who.userId, !!who.isCeo).catch(logEmpty('leave', { leaves: [], people: [] })),
+    // Incoming documents by e-mail: only the CEO sees them (Владимир, 2026-12-11).
+    who.isCeo ? openCount(admin).catch(() => 0) : Promise.resolve(0),
   ])
   const all = sortTasks([
     ...manual,
@@ -420,6 +423,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
     ...leaveTasks({ me: who.userId, ceo: !!who.isCeo, today, leaves: leave.leaves, people: leave.people, href: leaveHref(who) }),
     ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
+    ...inboxTasks(inboxWaiting),
   ])
   const refs = claimRefs(all)
   const [claims, over] = await Promise.all([
@@ -469,4 +473,19 @@ function logEmpty<T>(what: string, empty: T) {
     console.error(`tasks: ${what} failed:`, e instanceof Error ? e.message : JSON.stringify(e))
     return empty
   }
+}
+
+/** „Документи“: incoming e-mails with documents still waiting for the CEO's review. */
+export function inboxTasks(waiting: number): Task[] {
+  if (!waiting) return []
+  return [{
+    key: 'inbox-docs',
+    tone: 'do',
+    icon: 'inbox',
+    label: 'Документи',
+    title: waiting === 1 ? '1 писмо с документи чака преглед' : `${waiting} писма с документи чакат преглед`,
+    detail: 'Пристигнали по пощата. Нищо не се записва, преди да натиснете бутона.',
+    href: '/documents',
+    cta: 'Прегледай',
+  }]
 }
