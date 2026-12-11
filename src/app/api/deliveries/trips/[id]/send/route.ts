@@ -6,6 +6,7 @@ import { tripSendSchema } from '@/lib/deliveries/schemas'
 import { verifyDriverPassword } from '@/lib/deliveries/driver'
 import { notifyTripSent } from '@/lib/deliveries/notify'
 import { carrierName, isCarrier } from '@/lib/deliveries/carriers'
+import { acceptExternalStorageShipments } from '@/lib/deliveries/external-storage'
 
 /**
  * The driver signs that they took the boxes: their own account and password,
@@ -15,6 +16,9 @@ import { carrierName, isCarrier } from '@/lib/deliveries/carriers'
  *
  * A courier trip (trips.carrier): the person in Офис hands the boxes to the
  * courier and sends it; the stock waits "при куриера" until it arrives.
+ *
+ * With our own driver, a shipment to a външен склад (Телекомплект) is accepted in
+ * full right away by the person in Офис: nobody works there to count it.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await deliveriesGate()
@@ -57,6 +61,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { data, error } = await (admin as any).rpc('send_trip', { p_trip_id: id, p_driver: senderId })
   if (error) return rpcFailure('send_trip', error, 'Курсът не тръгна')
   await notifyTripSent(admin, id, driverName)
+  // The trip has left whatever happens here: a failure only leaves the shipment to accept by hand.
+  const accepted = isCarrier(trip.carrier) ? 0 : await acceptExternalStorageShipments(admin, id, gate.user).catch((e: unknown) => {
+    console.error('Външен склад: пратките не се приеха при изпращане', e instanceof Error ? e.message : e)
+    return 0
+  })
 
   await logAction({
     action: 'trip_sent',
@@ -67,5 +76,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     details: `${isCarrier(trip.carrier) ? `Куриер ${carrierName(trip.carrier)}, предаде ${gate.user.display_name}` : `Шофьор ${driverName}`}: ` +
       `${data?.shipments ?? 0} пратки, ${data?.units ?? 0} бр.`,
   })
-  return NextResponse.json({ success: true, ...data })
+  return NextResponse.json({ success: true, ...data, external_accepted: accepted })
 }

@@ -7,6 +7,7 @@ import {
   notRequestable,
   notRequestableReason,
   requestProblem,
+  stockWhere,
   toOfficeStockMap,
 } from './office-stock'
 
@@ -86,7 +87,28 @@ describe('getOfficeStock', () => {
     const admin = fakeAdmin({ rpc: { data: [row('a', 9, 2, 1)] } })
     const m = await getOfficeStock(admin, null)
     expect(m.a.free).toBe(6)
-    expect(admin.calls).toHaveLength(0)
+    // Only the look for a външен склад; there is none, so no batches are read.
+    expect(admin.calls.map(c => c.table)).toEqual(['stores'])
+  })
+
+  it('adds what lies at a външен склад: requestable, and said where', async () => {
+    const admin = fakeAdmin({
+      rpc: { data: [row('a', 4)] },
+      tables: {
+        stores: [{ id: 'wh', name: 'Офис', is_warehouse: true }, { id: 'tk', name: 'Телекомплект', is_external_storage: true }],
+        stock_batches: [{ product_id: 'a', store_id: 'tk', quantity_remaining: 90 }, { product_id: 'b', store_id: 'tk', quantity_remaining: 6 }],
+      },
+    })
+    const m = await getOfficeStock(admin, null)
+    expect(m.a.free).toBe(94)
+    expect(stockWhere(m.a)).toBe('в Офис 4, Телекомплект 90')
+    expect(m.b.free).toBe(6)
+    expect(stockWhere(m.b)).toBe('Телекомплект 6')
+    expect(notRequestable(m.b)).toBeNull()
+    const batches = admin.calls.find(c => c.table === 'stock_batches')!
+    expect(batches.filters).toContainEqual(['in', 'store_id', ['tk']])
+    expect(checkRequestItems([{ product_id: 'b', quantity: 7 }], m, { b: 'Шарк' }))
+      .toBe('„Шарк“: може да се заявят най-много 6 бр. (Телекомплект 6).')
   })
 
   it('falls back to the warehouse batches before the migration', async () => {

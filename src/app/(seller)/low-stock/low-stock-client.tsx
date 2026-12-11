@@ -18,8 +18,10 @@ interface ProductItem {
   category: string | null
   min_quantity: number
   current_qty: number
-  /** Free in Офис: the most that can be asked for now. */
+  /** Free in Офис (+ a външен склад): the most that can be asked for now. */
   office_qty: number
+  /** Where those are: „в Офис 4, Телекомплект 90“. */
+  office_where?: string
   office_reason: string | null
 }
 
@@ -40,7 +42,7 @@ export function LowStockClient({
   items: ProductItem[]
   storeId: string
   /** Only what Офис can send now, with office_qty. */
-  allProducts: { id: string; name: string; price: number | null; category: { name: string } | null; office_qty: number }[]
+  allProducts: { id: string; name: string; price: number | null; category: { name: string } | null; office_qty: number; office_where?: string }[]
   imageMap: Record<string, string>
 }) {
   const [search, setSearch] = useState('')
@@ -269,7 +271,7 @@ export function LowStockClient({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium truncate">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">в Офис {p.office_qty} бр.</p>
+                  <p className="text-xs text-muted-foreground">{p.office_where || `в Офис ${p.office_qty}`} бр.</p>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => addToCart(p)}>
                   <Plus className="mr-1 h-3 w-3" /> Добави
@@ -321,7 +323,7 @@ export function LowStockClient({
                     <td className="px-4 py-3 text-center text-muted-foreground hidden sm:table-cell tabular-nums">{item.min_quantity}</td>
                     <td className="px-2">
                       {item.office_qty > 0 ? (
-                        <Button size="sm" variant="ghost" onClick={() => addToCart(item)} title={`в Офис ${item.office_qty} бр.`}>
+                        <Button size="sm" variant="ghost" onClick={() => addToCart(item)} title={`${item.office_where || `в Офис ${item.office_qty}`} бр.`}>
                           <Plus className="h-4 w-4" />
                         </Button>
                       ) : (

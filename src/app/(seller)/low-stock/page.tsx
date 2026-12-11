@@ -3,7 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { LowStockClient } from './low-stock-client'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
-import { getOfficeStock, notRequestableReason, type OfficeStockMap } from '@/lib/requests/office-stock'
+import { getOfficeStock, stockWhere, notRequestableReason, type OfficeStockMap } from '@/lib/requests/office-stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,10 +18,10 @@ export default async function LowStockPage() {
   // Admin impersonating: get first active non-warehouse store
   if (!storeId && user.role === 'admin' && effectiveRole === 'seller') {
     const { data: stores } = await (admin.from('stores') as any)
-      .select('id, is_warehouse')
+      .select('*')
       .eq('is_active', true)
       .order('name')
-    const store = (stores || []).find((s: any) => !s.is_warehouse) || (stores || [])[0]
+    const store = (stores || []).find((s: any) => !s.is_warehouse && s.is_external_storage !== true) || (stores || [])[0]
     if (store) storeId = store.id
   }
 
@@ -90,12 +90,13 @@ export default async function LowStockPage() {
     min_quantity: p.min_quantity || 5,
     current_qty: productQtys[p.id] || 0,
     office_qty: officeStock[p.id]?.free ?? 0,
+    office_where: stockWhere(officeStock[p.id]),
     office_reason: notRequestableReason(officeStock[p.id]),
   })).filter((p: any) => p.current_qty <= p.min_quantity)
     .sort((a: any, b: any) => a.current_qty - b.current_qty)
 
   const allProducts = freeProducts
-    .map((p: any) => ({ ...p, office_qty: officeStock[p.id].free }))
+    .map((p: any) => ({ ...p, office_qty: officeStock[p.id].free, office_where: stockWhere(officeStock[p.id]) }))
     .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), 'bg'))
 
   // Pictures of the products on the page only.

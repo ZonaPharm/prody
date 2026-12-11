@@ -18,20 +18,26 @@ export async function GET(
 
   // Get stock per store for this product
   const { data: batches } = await (supabase.from('stock_batches') as any)
-    .select('store_id, quantity_remaining, store:stores(name)')
+    // store:stores(*): is_external_storage (20261225) may not be there yet.
+    .select('store_id, quantity_remaining, store:stores(*)')
     .eq('product_id', req.product_id)
     .gt('quantity_remaining', 0)
 
   // Aggregate and exclude the requesting store
-  const stockMap: Record<string, { store_id: string; store_name: string; qty: number }> = {}
+  const stockMap: Record<string, { store_id: string; store_name: string; qty: number; rank: number }> = {}
   ;(batches || []).forEach((b: any) => {
     if (b.store_id === req.store_id) return // skip target store
-    const name = b.store?.name || (Array.isArray(b.store) ? b.store[0]?.name : '—')
+    const store = Array.isArray(b.store) ? b.store[0] : b.store
+    const external = store?.is_external_storage === true
+    const name = (store?.name || '—') + (external ? ' (външен склад)' : '')
     if (!stockMap[b.store_id]) {
-      stockMap[b.store_id] = { store_id: b.store_id, store_name: name, qty: 0 }
+      // Офис first, then a външен склад (Телекомплект), then the other stores.
+      stockMap[b.store_id] = { store_id: b.store_id, store_name: name, qty: 0, rank: store?.is_warehouse ? 0 : external ? 1 : 2 }
     }
     stockMap[b.store_id].qty += b.quantity_remaining
   })
 
-  return NextResponse.json(Object.values(stockMap).sort((a, b) => b.qty - a.qty))
+  return NextResponse.json(Object.values(stockMap)
+    .sort((a, b) => a.rank - b.rank || b.qty - a.qty)
+    .map(({ rank: _rank, ...row }) => row))
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import { distributionStores } from '@/lib/deliveries/distribution-stores'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { LABEL_KIND_LABEL } from '@/lib/label-kind'
 import Link from 'next/link'
@@ -35,7 +36,7 @@ import { LotEdit } from './lot-edit'
 import { whereabouts } from '@/lib/deliveries/track'
 import { Empty, Note, PageHeader } from '@/components/ui/text'
 
-type StoreOption = { id: string; name: string; is_warehouse: boolean }
+type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution?: boolean; is_external_storage?: boolean }
 type Tab = 'lines' | 'log' | 'problems'
 
 /**
@@ -47,7 +48,11 @@ export function DeliveryView({ delivery, stores, userName }: { delivery: Deliver
   const [tab, setTab] = useState<Tab>('lines')
   const [cancelOpen, setCancelOpen] = useState(false)
   const storeName = useMemo(() => new Map(stores.map(s => [s.id, s.name])), [stores])
-  const shopStores = stores.filter(s => !s.is_warehouse)
+  // A store taken out of the distribution stays where this delivery already gives it units.
+  const shopStores = distributionStores(
+    stores,
+    delivery.items.flatMap(i => i.plan.filter(p => p.planned_qty > 0 || p.shipped_qty > 0).map(p => p.store_id)),
+  )
   const warehouseName = stores.find(s => s.is_warehouse)?.name ?? 'Офис'
   const warehouseId = stores.find(s => s.is_warehouse)?.id ?? null
   const itemName = useMemo(() => new Map(delivery.items.map(i => [i.id, i.product_name])), [delivery.items])

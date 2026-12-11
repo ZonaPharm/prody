@@ -1,3 +1,4 @@
+import { canSellAt } from '@/lib/stores/kind'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAll } from '@/lib/fetch-all'
@@ -98,7 +99,9 @@ export async function GET(request: Request) {
   const manualOrNone = (p: Promise<ManualTask[]>) => p.catch(() => [] as ManualTask[])
   const [{ data: users }, { data: stores }, events, manualDone, manualOpen] = await Promise.all([
     admin.from('users').select('id, display_name, email, roles, store_id, is_active'),
-    admin.from('stores').select('id, name, is_warehouse').order('name'),
+    // '*' without a външен склад: it has no turnover and no plan (20261225_external_storage).
+    admin.from('stores').select('*').order('name')
+      .then((r: any) => ({ ...r, data: (r.data as any[] | null)?.filter(canSellAt) ?? null })),
     // Deliveries received and labels stuck, for the workload: one more day each side, cut by the Sofia day.
     fetchAll<{ type: string; qty: number | null; delivery_id: string; created_by: string | null; created_at: string }>(() => admin
       .from('delivery_events').select('id, type, qty, delivery_id, created_by, created_at')

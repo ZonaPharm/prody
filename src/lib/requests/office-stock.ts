@@ -23,8 +23,12 @@ export type OfficeStock = {
   for_deliveries: number
   /** Офис stock already in a shipment that has not left. */
   in_shipments: number
-  /** What a store can ask for. */
+  /** What a store can ask for: Офис free plus what lies at a външен склад. */
   free: number
+  /** Free in Офис alone (= free when there is no външен склад). */
+  office_free?: number
+  /** At each външен склад (Телекомплект): sent from there straight to the store. */
+  external?: { name: string; qty: number }[]
 }
 
 export type OfficeStockMap = Record<string, OfficeStock>
@@ -53,6 +57,39 @@ export function toOfficeStockMap(rows: Partial<OfficeStock>[]): OfficeStockMap {
     out[r.product_id] = { product_id: r.product_id, on_hand, for_deliveries, in_shipments, free: Math.max(0, free) }
   }
   return out
+}
+
+/**
+ * Add the stock of the външни складове (Владимир, 2026-12-11: from Телекомплект
+ * „и направо към магазин“): a store may ask for it too, and the admin sends it
+ * from there in „Прехвърли и изпрати“. All of it is free: nothing is packed there.
+ */
+export function addExternalStock(
+  stock: OfficeStockMap,
+  rows: { product_id: string; store_name: string; qty: number }[],
+): OfficeStockMap {
+  const out: OfficeStockMap = {}
+  for (const [id, s] of Object.entries(stock)) out[id] = { ...s, office_free: s.office_free ?? s.free }
+  for (const r of rows) {
+    const qty = n(r.qty)
+    if (!r.product_id || qty <= 0) continue
+    const s = out[r.product_id] ??= { product_id: r.product_id, on_hand: 0, for_deliveries: 0, in_shipments: 0, free: 0, office_free: 0 }
+    const list = s.external ??= []
+    const same = list.find(e => e.name === r.store_name)
+    if (same) same.qty += qty
+    else list.push({ name: r.store_name, qty })
+    s.free += qty
+  }
+  return out
+}
+
+/** Where the units a store may ask for are: „в Офис 4, Телекомплект 96“. */
+export function stockWhere(s: OfficeStock | undefined): string {
+  if (!s) return ''
+  const office = s.office_free ?? s.free
+  return [office > 0 ? `в Офис ${office}` : null, ...(s.external ?? []).map(e => `${e.name} ${e.qty}`)]
+    .filter(Boolean)
+    .join(', ')
 }
 
 /** Stock in Офис by product, from the warehouse batches (no deliveries yet). */
@@ -116,7 +153,11 @@ export function checkRequestItems(
       const why = notRequestableReason(stock[id]) ?? 'Няма го в Офис'
       return `„${name}“ не може да се заяви: ${why.charAt(0).toLowerCase()}${why.slice(1)}.`
     }
-    if (qty > free) return `„${name}“: в Офис може да се заявят най-много ${free} бр.`
+    if (qty > free) {
+      return stock[id]?.external?.length
+        ? `„${name}“: може да се заявят най-много ${free} бр. (${stockWhere(stock[id])}).`
+        : `„${name}“: в Офис може да се заявят най-много ${free} бр.`
+    }
   }
   return null
 }
@@ -141,16 +182,39 @@ async function warehouseBatches(admin: Admin, productIds: string[] | null): Prom
  */
 export async function getOfficeStock(admin: Admin, productIds: string[] | null = null): Promise<OfficeStockMap> {
   if (productIds && productIds.length === 0) return {}
+  let office: OfficeStockMap
   try {
     const rows = await fetchAll<any>(() =>
       admin.rpc('office_free_stock', { p_product_ids: productIds }).order('product_id'),
     )
-    return toOfficeStockMap(rows)
+    office = toOfficeStockMap(rows)
   } catch (e) {
     if (!isMissingFunction(e)) throw e
     // Migration not run here yet: no deliveries, so Офис stock is all free.
-    return warehouseBatches(admin, productIds)
+    office = await warehouseBatches(admin, productIds)
   }
+  // A failed read of the външни складове leaves Офис as it was: never less to ask for.
+  const external = await externalBatches(admin, productIds).catch((e: unknown) => {
+    console.error('requests: external storage stock failed:', e instanceof Error ? e.message : JSON.stringify(e))
+    return []
+  })
+  return addExternalStock(office, external)
+}
+
+/** Units at the active външни складове ('*': before 20261225_external_storage there are none). */
+async function externalBatches(admin: Admin, productIds: string[] | null): Promise<{ product_id: string; store_name: string; qty: number }[]> {
+  const { data: stores, error } = await admin.from('stores').select('*').eq('is_active', true)
+  if (error) throw error
+  const ext = ((stores ?? []) as any[]).filter(s => s.is_external_storage === true)
+  if (ext.length === 0) return []
+  const names = new Map<string, string>(ext.map(s => [s.id, s.name]))
+  const rows = await fetchAll<any>(() => {
+    let q = admin.from('stock_batches').select('id, product_id, store_id, quantity_remaining')
+      .in('store_id', [...names.keys()]).gt('quantity_remaining', 0)
+    if (productIds) q = q.in('product_id', productIds)
+    return q.order('id')
+  })
+  return rows.map(r => ({ product_id: r.product_id, store_name: names.get(r.store_id) ?? 'Външен склад', qty: Number(r.quantity_remaining) || 0 }))
 }
 
 /**

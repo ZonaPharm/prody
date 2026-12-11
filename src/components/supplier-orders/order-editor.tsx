@@ -13,6 +13,7 @@ import { PlanEditor, planNumbers, type PlanText } from '@/components/deliveries/
 import { useStoreStock } from '@/components/deliveries/use-store-stock'
 import type { DeliveryProduct } from '@/lib/deliveries/products'
 import { overPlanned, planRows } from '@/lib/deliveries/plan'
+import { distributionStores, storesInPlans } from '@/lib/deliveries/distribution-stores'
 import type { StoreOption } from '@/lib/deliveries/queries'
 import { currentStockOf, type CurrentStock } from '@/lib/deliveries/store-stock'
 import { addOrderLine, type OrderLine } from '@/lib/supplier-orders/lines'
@@ -100,7 +101,9 @@ export function OrderEditor({
   const focusNext = useRef<string | null>(null)
 
   const warehouseName = stores.find(s => s.is_warehouse)?.name ?? 'Офис'
-  const shopStores = useMemo(() => stores.filter(s => !s.is_warehouse), [stores])
+  // Stores taken out of the distribution stay only where this order already gives them units.
+  const [plannedAtStart] = useState(() => storesInPlans((initial?.lines ?? []).map(l => l.plan ?? {})))
+  const shopStores = useMemo(() => distributionStores(stores, plannedAtStart), [stores, plannedAtStart])
   const warehouseId = stores.find(s => s.is_warehouse)?.id
   // „сега N“ under each store of the split: what it holds at the moment.
   const stockNow = useStoreStock(lines.map(l => l.product.id))

@@ -17,8 +17,10 @@ import { splitMyRequests, STALE_DAYS } from '@/lib/requests/my-list'
 
 interface Product {
   id: string; name: string; price: number | null; category_id?: string | null
-  /** Free in Офис: the most this store can ask for now. */
+  /** Free in Офис (+ a външен склад): the most this store can ask for now. */
   office_qty: number
+  /** Where those are: „в Офис 4, Телекомплект 90“. */
+  office_where?: string
 }
 
 interface MyRequest {
@@ -30,7 +32,7 @@ interface MyRequest {
 interface LowStockItem {
   id: string; name: string; price: number | null
   category: string | null; min_quantity: number; current_qty: number
-  office_qty: number; office_reason: string | null
+  office_qty: number; office_where?: string; office_reason: string | null
 }
 
 interface Props {
@@ -143,7 +145,7 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
     : undefined
 
   const tooMany = (p: Product) =>
-    toast({ title: `В Офис има ${p.office_qty} бр. от „${p.name}“`, description: 'Толкова е най-много, което може да се заяви сега.' })
+    toast({ title: `Може да се заявят ${p.office_qty} бр. от „${p.name}“`, description: `${p.office_where || `в Офис ${p.office_qty}`}. Толкова е най-много сега.` })
 
   const addToBasket = (product: Product) => {
     const existing = basket.find(i => i.product.id === product.id)
@@ -217,7 +219,7 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium truncate">{item.product.name}</p>
                           <p className="text-xs text-muted-foreground">
-                            {item.product.price != null ? `${item.product.price.toFixed(2)} €` : '—'} · в Офис {item.product.office_qty} бр.
+                            {item.product.price != null ? `${item.product.price.toFixed(2)} €` : '—'} · {item.product.office_where || `в Офис ${item.product.office_qty}`} бр.
                           </p>
                           {incoming[item.product.id] && (
                             <p className="mt-0.5 flex items-start gap-1 text-xs font-medium text-amber-800">
@@ -273,7 +275,7 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
             )}
 
             <Hint className="mb-3">
-              Изберете продукти и натиснете „Изпрати“. Тук са само продуктите, които Офис може да изпрати сега; „в Офис N“ е колко има свободни.
+              Изберете продукти и натиснете „Изпрати“. Тук са само продуктите, които може да ви изпратим сега; до всеки пише къде са и колко са свободни (Офис или външен склад).
             </Hint>
 
             {officeFailed && (
@@ -373,7 +375,7 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
                             {p.price != null ? `${p.price.toFixed(2)} €` : '—'}
                           </span>
                           <span className="text-xs text-muted-foreground tabular-nums">
-                            в Офис {p.office_qty}
+                            {p.office_where || `в Офис ${p.office_qty}`}
                           </span>
                         </div>
                         {incoming[p.id] && (

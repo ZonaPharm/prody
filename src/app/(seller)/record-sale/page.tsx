@@ -1,3 +1,4 @@
+import { canSellAt, type StoreKindRow } from '@/lib/stores/kind'
 import { requireAuth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import { canSell, homePath } from '@/lib/roles'
@@ -50,11 +51,13 @@ export default async function RecordSalePage({ searchParams }: PageProps) {
     .order('name')
     .order('id'))
 
+  // '*' and no външен склад: nothing is sold there (20261225_external_storage).
   const storesRead: Promise<Store[] | null> = (admin.from('stores') as any)
-    .select('id, name')
+    .select('*')
     .eq('is_active', true)
     .order('name')
-    .then((r: { data: Store[] | null }) => r.data)
+    .then((r: { data: (Store & StoreKindRow)[] | null }) =>
+      r.data ? r.data.filter(canSellAt).map(s => ({ id: s.id, name: s.name } as Store)) : r.data)
 
   const wantedStoreId = sp.store || user.store_id
   const storeIdRead: Promise<string | null> = wantedStoreId

@@ -11,7 +11,9 @@ export async function getLowStockInput(admin: any, now: Date = new Date()): Prom
   const since = new Date(now.getTime() - SALES_DAYS * 24 * 60 * 60 * 1000).toISOString()
 
   const [stores, products, batches, sales, lines, requests] = await Promise.all([
-    fetchAll<any>(() => admin.from('stores').select('id, name, is_warehouse').eq('is_active', true).order('id')),
+    // '*': is_external_storage (20261225); a външен склад has no low stock of its own.
+    fetchAll<any>(() => admin.from('stores').select('*').eq('is_active', true).order('id'))
+      .then(rows => rows.filter(s => s.is_external_storage !== true)),
     fetchAll<any>(() => admin.from('products').select('id, name, sku, min_quantity').eq('status', 'active').order('id')),
     fetchAll<any>(() => admin.from('stock_batches').select('id, store_id, product_id, quantity_remaining').order('id')),
     fetchAll<any>(() => admin

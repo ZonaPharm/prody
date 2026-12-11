@@ -7,7 +7,7 @@ import { getStoreIncomingAll } from '@/lib/deliveries/tasks-data'
 import { incomingByProduct, incomingText } from '@/lib/deliveries/tasks'
 import { orderCategoriesByUse } from '@/lib/pos/categories'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
-import { getOfficeStock, notRequestable, notRequestableReason, type OfficeStockMap } from '@/lib/requests/office-stock'
+import { getOfficeStock, stockWhere, notRequestable, notRequestableReason, type OfficeStockMap } from '@/lib/requests/office-stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,8 +27,8 @@ export default async function MyRequestsPage({
   let storeId = user.store_id
   if (!storeId && user.role === 'admin' && effectiveRole === 'seller') {
     const { data: stores } = await (admin.from('stores') as any)
-      .select('id, is_warehouse').eq('is_active', true).order('name')
-    const store = (stores || []).find((s: any) => !s.is_warehouse) || (stores || [])[0]
+      .select('*').eq('is_active', true).order('name')
+    const store = (stores || []).find((s: any) => !s.is_warehouse && s.is_external_storage !== true) || (stores || [])[0]
     if (store) storeId = store.id
   }
 
@@ -89,7 +89,7 @@ export default async function MyRequestsPage({
   const officeStock: OfficeStockMap = office ?? {}
   const products = catalog
     .filter((p: any) => (officeStock[p.id]?.free ?? 0) > 0)
-    .map((p: any) => ({ ...p, office_qty: officeStock[p.id].free }))
+    .map((p: any) => ({ ...p, office_qty: officeStock[p.id].free, office_where: stockWhere(officeStock[p.id]) }))
   const unavailable = catalog
     .filter((p: any) => !((officeStock[p.id]?.free ?? 0) > 0))
     .map((p: any) => ({ id: p.id, name: p.name, why: notRequestable(officeStock[p.id]) ?? 'none' }))
@@ -136,6 +136,7 @@ export default async function MyRequestsPage({
         min_quantity: p.min_quantity || 5,
         current_qty: productQtys[p.id] || 0,
         office_qty: officeStock[p.id]?.free ?? 0,
+        office_where: stockWhere(officeStock[p.id]),
         office_reason: notRequestableReason(officeStock[p.id]),
       })).filter((p: any) => p.current_qty <= p.min_quantity).sort((a: any, b: any) => a.current_qty - b.current_qty)
 

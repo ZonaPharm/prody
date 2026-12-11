@@ -49,6 +49,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       TASKS_ITEM,
       { href: '/deliveries/labels', label: 'Етикетиране' },
       { href: '/deliveries/trips', label: 'Курсове' },
+      { href: '/deliveries/client-dispatch', label: 'Към клиент' },
       { href: '/deliveries/low-stock', label: 'Ниски наличности' },
       ...(meetingsEnabled() ? [MEETINGS_ITEM] : []),
       ...(canSell(user) ? [{ href: '/record-sale', label: 'Каса' }] : []),
