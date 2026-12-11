@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterInboxDispatch } from '@/lib/next-step/build'
 import { Check, Loader2, PackageMinus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -112,6 +114,10 @@ export function DispatchForm({ docId, result, onPoint, extraButtons }: {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Не стана')
       setDone([`Изписано: И-${String(data.number).padStart(6, '0')}.`, ...(data.summary ?? [])])
+      if (store) showNextStep(afterInboxDispatch({
+        number: data.number, client: client.trim(), store: store.name, office: office?.name ?? null, fromOffice: store.office,
+        units: plan.reduce((n, p) => n + p.quantity, 0), topup: plan.reduce((n, p) => n + p.topup, 0),
+      }))
       router.refresh()
     } catch (e: any) {
       setError(e.message)

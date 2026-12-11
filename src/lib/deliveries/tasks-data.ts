@@ -255,7 +255,7 @@ export async function getStoreIncomingAll(db: Db, storeId: string | null) {
   return { ships, planned }
 }
 
-async function getAdminState(supabase: Db) {
+export async function getAdminState(supabase: Db) {
   const [toReceive, plan, toLabel, unsent, trips, atStores, stores, problems] = await Promise.all([
     getWaitingToReceive(supabase),
     getOpenPlanRows(supabase),

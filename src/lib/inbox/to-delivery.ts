@@ -82,7 +82,7 @@ export function mergeLines(base: Item[], lines: { product_id: string; quantity: 
 }
 
 export async function documentToDelivery(db: Db, actor: Actor, documentId: string, input: ToDeliveryInput):
-  Promise<{ ok: true; deliveryId: string; text: string; summary: string[] } | { ok: false; error: string; status?: number }> {
+  Promise<{ ok: true; deliveryId: string; orderNumber: number | null; madeOrder: boolean; text: string; summary: string[] } | { ok: false; error: string; status?: number }> {
   const { data: row } = await (db.from('inbox_documents') as any)
     .select('*, message:inbox_messages(id, from_email)').eq('id', documentId).maybeSingle()
   if (!row) return { ok: false, error: 'Документът не е намерен.', status: 404 }
@@ -203,7 +203,7 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
     details: `${input.lines.length} реда, ${supplier.name}${docNumber ? ', док. ' + docNumber : ''}${orderNumber != null ? `, ПР-${String(orderNumber).padStart(6, '0')}` : ''}. ${summary.join(' ')}`.slice(0, 2000),
     metadata: { via: 'inbox', inbox_document_id: documentId, supplier_order_id: orderId, made_order: madeOrder, summary },
   })
-  return { ok: true, deliveryId, text: 'Черновата на доставката е готова. Проверете разпределението и натиснете „Запиши и приеми“.', summary }
+  return { ok: true, deliveryId, orderNumber, madeOrder, text: 'Черновата на доставката е готова. Проверете разпределението и натиснете „Запиши и приеми“.', summary }
 }
 
 /**

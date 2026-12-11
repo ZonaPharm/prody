@@ -13,5 +13,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body.ok) return body.response
   const res = await documentToDelivery(createAdminClient(), { id: gate.user.id, name: gate.user.display_name }, id, body.data)
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status ?? 500 })
-  return NextResponse.json({ ok: true, delivery_id: res.deliveryId, text: res.text })
+  return NextResponse.json({ ok: true, delivery_id: res.deliveryId, order_number: res.orderNumber, made_order: res.madeOrder, text: res.text })
 }

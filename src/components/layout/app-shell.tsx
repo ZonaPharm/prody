@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { SwitchRoleButton } from '@/components/admin/switch-role-button'
 import { useWaiting, WaitingStrip, type WaitingSource } from '@/components/tasks/waiting'
+import { NextStepHost } from '@/components/next-step/next-step'
 
 /**
  * One frame for both admin and seller screens.
@@ -224,6 +225,9 @@ export function AppShell({
         )}
         {children}
       </main>
+
+      {/* „Какво следва“ after a step: here so it stays up when the screen changes. */}
+      <NextStepHost area={waitingSource?.area} />
 
       {/* ---------- Phone: bottom tab bar ---------- */}
       <nav

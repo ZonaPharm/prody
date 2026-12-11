@@ -24,6 +24,8 @@ import { DIRECTION_LABEL, documentAction, type Direction } from '@/lib/inbox/dir
 import { deliverySummary, doneSummary } from '@/lib/inbox/summary'
 import { paymentState } from '@/lib/inbox/payment'
 import { sofiaToday } from '@/lib/date-utils'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterInboxDelivery, afterInboxPaid } from '@/lib/next-step/build'
 
 type Order = { id: string; number: number; status: string; created_at: string; delivery_id: string | null; supplier_id: string }
 type Line = {
@@ -223,7 +225,10 @@ export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, or
   if (chosen.some(l => l.unit_cost === '' || !Number.isFinite(Number(l.unit_cost.replace(',', '.'))) || Number(l.unit_cost.replace(',', '.')) < 0)) problems.push('Попълнете цената с ДДС на всеки ред.')
 
   async function setPaid(value: boolean) {
-    if (await post(`/api/inbox/documents/${doc.id}`, { action: 'paid', value }, 'paid')) setPaidAt(value ? new Date().toISOString() : null)
+    if (await post(`/api/inbox/documents/${doc.id}`, { action: 'paid', value }, 'paid')) {
+      setPaidAt(value ? new Date().toISOString() : null)
+      showNextStep(afterInboxPaid({ paid: value, docNumber: result?.doc.number ?? null }))
+    }
   }
 
   const rereadButtons = (
@@ -242,7 +247,13 @@ export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, or
       remember_sender: remember,
       lines: chosen.map(l => ({ index: l.index, product_id: l.product!.id, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost.replace(',', '.')) })),
     }, 'delivery')
-    if (data?.delivery_id) router.push(`/deliveries/${data.delivery_id}`)
+    if (data?.delivery_id) {
+      showNextStep(afterInboxDelivery({
+        deliveryId: data.delivery_id, supplier: supplierName ?? 'доставчика', orderNumber: data.order_number ?? null, madeOrder: !!data.made_order,
+        lines: chosen.length, units: chosen.reduce((n, l) => n + (Number(l.quantity) || 0), 0),
+      }))
+      router.push(`/deliveries/${data.delivery_id}`)
+    }
   }
 
   const set = (i: number, patch: Partial<Line>) => setLines(ls => ls.map(l => (l.index === i ? { ...l, ...patch } : l)))
