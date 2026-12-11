@@ -1,4 +1,4 @@
--- Tests for migration 20270101_expiry_warnings: expiring stock, „Видях“, write-off
+-- Tests for migration 20270103_expiry_warnings: expiring stock, „Видях“, write-off
 -- of expired units.
 --
 -- Run against STAGING only. Self-contained: every scenario makes its own synthetic

@@ -9,7 +9,7 @@ import {
 
 type Db = any
 
-/** The function or table is not there yet (migration 20270101_expiry_warnings not run). */
+/** The function or table is not there yet (migration 20270103_expiry_warnings not run). */
 export function isMissingExpiry(error: { code?: string; message?: string } | null | undefined): boolean {
   return !!error && (['PGRST202', 'PGRST205', '42883', '42P01'].includes(error.code ?? '')
     || /expiring_stock|expiry_checks|write_off_expired/.test(error.message ?? ''))
