@@ -44,11 +44,26 @@ export function labelCode(p: ProductCodes): string {
   return normalizeCode(p.barcode) || normalizeCode(p.internal_barcode) || normalizeCode(p.sku)
 }
 
-/** Does this product answer to this scanned or typed code? Exact match only. */
-export function matchesCode(p: ProductCodes, text: string): boolean {
+/**
+ * The same printed code as different readers give it. A UPC-A (12 digits) is an
+ * EAN-13 with a leading 0: a phone camera says 12 digits where a USB scanner may
+ * say 13, and the code stored in the catalogue may be either. Nothing else is
+ * loosened: the rest must match exactly.
+ */
+export function codeVariants(text: string | null | undefined): string[] {
   const code = normalizeCode(text)
-  if (!code) return false
-  return normalizeCode(p.barcode) === code || normalizeCode(p.internal_barcode) === code
+  if (!code) return []
+  if (/^\d{12}$/.test(code)) return [code, `0${code}`]
+  if (/^0\d{12}$/.test(code)) return [code, code.slice(1)]
+  return [code]
+}
+
+/** Does this product answer to this scanned or typed code? Exact match only (see codeVariants). */
+export function matchesCode(p: ProductCodes, text: string): boolean {
+  const codes = codeVariants(text)
+  if (!codes.length) return false
+  const mine = [normalizeCode(p.barcode), normalizeCode(p.internal_barcode)].filter(Boolean)
+  return codes.some(c => mine.includes(c))
 }
 
 /** Text that looks like a scan rather than a name: digits only, 6 or more. */

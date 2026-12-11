@@ -81,6 +81,10 @@ describe('CEO period and deadlines', () => {
     expect(body.prev).toEqual({ from: '2026-10-01', to: '2026-10-31' })
     expect(body.bySeller.rows.u1).toMatchObject({ revenue: 100, units: 2, profit: 30 })
     expect(body.tasks.people.u1).toMatchObject({ done: 1, onTime: 1 })
+    // Ефективност: in time by the CEO deadline; the tasks read from 90 days before the period's end.
+    expect(body.efficiency.people.u1).toMatchObject({ done: 1, onTime: 1, efficiency: 100 })
+    expect(body.efficiency.stages.pack).toMatchObject({ done: 1, median: 24 })
+    expect(mocks.rpc).toHaveBeenCalledWith('task_timeline', { p_since: '2026-08-31T00:00:00Z' })
     expect(mocks.rpc).toHaveBeenCalledWith('sales_turnover_by_day', { p_from: '2026-10-01', p_to: '2026-10-31' })
   })
 

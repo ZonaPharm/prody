@@ -14,6 +14,8 @@ import { ProductInfoButton } from '@/components/products/product-info'
 import { NOT_REQUESTABLE_TEXT, type NotRequestable } from '@/lib/requests/office-stock'
 import { Empty, Hint, Meta, Note, PageHeader } from '@/components/ui/text'
 import { splitMyRequests, STALE_DAYS } from '@/lib/requests/my-list'
+import { showNextStep } from '@/components/next-step/next-step'
+import { afterRequest } from '@/lib/next-step/build'
 
 interface Product {
   id: string; name: string; price: number | null; category_id?: string | null
@@ -180,6 +182,7 @@ export function MyRequestsClient({ products, categories, imageMap, myRequests, a
         }),
       })
       if (res.ok) {
+        showNextStep(afterRequest({ products: basket.length, units: basket.reduce((n, i) => n + i.qty, 0) }))
         setBasket([])
         setSearch('')
         toast({ title: 'Заявката е изпратена' })

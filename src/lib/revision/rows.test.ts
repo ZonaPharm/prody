@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   inScope,
-  diffOf, differences, exactBarcode, expectedOf, filterRows, matchesQuery, parseCount, sortRows, summarize,
+  diffOf, differences, exactBarcode, expectedOf, filterRows, matchesQuery, parseCount, scannedCount, sortRows, summarize,
   type RevisionRow,
 } from './rows'
 
@@ -103,5 +103,17 @@ describe('revision rows', () => {
     expect(parseCount('-1')).toBe('invalid')
     expect(parseCount('1.5')).toBe('invalid')
     expect(parseCount('200000')).toBe('invalid')
+  })
+})
+
+describe('scanning in a revision', () => {
+  it('finds a UPC either way', () => {
+    const rows = [row({ barcode: '0012345678905' })]
+    expect(exactBarcode(rows, '012345678905')?.id).toBe('p1')
+  })
+  it('adds one piece per scan, on top of what is waiting to be saved', () => {
+    expect(scannedCount(row())).toBe(1)
+    expect(scannedCount(row({ line: { counted: 4, expectedAtCount: 5, countedAt: '', countedBy: null } }))).toBe(5)
+    expect(scannedCount(row({ line: { counted: 4, expectedAtCount: 5, countedAt: '', countedBy: null } }), 6)).toBe(7)
   })
 })

@@ -37,6 +37,7 @@ import { useStoreStock } from './use-store-stock'
 import { currentStockOf } from '@/lib/deliveries/store-stock'
 import { Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 import { compareWithOrder, diffSentence, formatOrderNumber, type OrderedLine } from '@/lib/supplier-orders/format'
+import { afterStep } from '@/components/next-step/next-step'
 
 /** The order this draft delivery was made from ("Пристигна"), to check what came against it. */
 export type FromOrder = { id: string; number: number; lines: OrderedLine[] }
@@ -237,6 +238,24 @@ export function DeliveryEditor({
     return () => window.removeEventListener('beforeunload', handler)
   }, [])
 
+  /**
+   * A scanned product: one more piece on its line (the last line of that product,
+   * when there is one), else a new line with 1. The pieces box is selected, so a
+   * count typed after one scan replaces the 1.
+   */
+  function addScanned(p: DeliveryProduct): string {
+    const existing = [...lines].reverse().find(l => l.product.id === p.id)
+    if (!existing) {
+      addProducts([p], 1)
+      return 'Нов ред · 1 бр. Може да сканирате още или да напишете бройките.'
+    }
+    const qty = (Number(existing.quantity) || 0) + 1
+    updateLine(existing.key, { quantity: String(qty) })
+    setOpenKeys(prev => new Set([...prev, existing.key]))
+    return `Вече е в доставката · бройки ${qty}`
+  }
+  const [newProductFor, setNewProductFor] = useState<{ barcode: string; at: number } | null>(null)
+
   function updateLine(key: string, patch: Partial<DraftLineState>) {
     setLines(prev => prev.map(l => (l.key === key ? { ...l, ...patch } : l)))
     touch()
@@ -317,6 +336,7 @@ export function DeliveryEditor({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Доставката не можа да се запише')
       savedVersion.current = version.current
+      if (!data.receive_error) afterStep('delivery-saved', { id })
       // Saved, but the stock could not go in: "Получаване" still does it by hand.
       router.push(data.receive_error ? `/deliveries/${id}/receive` : `/deliveries/${id}`)
       router.refresh()
@@ -513,6 +533,7 @@ export function DeliveryEditor({
                         inputMode="numeric"
                         enterKeyHint="next"
                         autoFocus={focusKey === l.key}
+                        onFocus={e => e.currentTarget.select()}
                         aria-label={`Бройки на ред ${idx + 1}`}
                         value={l.quantity}
                         disabled={fatal}
@@ -611,13 +632,15 @@ export function DeliveryEditor({
               <div className="min-w-[220px] flex-1">
                 <ProductPicker
                   onPick={p => addProducts([p])}
+                  onScanned={addScanned}
+                  onUnknownCode={code => setNewProductFor({ barcode: code, at: Date.now() })}
                   disabled={fatal}
                   scrollOnFocus
                   placeholder={`Ред ${lines.length + 1}: изберете продукт (име, код, баркод)`}
                 />
               </div>
               <CatalogDialog categories={categories} stores={shopStores.concat(warehouse ? [warehouse] : [])} inDelivery={inDelivery} onAdd={addProducts} disabled={fatal} />
-              <NewProductDialog categories={categories} supplierName={suppliers.find(s => s.id === defaultSupplier)?.name ?? null} onCreated={(p, qty) => addProducts([p], qty)} disabled={fatal} />
+              <NewProductDialog categories={categories} supplierName={suppliers.find(s => s.id === defaultSupplier)?.name ?? null} onCreated={(p, qty) => addProducts([p], qty)} disabled={fatal} openFor={newProductFor} />
             </div>
             <Hint small className="mt-1.5 ml-1">
               {lines.length === 0
