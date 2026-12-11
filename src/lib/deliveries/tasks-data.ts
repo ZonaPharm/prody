@@ -27,7 +27,6 @@ import {
   getWaitingToReceive,
 } from './work'
 import {
-  actionCount,
   adminTasks,
   claimRefs,
   withClaims,
@@ -459,48 +458,10 @@ async function overdueRefs(admin: Db): Promise<Map<string, number>> {
   return new Map(open.filter(t => t.over != null).map(t => [t.key, t.over!]))
 }
 
-/**
- * The count beside "Задачи" in the menu, cheap enough for every page: unread
- * notifications, the person's own trips to drive, and (sellers) shipments to accept.
- */
-export async function taskBadge(supabase: Db, admin: Db, who: TasksFor): Promise<number> {
-  const today = sofiaToday()
-  const [unread, driving, handover, manual, meetings, waitingLeave] = await Promise.all([
-    countUnread(supabase, who.userId).catch(() => 0),
-    getDriverTrips(admin, who.userId).catch(() => [] as DriverTrip[]),
-    getHandoverTrips(admin, who.userId).catch(() => [] as HandoverTrip[]),
-    countManual(admin, who.userId).catch(() => 0),
-    myMeetings(admin, who.userId),
-    who.isCeo ? countWaitingLeave(admin, who.userId).catch(() => 0) : Promise.resolve(0),
-  ])
-  return unread + manual + waitingLeave + actionCount([
-    ...driverTasks(driving, today, { admin: who.role === 'admin' }),
-    ...handoverTasks(handover, today, { admin: who.role === 'admin' }),
-    ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
-  ])
-}
-
 /** „Срещи“ this person is invited to; none while meetings are not set up or the tables are missing. */
 function myMeetings(admin: Db, userId: string): Promise<Meeting[]> {
   if (!meetingsEnabled()) return Promise.resolve([])
   return invitedMeetings(admin, userId).catch(logEmpty<Meeting[]>('meetings', []))
-}
-
-async function countManual(admin: Db, userId: string): Promise<number> {
-  const { count, error } = await admin.from('manual_tasks').select('id', { count: 'exact', head: true })
-    .eq('assignee_id', userId).eq('status', 'open')
-  if (error) throw error
-  return count ?? 0
-}
-
-/** Leave waiting for the CEO's answer (not the CEO's own). */
-async function countWaitingLeave(admin: Db, ceoId: string): Promise<number> {
-  const { count, error } = await admin.from('leave_requests')
-    .select('id', { count: 'exact', head: true })
-    .eq('status', 'pending')
-    .neq('user_id', ceoId)
-  if (error) throw error
-  return count ?? 0
 }
 
 function logEmpty<T>(what: string, empty: T) {

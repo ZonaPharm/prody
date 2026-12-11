@@ -24,7 +24,7 @@ export function SellerLayoutClient({
   children,
   requestBadge,
   shipmentBadge,
-  taskBadge,
+  tasksOn,
   roleLabel,
 }: {
   navItems: NavItem[]
@@ -33,8 +33,8 @@ export function SellerLayoutClient({
   children: React.ReactNode
   requestBadge?: number
   shipmentBadge?: number
-  /** Set when deliveries are on: the bell in the phone's top bar and the menu count. */
-  taskBadge?: number
+  /** Deliveries are on: „Задачи“, the bell and the „Чака те“ strip. */
+  tasksOn?: boolean
   /** The person's roles, e.g. "Продавач, Шофьор". */
   roleLabel?: string
 }) {
@@ -43,7 +43,6 @@ export function SellerLayoutClient({
     short: SHORT[item.href],
     ...(item.href === '/my-requests' ? { badge: requestBadge, badgeTone: 'blue' as const } : {}),
     ...(item.href === '/my-shipments' ? { badge: shipmentBadge, badgeTone: 'amber' as const } : {}),
-    ...(item.href === '/my-tasks' ? { badge: taskBadge, badgeTone: 'blue' as const } : {}),
   }))
 
   return (
@@ -53,7 +52,8 @@ export function SellerLayoutClient({
       userName={displayName}
       roleLabel={isAdminImpersonating ? 'Админ, гледа като продавач' : (roleLabel || 'Продавач')}
       switchRole={isAdminImpersonating ? 'admin' : undefined}
-      bell={taskBadge === undefined ? undefined : { href: '/my-tasks', count: taskBadge }}
+      bell={tasksOn ? { href: '/my-tasks' } : undefined}
+      waiting={tasksOn ? { area: 'seller', href: '/my-tasks' } : undefined}
     >
       {children}
     </AppShell>

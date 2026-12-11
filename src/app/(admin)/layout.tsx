@@ -5,8 +5,6 @@ import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 import { AdminLayoutClient } from './layout-client'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { countOpenProblems } from '@/lib/deliveries/work'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { taskBadge } from '@/lib/deliveries/tasks-data'
 import { isGranted } from '@/lib/assistant/access'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
 
@@ -44,18 +42,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const deliveries = deliveriesEnabledFor(user.email)
   // Open "Не е наред" signals: a red count beside "Доставки".
-  let problems = 0
-  let tasks = 0
-  if (deliveries) {
-    const supabase = await createServerSupabaseClient()
-    ;[problems, tasks] = await Promise.all([
-      countOpenProblems(supabase).catch(() => 0),
-      taskBadge(supabase, createAdminClient(), { role: 'admin', userId: user.id, storeId: null, isCeo: isCeo(user) }).catch(() => 0),
-    ])
-  }
+  // "Задачи" counts in the browser after the page is shown (src/components/tasks/waiting.tsx).
+  const problems = deliveries ? await countOpenProblems(await createServerSupabaseClient()).catch(() => 0) : 0
   if (!isAdmin) {
     const officeItems = [
-      { ...TASKS_ITEM, badge: tasks },
+      TASKS_ITEM,
       { href: '/deliveries/labels', label: 'Етикетиране' },
       { href: '/deliveries/trips', label: 'Курсове' },
       { href: '/deliveries/low-stock', label: 'Ниски наличности' },
@@ -64,7 +55,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       { href: '/leave', label: 'Отпуски' },
     ]
     return (
-      <AdminLayoutClient navItems={officeItems} userName={user.display_name || user.email} tasks={tasks}
+      <AdminLayoutClient navItems={officeItems} userName={user.display_name || user.email} tasksOn
         roleLabel={rolesText(rolesOf(user))} switchRole={null}>
         {children}
       </AdminLayoutClient>
@@ -75,13 +66,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const base = navItems.flatMap(item =>
     item.href === '/requests' && deliveries ? [{ ...DELIVERIES_ITEM, badge: problems }, item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
     : item.href === '/requests' ? [item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
-    : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [{ ...TASKS_ITEM, badge: tasks }] : [])]
+    : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [TASKS_ITEM] : [])]
     : [item])
   // "AI асистент" last, only for admins ticked in Настройки → AI.
   const items = (await isGranted(user.id).catch(() => false)) ? [...base, AI_ITEM] : base
 
   return (
-    <AdminLayoutClient navItems={items} userName={user.display_name || user.email} tasks={deliveries ? tasks : undefined}>
+    <AdminLayoutClient navItems={items} userName={user.display_name || user.email} tasksOn={deliveries}>
       {children}
     </AdminLayoutClient>
   )
