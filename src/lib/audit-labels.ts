@@ -30,6 +30,7 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       product_lot_without_delivery: '🏷️ Партида без доставка',
       wp_create: '🌐 Качен в сайта',
       wp_update: '🌐 Обновен в сайта',
+      shop_stock_push: '🌐 Наличности към сайта',
       rehost_images: '🖼️ Снимки преместени',
       label_profile_created: '🏷️ Нов профил за етикети',
       label_profile_updated: '🏷️ Променен профил за етикети',
