@@ -71,6 +71,12 @@ export const TABLES = [
   'ai_messages',
   'ai_usage',
   'ai_actions',
+  'inbox_settings',
+  'inbox_messages',
+  'inbox_documents',
+  'inbox_senders',
+  'inbox_product_links',
+  'inbox_supplier_hints',
   'email_settings',
   'discord_settings',
   'audit_logs',
@@ -100,6 +106,9 @@ export const ORDER_BY: Record<string, readonly string[]> = {
   leave_substitutes: ['user_id', 'substitute_id'],
   leave_allowances: ['user_id', 'year'],
   stock_ledger_baseline: ['product_id', 'store_id'],
+  inbox_senders: ['email'],
+  inbox_product_links: ['supplier_id', 'doc_key'],
+  inbox_supplier_hints: ['supplier_id'],
 }
 
 export function orderColumns(table: string): readonly string[] {

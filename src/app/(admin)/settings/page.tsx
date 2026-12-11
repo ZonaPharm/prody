@@ -11,6 +11,7 @@ import { AiSettings } from './ai-settings'
 import { AssistantAccess } from './assistant-access'
 import { MinQtyManager } from './min-qty-manager'
 import { EmailSettings } from './email-settings'
+import { InboxSettings } from './inbox-settings'
 import { UsersManager } from './users-manager'
 import { AuditLogs } from './audit-logs'
 import { AppErrors } from './app-errors'
@@ -43,6 +44,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     { value: 'min-qty', label: 'Мин. количества' },
     { value: 'ai', label: 'AI' },
     { value: 'email', label: 'Имейл' },
+    ...(deliveries ? [{ value: 'inbox', label: 'Входящ мейл' }] : []),
     { value: 'users', label: 'Потребители' },
     { value: 'logs', label: 'Логове' },
     { value: 'errors', label: openErrors ? `Грешки (${openErrors})` : 'Грешки' },
@@ -87,6 +89,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <TabsContent value="email">
           <EmailSettings />
         </TabsContent>
+        {deliveries && (
+          <TabsContent value="inbox">
+            <InboxSettings />
+          </TabsContent>
+        )}
         <TabsContent value="users">
           <UsersManager viewerIsCeo={isCeo(user)} />
         </TabsContent>

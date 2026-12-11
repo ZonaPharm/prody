@@ -1,0 +1,65 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { deliveriesGate, isUuid, parseBody } from '@/lib/deliveries/api'
+import { logAction } from '@/lib/audit'
+import { evaluate, rereadDocument } from '@/lib/inbox/service'
+import { closeMessageIfDone } from '@/lib/inbox/to-delivery'
+
+export const maxDuration = 300
+
+const schema = z.discriminatedUnion('action', [
+  // Read again (also a document that failed); as_image: send the PDF pages as pictures.
+  z.object({ action: z.literal('reread'), as_image: z.boolean().optional() }),
+  // Match again with the supplier and/or order a person picked.
+  z.object({ action: z.literal('match'), supplier_id: z.guid().nullable(), order_id: z.guid().nullable() }),
+  // Nothing to do in Prody (a protocol for the file, a credit note): done without a delivery.
+  z.object({ action: z.literal('done') }),
+  z.object({ action: z.literal('reopen') }),
+])
+
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await deliveriesGate({ adminOnly: true })
+  if (!gate.ok) return gate.response
+  const { id } = await params
+  if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const body = await parseBody(request, schema)
+  if (!body.ok) return body.response
+  const db = createAdminClient()
+  const { data: row } = await (db.from('inbox_documents') as any)
+    .select('id, status, result, message_id, doc_number, message:inbox_messages(from_email)').eq('id', id).maybeSingle()
+  if (!row) return NextResponse.json({ error: 'Документът не е намерен' }, { status: 404 })
+  const a = body.data
+
+  if (a.action === 'reread') {
+    const r = await rereadDocument(db, id, { asImage: a.as_image })
+    return r.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: r.error }, { status: 409 })
+  }
+
+  if (a.action === 'match') {
+    if (row.status !== 'read' || !row.result) return NextResponse.json({ error: 'Документът още не е прочетен' }, { status: 409 })
+    const message = Array.isArray(row.message) ? row.message[0] : row.message
+    const result = await evaluate(db, row.result.doc, { documentId: id, senderEmail: message?.from_email ?? null, supplierId: a.supplier_id, orderId: a.order_id })
+    await (db.from('inbox_documents') as any).update({
+      result, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
+    }).eq('id', id)
+    return NextResponse.json({ ok: true, result })
+  }
+
+  if (a.action === 'done') {
+    if (row.status === 'done') return NextResponse.json({ ok: true })
+    if (row.status === 'reading') return NextResponse.json({ error: 'Документът се чете в момента' }, { status: 409 })
+    await (db.from('inbox_documents') as any).update({ status: 'done', done_by: gate.user.id, done_at: new Date().toISOString() }).eq('id', id)
+    await closeMessageIfDone(db, row.message_id, gate.user.id)
+    await logAction({ action: 'inbox_document_done', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: row.doc_number ?? '' })
+    return NextResponse.json({ ok: true })
+  }
+
+  // reopen: a document marked done by mistake (not one made into a delivery).
+  const { data } = await (db.from('inbox_documents') as any)
+    .update({ status: row.result ? 'read' : 'waiting', done_by: null, done_at: null })
+    .eq('id', id).eq('status', 'done').is('delivery_id', null).select('id')
+  if (!data?.length) return NextResponse.json({ error: 'От този документ вече е направена доставка' }, { status: 409 })
+  await (db.from('inbox_messages') as any).update({ status: 'new', handled_by: null, handled_at: null }).eq('id', row.message_id).eq('status', 'done')
+  return NextResponse.json({ ok: true })
+}
