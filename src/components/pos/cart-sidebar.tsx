@@ -94,7 +94,7 @@ export function CashGiven({ total, disabled, onPay, big }: { total: number; disa
           </Button>
         ))}
         <form
-          className="flex flex-1 min-w-0"
+          className="flex min-w-0 flex-[1.4]"
           onSubmit={e => { e.preventDefault(); typed() }}
         >
           <input
@@ -103,10 +103,11 @@ export function CashGiven({ total, disabled, onPay, big }: { total: number; disa
             aria-label="Друга сума, която дава клиентът"
             data-testid="cash-other"
             placeholder="друга"
+            title="Друга сума"
             value={text}
             disabled={disabled}
             onChange={e => { setText(e.target.value); setProblem(null) }}
-            className={cn('w-full min-w-0 rounded-l-md border border-r-0 border-blue-300 px-2 text-center tabular-nums focus:border-primary focus:outline-none', big ? 'h-12 text-base' : 'h-10 text-sm')}
+            className={cn('w-full min-w-0 rounded-l-md border border-r-0 border-blue-300 px-1 text-center tabular-nums focus:border-primary focus:outline-none', big ? 'h-12 text-base' : 'h-10 text-sm')}
           />
           <Button type="submit" aria-label="Плати с тази сума" disabled={disabled || !text.trim()} className={cn('rounded-l-none bg-blue-600 px-2 hover:bg-blue-700', big ? 'h-12' : 'h-10')}>
             ✓

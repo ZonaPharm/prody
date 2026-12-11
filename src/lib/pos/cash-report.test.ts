@@ -23,7 +23,7 @@ describe('buildCashReport', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].close?.id).toBe('2')
     expect(rows[0].counts.map(c => c.id)).toEqual(['2', '1'])
-    expect(summary).toEqual({ cash: 0, daysWithDifference: 0, missing: 0, closed: 1 })
+    expect(summary).toEqual({ short: 0, over: 0, daysWithDifference: 0, missing: 0, closed: 1 })
   })
 
   it('a store that sold but did not close is missing; today is not', () => {
@@ -45,7 +45,9 @@ describe('buildCashReport', () => {
       ],
       soldDays: [], stores, today: '2026-12-11',
     })
-    expect(summary.cash).toBe(-3.5)
+    // A surplus in one store does not hide a shortage in another.
+    expect(summary.short).toBe(5.5)
+    expect(summary.over).toBe(2)
     expect(summary.daysWithDifference).toBe(3)
     expect(rows.find(r => r.store_id === 'b' && r.day === '2026-12-10')?.cardDiff).toBe(1.1)
     // Newest day first, stores by name.

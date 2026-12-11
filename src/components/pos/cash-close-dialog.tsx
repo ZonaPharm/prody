@@ -131,7 +131,7 @@ export function CashCloseDialog({ open, onClose, storeId, storeName }: { open: b
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) onClose() }}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md" data-testid="cash-close">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md" data-testid="cash-close">
         <DialogHeader>
           <DialogTitle>Затваряне на касата · {storeName}</DialogTitle>
         </DialogHeader>

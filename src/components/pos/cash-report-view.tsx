@@ -22,7 +22,7 @@ export function CashReportView({ rows, summary, names }: { rows: ReportDay[]; su
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="cash-report-summary">
-        <Tile label="Разлика в брой за периода" value={summary.closed ? differenceText(summary.cash) : '—'} className={tone(summary.closed ? summary.cash : null)} />
+        <Tile label="Липсващи пари за периода" value={summary.closed ? euroBg(summary.short) : '—'} sub={summary.over ? `и ${euroBg(summary.over)} в повече` : undefined} className={summary.short ? 'bg-red-50 text-red-900' : summary.over ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'} />
         <Tile label="Дни с разлика" value={String(summary.daysWithDifference)} className={summary.daysWithDifference ? 'bg-amber-50 text-amber-900' : 'bg-slate-50'} />
         <Tile label="Продавано, но касата не е затворена" value={String(summary.missing)} className={summary.missing ? 'bg-red-50 text-red-900' : 'bg-slate-50'} />
       </div>
@@ -38,11 +38,12 @@ export function CashReportView({ rows, summary, names }: { rows: ReportDay[]; su
   )
 }
 
-function Tile({ label, value, className }: { label: string; value: string; className?: string }) {
+function Tile({ label, value, sub, className }: { label: string; value: string; sub?: string; className?: string }) {
   return (
     <div className={cn('rounded-lg border px-3 py-2', className)}>
       <p className="text-xs">{label}</p>
       <p className="text-lg font-bold tabular-nums">{value}</p>
+      {sub && <p className="text-xs tabular-nums">{sub}</p>}
     </div>
   )
 }

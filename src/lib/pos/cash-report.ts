@@ -20,8 +20,10 @@ export type ReportDay = {
 }
 
 export type ReportSummary = {
-  /** Sum of the differences of the counts that stand, in euro. */
-  cash: number
+  /** Missing money (negative differences) summed, in euro, as a positive number. */
+  short: number
+  /** Money over (positive differences) summed: kept apart, so a surplus never hides a shortage. */
+  over: number
   daysWithDifference: number
   missing: number
   closed: number
@@ -66,7 +68,8 @@ export function buildCashReport(args: {
   const shown = rows.filter(r => r.close || r.missing)
   shown.sort((a, b) => (a.day === b.day ? a.store.localeCompare(b.store, 'bg') : b.day.localeCompare(a.day)))
 
-  let cash = 0
+  let short = 0
+  let over = 0
   let daysWithDifference = 0
   let missing = 0
   let closed = 0
@@ -75,8 +78,9 @@ export function buildCashReport(args: {
     if (!r.close) continue
     closed++
     const d = cents(r.close.difference)
-    cash += d
+    if (d < 0) short -= d
+    else over += d
     if (d !== 0 || (r.cardDiff != null && cents(r.cardDiff) !== 0)) daysWithDifference++
   }
-  return { rows: shown, summary: { cash: cash / 100, daysWithDifference, missing, closed } }
+  return { rows: shown, summary: { short: short / 100, over: over / 100, daysWithDifference, missing, closed } }
 }
