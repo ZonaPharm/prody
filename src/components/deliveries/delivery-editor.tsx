@@ -42,7 +42,7 @@ import { compareWithOrder, diffSentence, formatOrderNumber, type OrderedLine } f
 /** The order this draft delivery was made from ("Пристигна"), to check what came against it. */
 export type FromOrder = { id: string; number: number; lines: OrderedLine[] }
 
-type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution?: boolean }
+type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution?: boolean; is_external_storage?: boolean }
 type Option = { id: string; name: string }
 
 export type DraftInitial = {

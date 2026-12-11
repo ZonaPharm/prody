@@ -1,3 +1,4 @@
+import { canSellAt } from '@/lib/stores/kind'
 import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -69,7 +70,8 @@ export async function GET(request: Request) {
   const [products, people, { data: storeRows }] = await Promise.all([
     productIds.size ? fetchByIds<any>(chunk => admin.from('products').select('id, name').in('id', chunk), [...productIds]) : [],
     sellerIds.length ? fetchByIds<any>(chunk => admin.from('users').select('id, display_name, email').in('id', chunk), sellerIds) : [],
-    admin.from('stores').select('id, name').order('name'),
+    admin.from('stores').select('*').order('name')
+      .then((r: any) => ({ ...r, data: (r.data as any[] | null)?.filter(canSellAt) ?? null })),
   ])
 
   return NextResponse.json({

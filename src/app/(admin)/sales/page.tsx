@@ -1,3 +1,4 @@
+import { canSellAt } from '@/lib/stores/kind'
 import { requireAdmin } from '@/lib/auth'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { Download, ReceiptText } from 'lucide-react'
@@ -43,7 +44,8 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
 
   // Fetch filter options
   const [{ data: stores }, { data: categories }, { data: products }] = await Promise.all([
-    supabase.from('stores').select('id, name').eq('is_active', true),
+    supabase.from('stores').select('*').eq('is_active', true)
+      .then(r => ({ data: (r.data as any[] | null)?.filter(canSellAt).map(s => ({ id: s.id, name: s.name })) ?? null })),
     supabase.from('categories').select('id, name').order('name'),
     supabase.from('products').select('id, name').eq('status', 'active').order('name'),
   ])

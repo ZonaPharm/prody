@@ -36,7 +36,7 @@ import { LotEdit } from './lot-edit'
 import { whereabouts } from '@/lib/deliveries/track'
 import { Empty, Note, PageHeader } from '@/components/ui/text'
 
-type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution?: boolean }
+type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution?: boolean; is_external_storage?: boolean }
 type Tab = 'lines' | 'log' | 'problems'
 
 /**

@@ -51,7 +51,8 @@ export function FiscalDevicesManager() {
   async function load() {
     const supabase = createClient()
     const { data } = await supabase.from('stores').select('*').eq('is_active', true).order('name')
-    setStores(((data as Store[]) || []).filter(s => s.is_transit !== true))
+    // Nothing is sold at a външен склад, so it gets no fiscal device.
+    setStores(((data as (Store & { is_external_storage?: boolean })[]) || []).filter(s => s.is_transit !== true && s.is_external_storage !== true))
     const res = await fetch('/api/fiscal/devices')
     const j = await res.json().catch(() => [])
     if (!res.ok) { setLoadError(j.error || 'Грешка'); return }

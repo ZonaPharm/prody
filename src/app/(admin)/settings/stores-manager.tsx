@@ -17,6 +17,8 @@ interface Store {
   is_warehouse?: boolean | null
   /** Has a field in „Разпределение“ of deliveries and supplier orders (20261224_store_in_distribution). */
   in_distribution?: boolean
+  /** Външен склад: only keeps our stock, nothing sold there (20261225_external_storage). */
+  is_external_storage?: boolean
   /** The hidden place for stock with a courier (migration 20261203_courier_trips): never listed here. */
   is_transit?: boolean
   city?: string | null
@@ -142,6 +144,25 @@ export function StoresManager() {
     logFromBrowser(updated ? 'store_activated' : 'store_deactivated', store.id)
   }
 
+  const handleToggleExternal = async (store: Store) => {
+    setError('')
+    const updated = store.is_external_storage !== true
+    const set = (v: boolean) => setStores(prev => prev.map(s => (s.id === store.id ? { ...s, is_external_storage: v } : s)))
+    set(updated)
+    const supabase = createClient()
+    const { error: updateError } = await (supabase.from('stores') as any)
+      .update({ is_external_storage: updated })
+      .eq('id', store.id)
+    if (updateError) {
+      set(!updated)
+      setError(/is_external_storage/.test(updateError.message)
+        ? '„Външен склад“ още не е включен в базата. Пуснете SQL файла за него и опитайте пак.'
+        : updateError.message)
+      return
+    }
+    logFromBrowser(updated ? 'store_external_on' : 'store_external_off', store.id)
+  }
+
   const handleToggleDistribution = async (store: Store) => {
     setError('')
     const updated = store.in_distribution === false
@@ -231,14 +252,30 @@ export function StoresManager() {
                     {courierLine(store) ? `За куриера: ${courierLine(store)}` : 'Няма адрес за куриер'}
                   </span>
                   {!store.is_warehouse && (
-                    <label className="mt-1 flex w-fit cursor-pointer items-center gap-2 text-sm font-normal">
-                      <Checkbox
-                        checked={store.in_distribution !== false}
-                        onCheckedChange={() => handleToggleDistribution(store)}
-                        aria-label={`${store.name}: участва в разпределението на доставки`}
-                      />
-                      Участва в разпределението на доставки
-                    </label>
+                    <span className="mt-1 flex flex-col gap-1 font-normal">
+                      <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={store.is_external_storage === true}
+                          onCheckedChange={() => handleToggleExternal(store)}
+                          aria-label={`${store.name}: външен склад`}
+                        />
+                        Външен склад
+                      </label>
+                      {store.is_external_storage === true ? (
+                        <span className="text-xs text-muted-foreground">
+                          Само пази наша стока. Без каса и продажби, не е в разпределението; наличността се брои по доставна цена.
+                        </span>
+                      ) : (
+                        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                          <Checkbox
+                            checked={store.in_distribution !== false}
+                            onCheckedChange={() => handleToggleDistribution(store)}
+                            aria-label={`${store.name}: участва в разпределението на доставки`}
+                          />
+                          Участва в разпределението на доставки
+                        </label>
+                      )}
+                    </span>
                   )}
                 </span>
                 <Badge variant={store.is_active ? 'default' : 'destructive'}>

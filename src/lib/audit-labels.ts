@@ -149,6 +149,8 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       store_deactivated: '🏪 Спрян обект',
       store_distribution_on: '🏪 Обект в разпределението',
       store_distribution_off: '🏪 Обект извън разпределението',
+      store_external_on: '🏪 Обектът става външен склад',
+      store_external_off: '🏪 Обектът вече не е външен склад',
       category_created: '🗂️ Нова категория',
       category_updated: '🗂️ Преименувана категория',
       category_deleted: '🗂️ Изтрита категория',

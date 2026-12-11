@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   adminRpc: vi.fn(),
   verify: vi.fn(),
   logAction: vi.fn(),
+  acceptExternal: vi.fn(async () => 0),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -56,6 +57,7 @@ vi.mock('@/lib/deliveries/driver', () => ({
   verifyDriverPassword: async (...args: unknown[]) => { mocks.verify(...args); return mocks.passwordOk },
 }))
 vi.mock('@/lib/audit', () => ({ logAction: mocks.logAction }))
+vi.mock('@/lib/deliveries/external-storage', () => ({ acceptExternalStorageShipments: mocks.acceptExternal }))
 
 import { POST as readyPOST } from './ready/route'
 import { POST as tripPOST } from './trips/route'
@@ -226,6 +228,8 @@ describe('phase 3 delivery routes', () => {
       expect(res.status).toBe(200)
       expect(mocks.verify).toHaveBeenCalledWith(DRIVER.id, DRIVER.email, 'тайна')
       expect(mocks.adminRpc).toHaveBeenCalledWith('send_trip', { p_trip_id: TRIP, p_driver: DRIVER.id })
+      // A shipment to a външен склад is accepted by the person in Офис right away.
+      expect(mocks.acceptExternal).toHaveBeenCalledWith(expect.anything(), TRIP, expect.objectContaining({ id: ADMIN.id }))
     })
 
     it('a wrong password moves nothing', async () => {
@@ -270,6 +274,8 @@ describe('phase 3 delivery routes', () => {
       expect(mocks.verify).not.toHaveBeenCalled()
       expect(mocks.adminRpc).toHaveBeenCalledWith('send_trip', { p_trip_id: TRIP, p_driver: ADMIN.id })
       expect(mocks.logAction.mock.calls[0][0].details).toMatch(/^Куриер Еконт, предаде Админ/)
+      // A courier: the external storage waits for the courier as any store.
+      expect(mocks.acceptExternal).not.toHaveBeenCalled()
     })
 
     it('an unknown trip is a 404', async () => {

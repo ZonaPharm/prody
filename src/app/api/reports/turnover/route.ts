@@ -1,3 +1,4 @@
+import { isShop } from '@/lib/stores/kind'
 import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -74,13 +75,14 @@ export async function GET(request: Request) {
 
   // Every active store that sells, plus any other store that sold in the
   // period (Офис when someone sells there, a store closed since).
-  const { data: storeRows } = await (admin.from('stores') as any).select('id, name, is_warehouse, is_active').order('name')
+  // '*': is_external_storage (20261225) may not be there yet; a външен склад never sells.
+  const { data: storeRows } = await (admin.from('stores') as any).select('*').order('name')
   const sold = new Set(rows.filter(r => Number(r.revenue) !== 0).map(r => r.store_id))
   // slot: a store's place among all stores by name, so it keeps its colour
   // whichever stores a view shows (colour follows the store, not its rank).
-  const stores = ((storeRows || []) as { id: string; name: string; is_warehouse: boolean | null; is_active: boolean | null }[])
+  const stores = ((storeRows || []) as { id: string; name: string; is_warehouse: boolean | null; is_active: boolean | null; is_external_storage?: boolean | null }[])
     .map((s, slot) => ({ ...s, slot }))
-    .filter(s => (s.is_active !== false && !s.is_warehouse) || sold.has(s.id))
+    .filter(s => (s.is_active !== false && isShop(s)) || sold.has(s.id))
     .map(s => ({ id: s.id, name: s.name, slot: s.slot }))
 
   // CEO: per seller too, with names (only the CEO's view carries people).

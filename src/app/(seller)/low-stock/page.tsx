@@ -18,10 +18,10 @@ export default async function LowStockPage() {
   // Admin impersonating: get first active non-warehouse store
   if (!storeId && user.role === 'admin' && effectiveRole === 'seller') {
     const { data: stores } = await (admin.from('stores') as any)
-      .select('id, is_warehouse')
+      .select('*')
       .eq('is_active', true)
       .order('name')
-    const store = (stores || []).find((s: any) => !s.is_warehouse) || (stores || [])[0]
+    const store = (stores || []).find((s: any) => !s.is_warehouse && s.is_external_storage !== true) || (stores || [])[0]
     if (store) storeId = store.id
   }
 

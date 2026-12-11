@@ -19,6 +19,12 @@ describe('distributionStores', () => {
     expect(distributionStores([botev, tele], ['tele']).map(s => s.id)).toEqual(['botev', 'tele'])
   })
 
+  it('a външен склад is never a field, unless it already has units', () => {
+    const ext = { id: 'ext', name: 'Телекомплект', is_warehouse: false, in_distribution: true, is_external_storage: true }
+    expect(distributionStores([botev, ext]).map(s => s.id)).toEqual(['botev'])
+    expect(distributionStores([botev, ext], ['ext']).map(s => s.id)).toEqual(['botev', 'ext'])
+  })
+
   it('the warehouse never becomes a field, even with units', () => {
     expect(distributionStores([office, botev], ['office']).map(s => s.id)).toEqual(['botev'])
   })

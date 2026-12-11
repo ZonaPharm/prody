@@ -17,6 +17,8 @@ export const BROWSER_ACTIONS = {
   store_deactivated: { table: 'stores', adminOnly: true },
   store_distribution_on: { table: 'stores', adminOnly: true },
   store_distribution_off: { table: 'stores', adminOnly: true },
+  store_external_on: { table: 'stores', adminOnly: true },
+  store_external_off: { table: 'stores', adminOnly: true },
   category_created: { table: 'categories', adminOnly: true },
   category_updated: { table: 'categories', adminOnly: true },
   category_deleted: { table: 'categories', adminOnly: true, gone: true },
