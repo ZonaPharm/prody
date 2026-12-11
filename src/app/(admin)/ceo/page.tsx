@@ -16,6 +16,7 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { SuggestionsSection } from '@/components/ceo/suggestions-section'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,6 +66,8 @@ export default async function CeoPage() {
           </>
         )}
       </section>
+
+      <SuggestionsSection />
 
       {brief && !brief.tasksError && (
         <Fold id="ceo-board" defaultOpen title="Табло по хора" count={`${brief.board.length + brief.manual.length} задачи · ${brief.free.length} свободни`}

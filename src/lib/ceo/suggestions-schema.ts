@@ -23,8 +23,12 @@ export const decisionSchema = z.discriminatedUnion('kind', [
     decision: z.enum(['approve', 'reject']),
     from_store_id: id,
     to_store_id: id,
-    lines: z.array(z.object({ product_id: id, qty, name: z.string().max(300).optional() })).min(1, 'Изберете поне един продукт').max(200),
+    lines: z.array(z.object({ product_id: id, qty })).min(1, 'Изберете поне един продукт').max(200),
     reason,
+    /** Who takes the goods from A and when (optional: Офис then chooses). */
+    driver_id: id.optional().nullable(),
+    planned_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Невалидна дата').optional().nullable(),
+    trip_id: id.optional().nullable(),
   }),
 ])
 export type Decision = z.infer<typeof decisionSchema>

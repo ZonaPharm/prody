@@ -4,10 +4,9 @@ import { parseBody } from '@/lib/deliveries/api'
 import { ceoGate, isMissingDbObject } from '@/lib/ceo/gate'
 import { loadSuggestions } from '@/lib/ceo/suggestions-data'
 import { linesText } from '@/lib/ceo/suggestions'
-import { createManual } from '@/lib/ceo/manual-tasks-db'
-import { readPeople } from '@/lib/ceo/reminders-db'
-import { readSaleMarks } from '@/lib/ceo/store-owner-db'
-import { storeOwner } from '@/lib/ceo/store-owner'
+import { formatPickupNumber, proposePickupTrip } from '@/lib/pickups/pickups'
+import { readDrivers, readOpenTrips, readRecentPickups } from '@/lib/pickups/pickups-data'
+import { sofiaToday } from '@/lib/date-utils'
 import { rpcErrorResponse } from '@/lib/rpc-error'
 import { logAction } from '@/lib/audit'
 import { decisionSchema } from '@/lib/ceo/suggestions-schema'
@@ -17,8 +16,8 @@ export const dynamic = 'force-dynamic'
 /**
  * „Предложения“ on „Развитие“ (CEO only). GET: what Prody proposes now (computed
  * live). POST: the CEO's decision. Approving an order makes a DRAFT order (ПР)
- * that admins check and send; approving a move transfers the units and gives the
- * people of the store they leave a task to send them. Rejected lines are not
+ * that admins check and send; approving a move starts a „Вземане“ (store A sets aside, the
+ * driver takes to Офис, Офис puts it in a shipment for B), each step a task. Rejected lines are not
  * proposed again for 14 days. Migration 20261231_ceo_suggestions.
  */
 
@@ -26,12 +25,21 @@ export async function GET() {
   const gate = await ceoGate()
   if (gate.error) return gate.error
   try {
-    const admin = createAdminClient()
-    const [s, stores] = await Promise.all([
+    const admin = createAdminClient() as any
+    const [s, stores, trips, drivers, pickups] = await Promise.all([
       loadSuggestions(admin),
       admin.from('stores').select('id, name').order('name'),
+      readOpenTrips(admin).catch(() => []),
+      readDrivers(admin).catch(() => []),
+      readRecentPickups(admin).catch(() => []),
     ])
-    return NextResponse.json({ ...s, stores: stores.data ?? [] })
+    const today = sofiaToday()
+    // Who takes the goods from A: a trip of ours that goes there anyway.
+    const moves = s.moves.map(m => {
+      const t = proposePickupTrip(trips, m.from_store_id, today)
+      return { ...m, proposal: t ? { trip_id: t.id, trip_number: t.number, driver_id: t.driver_id, driver_name: t.driver_name, date: t.planned_date } : null }
+    })
+    return NextResponse.json({ ...s, moves, stores: stores.data ?? [], drivers, pickups, today })
   } catch (e) {
     console.error('ceo suggestions failed:', e instanceof Error ? e.message : JSON.stringify(e))
     return NextResponse.json({ error: 'Предложенията не се заредиха. Опитайте пак.' }, { status: 500 })
@@ -46,7 +54,7 @@ export async function POST(request: Request) {
   const body = await parseBody(request, decisionSchema)
   if (!body.ok) return body.response
   const b = body.data
-  const admin = createAdminClient()
+  const admin = createAdminClient() as any
 
   // The decision must be kept (a rejection hides the lines for 14 days): no table, nothing done.
   const probe = await admin.from('ceo_suggestions').select('id').limit(1)
@@ -109,54 +117,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, order_id: data?.id ?? null, number: data?.number ?? null })
   }
 
-  // Move between stores: the same transfer as „Прехвърли“, line by line.
-  if (b.from_store_id === b.to_store_id) return NextResponse.json({ error: 'Същият обект' }, { status: 400 })
+  // Move between stores: nothing moves yet. A „Вземане“ starts: store A sets the
+  // goods aside, the driver takes them to Офис, Офис puts them in a shipment for B,
+  // each a task (migration 20270101_store_pickups).
   const { data: stores } = await admin.from('stores').select('id, name').in('id', [b.from_store_id, b.to_store_id])
   const nameOf = (sid: string) => (stores ?? []).find((s: any) => s.id === sid)?.name ?? '—'
-  const done: { product_id: string; qty: number; name?: string }[] = []
-  const failed: { product_id: string; qty: number; name?: string; error: string }[] = []
-  for (const l of b.lines) {
-    const { error } = await admin.rpc('transfer_stock', {
-      p_product_id: l.product_id, p_from_store: b.from_store_id, p_to_store: b.to_store_id,
-      p_quantity: l.qty, p_user: gate.userId, p_notes: 'Предложение на Prody, одобрено от CEO',
-    })
-    if (error) {
-      const r = rpcErrorResponse(error, 'Не мина')
-      if (r.status === 500) console.error('transfer_stock from suggestion failed:', JSON.stringify(error))
-      failed.push({ ...l, error: r.error })
-    } else done.push(l)
+  const suggestionId = crypto.randomUUID()
+  const { data, error } = await admin.rpc('create_store_pickup', {
+    p_user: gate.userId,
+    p_from: b.from_store_id,
+    p_to: b.to_store_id,
+    p_lines: b.lines.map(l => ({ product_id: l.product_id, qty: l.qty })),
+    p_driver: b.driver_id ?? null,
+    p_date: b.planned_date ?? null,
+    p_trip: b.trip_id ?? null,
+    p_suggestion: suggestionId,
+  })
+  if (error) {
+    if (isMissingDbObject(error)) return NextResponse.json({ error: 'Вземането още не е в базата: пуснете миграцията 20270101_store_pickups.sql' }, { status: 503 })
+    const r = rpcErrorResponse(error, 'Вземането не можа да се направи')
+    if (r.status === 500) console.error('create_store_pickup failed:', JSON.stringify(error))
+    return NextResponse.json({ error: r.error }, { status: r.status })
   }
-  if (done.length === 0) {
-    return NextResponse.json({ error: failed[0]?.error ?? 'Нищо не се прехвърли', failed }, { status: 409 })
-  }
-
-  // A task for whoever works in the store the goods leave.
-  let task: { id: string; name: string } | null = null
-  try {
-    const now = Date.now()
-    const [people, sales] = await Promise.all([readPeople(admin), readSaleMarks(admin, [b.from_store_id], now)])
-    const owner = storeOwner(b.from_store_id, people, sales, now)
-    if (owner) {
-      const doneUnits = done.reduce((s, l) => s + l.qty, 0)
-      task = await createManual(admin, {
-        title: `Изпратете към ${nameOf(b.to_store_id)}: ${linesText(done.length, doneUnits)}`,
-        note: done.map(l => `${l.name ?? 'Продукт'} — ${l.qty} бр.`).join('\n').slice(0, 2000),
-        assigneeId: owner.id, estimateHours: null, dueAt: null,
-      }, gate.userId, now)
-    }
-  } catch (e) {
-    console.error('suggestion transfer task failed:', e instanceof Error ? e.message : JSON.stringify(e))
-  }
-
   await record({
-    kind: 'transfer', decision: 'approved', from_store_id: b.from_store_id, to_store_id: b.to_store_id,
-    lines: done.map(l => ({ product_id: l.product_id, qty: l.qty })), task_id: task?.id ?? null,
-    failed: failed.length ? failed.map(f => ({ product_id: f.product_id, qty: f.qty, error: f.error })) : null,
+    id: suggestionId, kind: 'transfer', decision: 'approved', from_store_id: b.from_store_id, to_store_id: b.to_store_id,
+    lines: b.lines.map(l => ({ product_id: l.product_id, qty: l.qty })),
   })
   await logAction({
-    action: 'ceo_suggestion_transfer', userId: gate.userId, entityType: 'store', entityId: b.from_store_id,
-    details: `${nameOf(b.from_store_id)} → ${nameOf(b.to_store_id)}: ${linesText(done.length, done.reduce((s, l) => s + l.qty, 0))}`
-      + (failed.length ? ` · не минаха ${failed.length}` : '') + (task ? ` · задача за ${task.name}` : ''),
+    action: 'ceo_suggestion_transfer', userId: gate.userId, entityType: 'store_pickup', entityId: data?.id,
+    details: `${formatPickupNumber(data?.number)} ${nameOf(b.from_store_id)} → ${nameOf(b.to_store_id)}: ${linesText(b.lines.length, units)}`,
   })
-  return NextResponse.json({ success: true, moved: done.length, failed, task_for: task?.name ?? null })
+  return NextResponse.json({ success: true, pickup_id: data?.id ?? null, number: data?.number ?? null })
 }

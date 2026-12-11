@@ -45,6 +45,11 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
     actions: {
       restock: '📥 Зареждане',
       transfer: '🔄 Трансфер',
+      pickup_set_aside: '📦 Вземане: отделено в обекта',
+      pickup_planned: '🚚 Вземане: шофьор и ден',
+      pickup_picked: '🚚 Вземане: взето от обекта',
+      pickup_shipped: '📦 Вземане: в пратка',
+      pickup_cancelled: '❌ Вземане: отказано',
       stock_correction: '🧮 Корекция на наличност',
       stock_fix: '🛠️ Поправено движение',
       stock_count_started: '📋 Започната ревизия',

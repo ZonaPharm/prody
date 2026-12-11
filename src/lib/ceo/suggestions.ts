@@ -28,6 +28,8 @@ export const STALE_DAYS = 60
 export const STALE_COVER_DAYS = 90
 /** Store A always keeps at least this many. */
 export const KEEP_MIN = 2
+/** Store B must really sell it: at least this many in 30 days, or a move is not worth a trip. */
+export const MOVE_MIN_SOLD = 2
 export const REJECT_DAYS = 14
 
 export type SStore = {
@@ -258,6 +260,7 @@ export function suggest(input: SuggestInput): Suggestions {
   const byRoute = new Map<string, MoveLine[]>()
   for (const p of input.products) {
     const needs = storeNeeds(p, shops, stock, sold30, onTrip, requested, input.officeFree[p.id] ?? 0)
+      .filter(n => (sold30.get(k(n.store_id, p.id)) ?? 0) >= MOVE_MIN_SOLD)
     if (needs.length === 0) continue
     const min = minOf(p)
     // What each store can give without running low itself.
