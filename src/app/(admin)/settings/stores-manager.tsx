@@ -6,6 +6,7 @@ import { logFromBrowser } from '@/lib/audit-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Pencil, Check, X } from 'lucide-react'
 
 interface Store {
@@ -13,6 +14,9 @@ interface Store {
   name: string
   address: string | null
   is_active: boolean
+  is_warehouse?: boolean | null
+  /** Has a field in „Разпределение“ of deliveries and supplier orders (20261224_store_in_distribution). */
+  in_distribution?: boolean
   /** The hidden place for stock with a courier (migration 20261203_courier_trips): never listed here. */
   is_transit?: boolean
   city?: string | null
@@ -138,6 +142,25 @@ export function StoresManager() {
     logFromBrowser(updated ? 'store_activated' : 'store_deactivated', store.id)
   }
 
+  const handleToggleDistribution = async (store: Store) => {
+    setError('')
+    const updated = store.in_distribution === false
+    const set = (v: boolean) => setStores(prev => prev.map(s => (s.id === store.id ? { ...s, in_distribution: v } : s)))
+    set(updated)
+    const supabase = createClient()
+    const { error: updateError } = await (supabase.from('stores') as any)
+      .update({ in_distribution: updated })
+      .eq('id', store.id)
+    if (updateError) {
+      set(!updated)
+      setError(/in_distribution/.test(updateError.message)
+        ? 'Отметката още не е включена в базата. Пуснете SQL файла за нея и опитайте пак.'
+        : updateError.message)
+      return
+    }
+    logFromBrowser(updated ? 'store_distribution_on' : 'store_distribution_off', store.id)
+  }
+
   return (
     <div className="space-y-6">
       {error && (
@@ -207,6 +230,16 @@ export function StoresManager() {
                   <span className="block text-xs font-normal text-muted-foreground">
                     {courierLine(store) ? `За куриера: ${courierLine(store)}` : 'Няма адрес за куриер'}
                   </span>
+                  {!store.is_warehouse && (
+                    <label className="mt-1 flex w-fit cursor-pointer items-center gap-2 text-sm font-normal">
+                      <Checkbox
+                        checked={store.in_distribution !== false}
+                        onCheckedChange={() => handleToggleDistribution(store)}
+                        aria-label={`${store.name}: участва в разпределението на доставки`}
+                      />
+                      Участва в разпределението на доставки
+                    </label>
+                  )}
                 </span>
                 <Badge variant={store.is_active ? 'default' : 'destructive'}>
                   {store.is_active ? 'Активен' : 'Неактивен'}

@@ -10,6 +10,7 @@ import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Mail, PackageCheck, Pencil
 import { ProductThumb } from '@/components/deliveries/product-picker'
 import { PlanEditor, planNumbers, type PlanText } from '@/components/deliveries/plan-editor'
 import { overPlanned, planRows, planSummary } from '@/lib/deliveries/plan'
+import { distributionStores, storesInPlans } from '@/lib/deliveries/distribution-stores'
 import type { StoreOption } from '@/lib/deliveries/queries'
 import { useStoreStock } from '@/components/deliveries/use-store-stock'
 import { currentStockOf } from '@/lib/deliveries/store-stock'
@@ -46,7 +47,7 @@ export function OrderView({ order, stores, text, mailReady, justSent }: {
   const [reason, setReason] = useState('')
   const t = orderTotals(order.lines)
   const warehouseName = stores.find(s => s.is_warehouse)?.name ?? 'Офис'
-  const shopStores = stores.filter(s => !s.is_warehouse)
+  const shopStores = distributionStores(stores, storesInPlans(order.lines.map(l => l.plan)))
   const split = planTotals(order.lines)
   const canPlan = order.status === 'sent'
   // While editing: product_id → typed text per store.

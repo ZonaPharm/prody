@@ -388,11 +388,14 @@ export async function getProductDeliveries(supabase: any, productId: string, lim
   }))
 }
 
-export type StoreOption = { id: string; name: string; is_warehouse: boolean }
+export type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution: boolean }
 
 export async function getStoreOptions(supabase: any): Promise<StoreOption[]> {
-  const { data } = await supabase.from('stores').select('id, name, is_warehouse, is_active').eq('is_active', true).order('name')
-  return (data ?? []).map((s: any) => ({ id: s.id, name: s.name, is_warehouse: !!s.is_warehouse }))
+  // '*': in_distribution (20261224_store_in_distribution) may not be in the database yet.
+  const { data } = await supabase.from('stores').select('*').eq('is_active', true).order('name')
+  return (data ?? []).map((s: any) => ({
+    id: s.id, name: s.name, is_warehouse: !!s.is_warehouse, in_distribution: s.in_distribution !== false,
+  }))
 }
 
 export async function getSupplierOptions(supabase: any): Promise<{ id: string; name: string; is_active: boolean }[]> {

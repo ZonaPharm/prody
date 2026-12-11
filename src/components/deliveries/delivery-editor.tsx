@@ -25,6 +25,7 @@ import {
 } from '@/lib/deliveries/draft'
 import { formatMoney } from '@/lib/deliveries/format'
 import { planSummary } from '@/lib/deliveries/plan'
+import { distributionStores, storesInPlans } from '@/lib/deliveries/distribution-stores'
 import { sofiaDateTime, sofiaToday, sofiaTime } from '@/lib/date-utils'
 import { EXPIRY_TONE, expiryTone, formatExpiry, LOT_MAX, parseExpiry } from '@/lib/products/lots'
 import { cn } from '@/lib/utils'
@@ -41,7 +42,7 @@ import { compareWithOrder, diffSentence, formatOrderNumber, type OrderedLine } f
 /** The order this draft delivery was made from ("Пристигна"), to check what came against it. */
 export type FromOrder = { id: string; number: number; lines: OrderedLine[] }
 
-type StoreOption = { id: string; name: string; is_warehouse: boolean }
+type StoreOption = { id: string; name: string; is_warehouse: boolean; in_distribution?: boolean }
 type Option = { id: string; name: string }
 
 export type DraftInitial = {
@@ -92,7 +93,9 @@ export function DeliveryEditor({
 }) {
   const router = useRouter()
   const warehouse = stores.find(s => s.is_warehouse)
-  const shopStores = useMemo(() => stores.filter(s => !s.is_warehouse), [stores])
+  // Stores taken out of the distribution stay only where this draft already gives them units.
+  const [plannedAtStart] = useState(() => storesInPlans((initial?.lines ?? []).map(l => l.plan)))
+  const shopStores = useMemo(() => distributionStores(stores, plannedAtStart), [stores, plannedAtStart])
   const warehouseName = warehouse?.name ?? 'Офис'
 
   const [deliveryId, setDeliveryId] = useState<string | null>(initial?.id ?? null)
