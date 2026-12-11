@@ -5,7 +5,7 @@ GitHub's own schedule comes hours late. Logic and reasons: top of `worker.js`.
 
 - Runs: every hour 00:45–05:45 UTC; starts the backup only if tonight (since
   00:00 UTC) has no running or successful run, at most 3 tries a night.
-- Secret: `GITHUB_ACTIONS_TOKEN` (Cloudflare → Workers & Pages →
+- Secret: `GITHUB_ACTIONS_TOKEN` (saved as `GITHIB_ACTIONS_TOKEN` on 11.12.2026; both names work) (Cloudflare → Workers & Pages →
   prody-backup-trigger → Settings → Variables and Secrets, type Secret). A
   fine-grained GitHub token, resource owner ZonaPharm, only the `prody`
   repository, Repository permissions → Actions: Read and write. When it expires,

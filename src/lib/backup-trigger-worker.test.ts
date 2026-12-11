@@ -51,6 +51,12 @@ describe('check', () => {
     expect(f).not.toHaveBeenCalled()
   })
 
+  it('also takes the token under the name first saved in Cloudflare (GITHIB_…)', async () => {
+    const f = vi.fn().mockResolvedValueOnce(response(200, { workflow_runs: [run('2026-12-12T00:38:00Z', 'completed', 'success')] }))
+    expect((await check({ GITHIB_ACTIONS_TOKEN: 'x' }, NOW, f)).action).toBe('done')
+    expect(f.mock.calls[0][1].headers.Authorization).toBe('Bearer x')
+  })
+
   it("reads tonight's runs and starts the workflow on main", async () => {
     const f = vi.fn().mockResolvedValueOnce(response(200, { workflow_runs: [] })).mockResolvedValueOnce(response(204))
     const r = await check({ GITHUB_ACTIONS_TOKEN: 't' }, NOW, f)

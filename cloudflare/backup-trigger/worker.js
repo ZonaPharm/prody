@@ -67,7 +67,8 @@ function headers(token) {
 
 /** One check. Never throws: returns what happened, for the log. */
 export async function check(env, now = new Date(), fetchImpl = (url, init) => fetch(url, init)) {
-  const token = env.GITHUB_ACTIONS_TOKEN
+  // GITHIB_…: the name the secret was first saved under in the dashboard (11.12.2026).
+  const token = env.GITHUB_ACTIONS_TOKEN || env.GITHIB_ACTIONS_TOKEN
   if (!token) return { action: 'none', reason: 'липсва тайната GITHUB_ACTIONS_TOKEN' }
   const base = `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}`
   try {
