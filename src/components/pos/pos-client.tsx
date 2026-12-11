@@ -31,6 +31,8 @@ import { receiptTotal, terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { useTillOffline } from './fiscal/use-till-offline'
 import { CardPaymentDialog } from './fiscal/card-payment-dialog'
 import { TodayTotals, useTodayTotals } from './today-totals'
+import { ChangeBanner } from './change-banner'
+import { changeDue, type ChangeShown } from '@/lib/pos/change'
 
 interface POSClientProps {
   products: Product[]
@@ -71,8 +73,10 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
     router.push(`/record-sale?${params.toString()}`)
   }
   const [submitting, setSubmitting] = useState(false)
-  // "Замествате ли днес в …?" (src/lib/pos/cover.ts): the payment method waiting for the answer.
-  const [coverAsk, setCoverAsk] = useState<string | null>(null)
+  // "Замествате ли днес в …?" (src/lib/pos/cover.ts): the payment waiting for the answer.
+  const [coverAsk, setCoverAsk] = useState<{ method: string; given?: number } | null>(null)
+  // „Върнете 4,45 €“ after a cash sale with the money given tapped; gone with the next product.
+  const [change, setChange] = useState<ChangeShown | null>(null)
   // A card terminal not wired to the касов апарат: charged first (by the till over
   // Web Serial, or by hand), then the receipt prints.
   const [cardAsk, setCardAsk] = useState<number | null>(null)
@@ -105,6 +109,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const [fiscalMenuOpen, setFiscalMenuOpen] = useState(false)
   // The payment of the sale being printed, for „Опитай пак“.
   const [printMethod, setPrintMethod] = useState<'cash' | 'card'>('cash')
+  const [printChange, setPrintChange] = useState<ChangeShown | undefined>(undefined)
   // The card terminal's slip for that sale, printed on the receipt again on „Опитай пак“.
   const [printSlip, setPrintSlip] = useState<string[] | undefined>(undefined)
 
@@ -117,10 +122,11 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   }
 
   /** With a касов апарат: print first, then record (now, or when the internet is back). */
-  const printAndRecord = async (method: 'cash' | 'card', slip?: string[]) => {
+  const printAndRecord = async (method: 'cash' | 'card', slip?: string[], shown?: ChangeShown) => {
     setPrintMethod(method)
     setPrintSlip(slip)
-    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && terminalOnDevice(fiscalDevice) })
+    setPrintChange(shown)
+    setPrintState({ phase: 'printing', total: receiptTotal(cartLines(cart.items)), onTerminal: method === 'card' && terminalOnDevice(fiscalDevice), change: shown })
     try {
       const out = await fiscal.sell(cart.items, method, { slip })
       if (out.status === 'printed') {
@@ -128,6 +134,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         setPrintState({ phase: 'idle' })
         toast({ title: 'Бонът е отпечатан', description: out.warnings.length ? out.warnings.join('; ') : undefined })
         saleDone()
+        if (shown) setChange(shown)
       } else if (out.status === 'unknown') {
         setPrintState({ phase: 'unknown', error: out.error, pending: out.pending })
       } else {
@@ -139,6 +146,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   }
 
   const handleAddToCart = (product: Product) => {
+    // The next customer: the last change is not theirs.
+    setChange(null)
     dispatch({ type: 'ADD', product })
   }
 
@@ -160,12 +169,24 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   // Cash or card is picked on the cart's own buttons, which also record the sale:
   // one click, on the computer as on the phone (there used to be „Завърши
   // продажба“ and then a second window asking how the customer pays).
-  const handleSubmit = async (method: string) => {
+  const handleSubmit = async (method: string, given?: number) => {
     if (cart.items.length === 0) return
     if (!['cash', 'card'].includes(method)) return
 
+    // „Клиентът дава 20 €“: the change, from the same total the receipt has.
+    let shown: ChangeShown | undefined
+    if (method === 'cash' && given !== undefined) {
+      const total = receiptTotal(cartLines(cart.items))
+      const due = changeDue(total, given)
+      if (due === null) {
+        toast({ title: 'Сумата не стига за сметката', variant: 'destructive' })
+        return
+      }
+      shown = { total, given, change: due }
+    }
+
     if (userId && needsCoverQuestion({ homeStoreId, storeId: selectedStoreId, confirmedStoreId: readCover(coverStorage(), userId, sofiaToday()) ?? assignedCoverStoreId })) {
-      setCoverAsk(method)
+      setCoverAsk({ method, given })
       return
     }
 
@@ -175,7 +196,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         return
       }
       setSubmitting(true)
-      try { await printAndRecord(method as 'cash' | 'card') } finally { setSubmitting(false) }
+      try { await printAndRecord(method as 'cash' | 'card', undefined, shown) } finally { setSubmitting(false) }
       return
     }
 
@@ -208,6 +229,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
       pendingSale.current = null
       toast({ title: savedMessage(data) })
       saleDone()
+      if (shown) setChange(shown)
     } catch (err: any) {
       toast({ title: err.message || 'Грешка при записване', variant: 'destructive' })
     } finally {
@@ -252,13 +274,14 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         </div>
         <div className="hidden lg:flex fixed right-6 top-6 bottom-6 w-[380px] flex-col gap-3">
           <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} className="shrink-0" />
+          <ChangeBanner shown={change} onClose={() => setChange(null)} className="shrink-0" />
           <div className="min-h-0 flex-1">
             <CartSidebar
               items={cart.items}
               onAdd={handleAdd}
               onRemove={handleRemove}
               onSetQty={handleSetQty}
-              onSubmit={method => handleSubmit(method)}
+              onSubmit={(method, given) => handleSubmit(method, given)}
               submitting={submitting}
             />
           </div>
@@ -295,12 +318,13 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           resetKey={saleCount}
         />
         <div className="fixed bottom-[var(--bottom-nav-h)] left-0 right-0 z-30">
+          <ChangeBanner shown={change} onClose={() => setChange(null)} className="mx-3 mb-2" />
           <CartBottomBar
             items={cart.items}
             onAdd={handleAdd}
             onRemove={handleRemove}
             onSetQty={handleSetQty}
-            onSubmit={method => handleSubmit(method)}
+            onSubmit={(method, given) => handleSubmit(method, given)}
             submitting={submitting}
           />
         </div>
@@ -308,7 +332,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
       <PrintDialog
         state={printState}
-        onRetry={() => void printAndRecord(printMethod, printSlip)}
+        onRetry={() => void printAndRecord(printMethod, printSlip, printChange)}
         onCancel={() => setPrintState({ phase: 'idle' })}
         onPrinted={async pending => {
           await fiscal.confirmPrinted(pending)
@@ -316,6 +340,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           setPrintState({ phase: 'idle' })
           toast({ title: 'Продажбата е записана' })
           saleDone()
+          if (printChange) setChange(printChange)
         }}
         onNotPrinted={() => setPrintState({ phase: 'refused', error: 'Бонът не излезе. Опитайте пак.' })}
       />
@@ -349,10 +374,10 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           </Note>
           <div className="flex flex-col gap-2 pt-2 sm:flex-row-reverse">
             <Button className="h-11 sm:flex-1" data-testid="cover-yes" onClick={() => {
-              const method = coverAsk
+              const ask = coverAsk
               saveCover(coverStorage(), userId, sofiaToday(), selectedStoreId)
               setCoverAsk(null)
-              if (method) handleSubmit(method)
+              if (ask) handleSubmit(ask.method, ask.given)
             }}>
               Да, замествам днес
             </Button>

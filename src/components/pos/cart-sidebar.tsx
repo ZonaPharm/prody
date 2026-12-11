@@ -7,6 +7,7 @@ import { CartItem } from './cart-types'
 import { Minus, Plus, X, ShoppingCart } from 'lucide-react'
 import { parseTypedQty } from '@/lib/pos/grid'
 import { cn } from '@/lib/utils'
+import { euroBg, parseGiven, shortBy, suggestedNotes } from '@/lib/pos/change'
 
 /**
  * The number of pieces in a cart row. It can be typed („10“ for ten packs)
@@ -54,13 +55,76 @@ function PayButtons({ disabled, onPay, className }: { disabled: boolean; onPay: 
   )
 }
 
+/**
+ * „Клиентът дава“: the notes a customer is likely to hand over for this total, and a
+ * box for any other sum. A tap on a note records the sale in cash, like „В брой“,
+ * and the till then shows the change in big letters (Владимир 11.12.2026: the
+ * sellers should not count it themselves, and it must not slow them down).
+ * „В брой“ alone stays the exact sum.
+ */
+export function CashGiven({ total, disabled, onPay, big }: { total: number; disabled: boolean; onPay: (given: number) => void; big?: boolean }) {
+  const [text, setText] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const notes = suggestedNotes(total)
+  if (notes.length === 0) return null
+  const typed = () => {
+    const given = parseGiven(text)
+    if (given === null) { setProblem('Напишете сума, например 20 или 20,50'); return }
+    const short = shortBy(total, given)
+    if (short > 0) { setProblem(`Не стига ${euroBg(short)}`); return }
+    setProblem(null)
+    setText('')
+    onPay(given)
+  }
+  return (
+    <div data-testid="cash-given" className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">Клиентът дава в брой (ще видите рестото):</p>
+      <div className="flex gap-1.5">
+        {notes.map(n => (
+          <Button
+            key={n}
+            type="button"
+            variant="outline"
+            data-testid="cash-note"
+            disabled={disabled}
+            onClick={() => { setProblem(null); onPay(n) }}
+            className={cn('flex-1 border-blue-300 px-1 font-semibold tabular-nums text-blue-900 hover:bg-blue-50', big ? 'h-12 text-base' : 'h-10')}
+          >
+            {n} €
+          </Button>
+        ))}
+        <form
+          className="flex flex-1 min-w-0"
+          onSubmit={e => { e.preventDefault(); typed() }}
+        >
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label="Друга сума, която дава клиентът"
+            data-testid="cash-other"
+            placeholder="друга"
+            value={text}
+            disabled={disabled}
+            onChange={e => { setText(e.target.value); setProblem(null) }}
+            className={cn('w-full min-w-0 rounded-l-md border border-r-0 border-blue-300 px-2 text-center tabular-nums focus:border-primary focus:outline-none', big ? 'h-12 text-base' : 'h-10 text-sm')}
+          />
+          <Button type="submit" aria-label="Плати с тази сума" disabled={disabled || !text.trim()} className={cn('rounded-l-none bg-blue-600 px-2 hover:bg-blue-700', big ? 'h-12' : 'h-10')}>
+            ✓
+          </Button>
+        </form>
+      </div>
+      {problem && <p role="alert" className="text-sm font-medium text-red-600">{problem}</p>}
+    </div>
+  )
+}
+
 interface CartSidebarProps {
   items: CartItem[]
   onAdd: (productId: string) => void
   onRemove: (productId: string) => void
   onSetQty: (productId: string, qty: number) => void
-  /** Records the sale paid this way. */
-  onSubmit: (method: 'cash' | 'card') => void
+  /** Records the sale paid this way; `given` = the cash the customer handed over, for the change. */
+  onSubmit: (method: 'cash' | 'card', given?: number) => void
   submitting: boolean
 }
 
@@ -152,7 +216,8 @@ export function CartSidebar({ items, onAdd, onRemove, onSetQty, onSubmit, submit
         ) : (
           <>
             {items.length > 0 && <p className="text-sm text-muted-foreground">Как плаща клиентът? Натискането записва продажбата.</p>}
-            <PayButtons className="h-12" disabled={items.length === 0} onPay={onSubmit} />
+            <PayButtons className="h-12" disabled={items.length === 0} onPay={m => onSubmit(m)} />
+            {items.length > 0 && <CashGiven total={total} disabled={false} onPay={given => onSubmit('cash', given)} />}
           </>
         )}
       </div>
@@ -165,9 +230,9 @@ export function CartBottomBar({ items, onAdd, onRemove, onSetQty, onSubmit, subm
   const total = items.reduce((sum, i) => sum + i.qty * (i.product.price ?? 0), 0)
   const pieces = items.reduce((sum, i) => sum + i.qty, 0)
   const [expanded, setExpanded] = useState(false)
-  const pay = (method: 'cash' | 'card') => {
+  const pay = (method: 'cash' | 'card', given?: number) => {
     setExpanded(false)
-    onSubmit(method)
+    onSubmit(method, given)
   }
 
   return (
@@ -252,7 +317,8 @@ export function CartBottomBar({ items, onAdd, onRemove, onSetQty, onSubmit, subm
                 <span className="tabular-nums">{total.toFixed(2)} €</span>
               </div>
               <p className="text-sm text-muted-foreground">Как плаща клиентът? Натискането записва продажбата.</p>
-              <PayButtons className="h-14" disabled={submitting || items.length === 0} onPay={pay} />
+              <PayButtons className="h-14" disabled={submitting || items.length === 0} onPay={m => pay(m)} />
+              <CashGiven total={total} big disabled={submitting || items.length === 0} onPay={given => pay('cash', given)} />
             </div>
           </div>
         </>,
@@ -267,7 +333,7 @@ interface CartBottomBarProps {
   onAdd: (productId: string) => void
   onRemove: (productId: string) => void
   onSetQty: (productId: string, qty: number) => void
-  /** Records the sale paid this way. */
-  onSubmit: (method: 'cash' | 'card') => void
+  /** Records the sale paid this way; `given` = the cash the customer handed over, for the change. */
+  onSubmit: (method: 'cash' | 'card', given?: number) => void
   submitting: boolean
 }

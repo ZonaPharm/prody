@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { CartSidebar } from './cart-sidebar'
+import { ChangeBanner } from './change-banner'
 
 // 06.12.2026 (frequent actions audit): on a computer a sale took „Завърши
 // продажба“ and then a second window „Кеш / Карта“. Now the cart has the two
@@ -47,5 +48,37 @@ describe('computer till cart', () => {
     const html = render([item('a', 1)], true)
     expect(html).toContain('Записване…')
     expect(html).not.toContain('data-testid="pay-cash"')
+  })
+})
+
+// 11.12.2026 (Владимир): when the customer pays in cash, the seller taps the note
+// they gave and the till shows the change. The note itself records the sale, so
+// it is never an extra tap; „В брой“ alone stays the exact sum.
+describe('money given in cash', () => {
+  it('offers the notes the customer is likely to give, and a box for any other sum', () => {
+    // 2 × 2.50 = 5.00 → 10, 20, 50 (5 itself is „В брой“)
+    const html = render([item('a', 2)])
+    expect(html).toContain('data-testid="cash-given"')
+    const notes = [...html.matchAll(/data-testid="cash-note"[^>]*>([^<]+)</g)].map(m => m[1])
+    expect(notes).toEqual(['10 €', '20 €', '50 €'])
+    expect(html).toContain('data-testid="cash-other"')
+  })
+
+  it('is not there with an empty cart or while the sale is recorded', () => {
+    expect(render([])).not.toContain('data-testid="cash-given"')
+    expect(render([item('a', 1)], true)).not.toContain('data-testid="cash-given"')
+  })
+})
+
+describe('change banner', () => {
+  it('shows the change big, with what was given and the bill', () => {
+    const html = renderToStaticMarkup(createElement(ChangeBanner, { shown: { total: 15.55, given: 20, change: 4.45 } }))
+    expect(html).toMatch(/data-testid="change-amount"[^>]*>4,45 €</)
+    expect(html).toContain('Дадени 20,00 €')
+    expect(html).toContain('Сметка 15,55 €')
+  })
+
+  it('shows nothing without a change', () => {
+    expect(renderToStaticMarkup(createElement(ChangeBanner, { shown: null }))).toBe('')
   })
 })
