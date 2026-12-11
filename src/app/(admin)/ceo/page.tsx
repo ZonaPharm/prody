@@ -16,6 +16,7 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { DocumentTurnover } from '@/components/ceo/document-turnover'
 
 export const dynamic = 'force-dynamic'
 
@@ -87,6 +88,10 @@ export default async function CeoPage() {
 
       <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
         <TurnoverSection withProfit title="" />
+      </Fold>
+
+      <Fold id="ceo-documents" title="Оборот по документи" hint="Купено и продадено на фирми по фактурите от пощата, по месеци и фирми, и какво не е платено.">
+        <DocumentTurnover db={createAdminClient()} />
       </Fold>
 
       <Fold id="ceo-admins" title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>

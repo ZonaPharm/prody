@@ -47,6 +47,30 @@ function partyOf(p: any): { name: string | null; eik: string | null; vat_number:
 }
 
 /** null: not a UBL invoice (or not XML at all). */
+const PAY_MEANS: Record<string, { method: string; paid: boolean | null }> = {
+  '10': { method: 'в брой', paid: true },
+  '48': { method: 'с карта', paid: true },
+  '54': { method: 'с карта', paid: true },
+  '55': { method: 'с карта', paid: true },
+  '30': { method: 'банков превод', paid: false },
+  '31': { method: 'банков превод', paid: false },
+  '42': { method: 'банков превод', paid: false },
+  '58': { method: 'банков превод', paid: false },
+  '97': { method: 'прихващане', paid: null },
+}
+
+/** How it is paid, from UBL PaymentMeans, the due date and a payable amount of 0. */
+export function ublPayment(inv: any, total: any): { method: string | null; due_date: string | null; paid: boolean | null } {
+  const means = Array.isArray(inv.PaymentMeans) ? inv.PaymentMeans[0] : inv.PaymentMeans
+  const code = txt(means?.PaymentMeansCode)
+  const known = code ? PAY_MEANS[code] : undefined
+  const due = txt(inv.PaymentDueDate) ?? txt(means?.PaymentDueDate)
+  const payable = n(total?.PayableAmount)
+  const prepaid = n(total?.PrepaidAmount)
+  const paidByAmount = payable === 0 && (prepaid ?? 0) > 0 ? true : null
+  return { method: known?.method ?? null, due_date: due, paid: paidByAmount ?? known?.paid ?? null }
+}
+
 export function readUblXml(source: string): ReadDoc | null {
   if (source.length > 5_000_000) return null
   let root: any
@@ -95,6 +119,7 @@ export function readUblXml(source: string): ReadDoc | null {
         expiry: null,
       }
     }),
+    payment: ublPayment(inv, total),
     notes: txt(inv.Note),
   }
   const parsed = readDocSchema.safeParse(doc)

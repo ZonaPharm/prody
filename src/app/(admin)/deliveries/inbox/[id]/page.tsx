@@ -12,13 +12,17 @@ import { getMessage } from '@/lib/inbox/queries'
 import { AutoRefresh } from '@/components/inbox/inbox-actions'
 import { MessageActions } from '@/components/inbox/message-actions'
 import { DocumentCard } from '@/components/inbox/document-card'
+import { isCeo } from '@/lib/roles'
+import { withoutPayment } from '@/lib/inbox/payment'
 import { getCategories } from '@/lib/db/categories'
 
 export const dynamic = 'force-dynamic'
 
 /** One message from the mailbox: each attached document, read and checked, with „Направи доставка“. */
 export default async function InboxMessagePage({ params }: { params: Promise<{ id: string }> }) {
-  await requireDeliveriesAdmin({ adminOnly: true })
+  const user = await requireDeliveriesAdmin({ adminOnly: true })
+  // Paid or not: only the CEO sees it.
+  const ceo = isCeo(user)
   const { id } = await params
   if (!isUuid(id)) notFound()
   const [data, categories] = await Promise.all([getMessage(createAdminClient(), id), getCategories()])
@@ -44,7 +48,8 @@ export default async function InboxMessagePage({ params }: { params: Promise<{ i
       {documents.map((d: any) => (
         <DocumentCard
           key={d.id}
-          doc={d}
+          doc={ceo ? d : { ...d, paid_at: null, result: withoutPayment(d.result) }}
+          ceo={ceo}
           suppliers={data.suppliers}
           orders={data.orders}
           delivery={data.deliveries.find(x => x.id === d.delivery_id) ?? null}

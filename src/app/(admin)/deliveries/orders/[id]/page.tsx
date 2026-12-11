@@ -13,6 +13,8 @@ import { getOrderDetail, getSupplierContacts } from '@/lib/supplier-orders/queri
 import { getOrderSignature, orderDocFrom } from '@/lib/supplier-orders/doc'
 import { mailNotReady } from '@/lib/supplier-orders/email'
 import { orderText } from '@/lib/supplier-orders/format'
+import { OrderDocuments } from '@/components/inbox/order-documents'
+import { isCeo } from '@/lib/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,6 +73,7 @@ export default async function OrderPage({ params, searchParams }: {
         mailReady={mailReady}
         justSent={sent === 'email' || sent === 'manual' ? sent : null}
       />
+      <OrderDocuments db={admin} orderId={order.id} ceo={isCeo(user)} />
     </div>
   )
 }

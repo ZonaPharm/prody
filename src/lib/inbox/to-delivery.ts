@@ -12,7 +12,7 @@ import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { logAction } from '@/lib/audit'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
-import { docKey, cleanEik, DELIVERY_KINDS, type StoredResult } from './types'
+import { docKey, cleanEik, DELIVERY_KINDS, DOC_KIND_LABEL, type DocKind, type StoredResult } from './types'
 import { deliverySummary } from './summary'
 
 type Db = SupabaseClient<any, any, any>
@@ -105,20 +105,33 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
 
   let deliveryId: string
   let orderNumber: number | null = null
-  if (input.order_id) {
+  // No order (ПР) for this document: Prody makes one with the document's products
+  // (Владимир 11.12), marked as ordered by phone, so the delivery comes from it.
+  let orderId: string | null = input.order_id ?? null
+  let madeOrder = false
+  if (!orderId) {
+    const made = await makeOrderFromDocument(db, actor, supplier.id, lines, `От ${DOC_KIND_LABEL[result.doc.kind as DocKind] ?? 'документ'}${docNumber ? ' № ' + docNumber : ''} (входящ документ по пощата)`)
+    if (!made.ok) return made
+    orderId = made.id
+    madeOrder = true
+  }
+  {
     const { data: order } = await (db.from('supplier_orders') as any)
-      .select('id, number, status, supplier_id, delivery_id').eq('id', input.order_id).maybeSingle()
+      .select('id, number, status, supplier_id, delivery_id').eq('id', orderId).maybeSingle()
     if (!order || order.supplier_id !== supplier.id) return { ok: false, error: 'Поръчката не е на този доставчик.', status: 400 }
     orderNumber = order.number
     if (order.delivery_id) {
       const { data: other } = await (db.from('inbox_documents') as any)
         .select('doc_number').eq('delivery_id', order.delivery_id).neq('id', documentId).limit(1)
       if (other?.length) {
-        return { ok: false, error: `Доставката по тази поръчка вече е попълнена от документ ${other[0].doc_number ?? ''}. Изберете „без поръчка“ или поправете доставката в Доставки.`, status: 409 }
+        return { ok: false, error: `Доставката по тази поръчка вече е попълнена от документ ${other[0].doc_number ?? ''}. Изберете „няма“ (Prody прави нова поръчка) или поправете доставката в Доставки.`, status: 409 }
       }
     }
     const made = await (db as any).rpc('supplier_order_to_delivery', { p_order_id: order.id, p_user: actor.id })
-    if (made.error) return { ok: false, error: rpcText(made.error, 'Доставката от поръчката не можа да се направи.') }
+    if (made.error) {
+      if (madeOrder) await (db as any).rpc('cancel_supplier_order', { p_order_id: order.id, p_user: actor.id, p_reason: 'Доставката от входящия документ не стана' })
+      return { ok: false, error: rpcText(made.error, 'Доставката от поръчката не можа да се направи.') }
+    }
     deliveryId = made.data.delivery_id
     const { data: delivery } = await (db.from('deliveries') as any)
       .select('id, status, number, order_ref, notes, updated_at, items:delivery_items(id, product_id, supplier_id, doc_number, pack_size, quantity, unit_cost, sort_order, plan:delivery_item_plan(store_id, planned_qty))')
@@ -136,18 +149,11 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
       p_draft: { order_ref: delivery.order_ref, notes: delivery.notes, items: mergeLines(base, lines, supplier.id, docNumber) },
     })
     if (error) return { ok: false, error: rpcText(error, 'Черновата на доставката не можа да се попълни от документа.') }
-  } else {
-    const { data, error } = await (db as any).rpc('save_delivery_draft', {
-      p_delivery_id: null, p_user: actor.id, p_expected_updated_at: null,
-      p_draft: { order_ref: docNumber, notes: null, items: mergeLines([], lines, supplier.id, docNumber) },
-    })
-    if (error) return { ok: false, error: rpcText(error, 'Черновата на доставката не можа да се запише.') }
-    deliveryId = data.id
   }
 
   const now = new Date().toISOString()
   await (db.from('inbox_documents') as any).update({
-    status: 'done', delivery_id: deliveryId, supplier_id: supplier.id, supplier_order_id: input.order_id ?? null,
+    status: 'done', delivery_id: deliveryId, supplier_id: supplier.id, supplier_order_id: orderId,
     doc_number: docNumber, done_by: actor.id, done_at: now,
   }).eq('id', documentId)
 
@@ -184,7 +190,7 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
   const { data: prods } = await (db.from('products') as any).select('id, name, cost_price').in('id', ids)
   const byId = new Map<string, any>((prods ?? []).map((p: any) => [p.id, p]))
   const summary = deliverySummary({
-    supplierName: supplier.name, orderNumber,
+    supplierName: supplier.name, orderNumber, madeOrder,
     lines: input.lines.map(l => {
       const p = byId.get(l.product_id)
       return { name: p?.name ?? docLines[l.index].name, quantity: l.quantity, unit_cost: l.unit_cost, last_cost: p?.cost_price != null ? Number(p.cost_price) : null }
@@ -195,9 +201,30 @@ export async function documentToDelivery(db: Db, actor: Actor, documentId: strin
   await logAction({
     action: 'delivery_draft_from_inbox', userId: actor.id, userName: actor.name, entityType: 'delivery', entityId: deliveryId,
     details: `${input.lines.length} реда, ${supplier.name}${docNumber ? ', док. ' + docNumber : ''}${orderNumber != null ? `, ПР-${String(orderNumber).padStart(6, '0')}` : ''}. ${summary.join(' ')}`.slice(0, 2000),
-    metadata: { via: 'inbox', inbox_document_id: documentId, summary },
+    metadata: { via: 'inbox', inbox_document_id: documentId, supplier_order_id: orderId, made_order: madeOrder, summary },
   })
   return { ok: true, deliveryId, text: 'Черновата на доставката е готова. Проверете разпределението и натиснете „Запиши и приеми“.', summary }
+}
+
+/**
+ * A supplier order (ПР) from the document's lines: one line per product (same
+ * product twice → added up), sent „по телефона“ so a delivery can come from it.
+ */
+export async function makeOrderFromDocument(db: Db, actor: Actor, supplierId: string, lines: { product_id: string; quantity: number }[], note: string):
+  Promise<{ ok: true; id: string; number: number } | { ok: false; error: string; status?: number }> {
+  const qty = new Map<string, number>()
+  for (const l of lines) qty.set(l.product_id, (qty.get(l.product_id) ?? 0) + l.quantity)
+  const saved = await (db as any).rpc('save_supplier_order', {
+    p_order_id: null, p_user: actor.id, p_expected_updated_at: null,
+    p_order: { supplier_id: supplierId, notes: note.slice(0, 2000), share_plan: false, items: [...qty].map(([product_id, quantity]) => ({ product_id, quantity, plan: [] })) },
+  })
+  if (saved.error) return { ok: false, error: rpcText(saved.error, 'Поръчката от документа не можа да се направи.') }
+  const sent = await (db as any).rpc('send_supplier_order', { p_order_id: saved.data.id, p_user: actor.id, p_via: 'manual', p_to: null })
+  if (sent.error) {
+    await (db as any).rpc('cancel_supplier_order', { p_order_id: saved.data.id, p_user: actor.id, p_reason: 'Поръчката от входящия документ не стана' })
+    return { ok: false, error: rpcText(sent.error, 'Поръчката от документа не можа да се отбележи като направена.') }
+  }
+  return { ok: true, id: saved.data.id, number: saved.data.number }
 }
 
 /** A message whose documents are all done or skipped is done. */

@@ -7,6 +7,8 @@ import { evaluate, rereadDocument } from '@/lib/inbox/service'
 import { closeMessageIfDone } from '@/lib/inbox/to-delivery'
 import { DOC_KINDS } from '@/lib/inbox/types'
 import { doneSummary } from '@/lib/inbox/summary'
+import { withoutPayment } from '@/lib/inbox/payment'
+import { isCeo } from '@/lib/roles'
 
 export const maxDuration = 300
 
@@ -22,6 +24,8 @@ const schema = z.discriminatedUnion('action', [
   // The kind of document, set by a person: it decides what Prody does with it.
   z.object({ action: z.literal('kind'), value: z.enum(DOC_KINDS) }),
   z.object({ action: z.literal('reopen') }),
+  // Paid (Prody does not see the bank), or back to not paid.
+  z.object({ action: z.literal('paid'), value: z.boolean() }),
 ])
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -36,6 +40,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .select('id, status, result, message_id, doc_number, message:inbox_messages(from_email)').eq('id', id).maybeSingle()
   if (!row) return NextResponse.json({ error: 'Документът не е намерен' }, { status: 404 })
   const a = body.data
+  // Paid or not is the CEO's only; others get the result without it.
+  const { data: me } = await (db.from('users') as any).select('role, roles').eq('id', gate.user.id).maybeSingle()
+  const ceo = isCeo(me)
+  const shown = (r: any) => (ceo ? r : withoutPayment(r))
 
   if (a.action === 'reread') {
     const r = await rereadDocument(db, id, { asImage: a.as_image })
@@ -50,7 +58,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await (db.from('inbox_documents') as any).update({
       result, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
     }).eq('id', id)
-    return NextResponse.json({ ok: true, result })
+    return NextResponse.json({ ok: true, result: shown(result) })
   }
 
   if (a.action === 'direction') {
@@ -61,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       result, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
     }).eq('id', id)
     await logAction({ action: 'inbox_direction_set', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: `${row.doc_number ?? ''} → ${a.value}` })
-    return NextResponse.json({ ok: true, result })
+    return NextResponse.json({ ok: true, result: shown(result) })
   }
 
   if (a.action === 'kind') {
@@ -77,7 +85,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       result, doc_kind: a.value, supplier_id: result.match.supplier?.id ?? null, supplier_order_id: result.match.order?.id ?? null,
     }).eq('id', id)
     await logAction({ action: 'inbox_kind_set', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: `${row.doc_number ?? ''} → ${a.value}` })
-    return NextResponse.json({ ok: true, result })
+    return NextResponse.json({ ok: true, result: shown(result) })
   }
 
   if (a.action === 'done') {
@@ -91,6 +99,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       details: `${row.doc_number ?? ''} ${summary.join(' ')}`.trim().slice(0, 2000), metadata: { summary },
     })
     return NextResponse.json({ ok: true, summary })
+  }
+
+  if (a.action === 'paid') {
+    if (!ceo) return NextResponse.json({ error: 'Плащането отбелязва само CEO.' }, { status: 403 })
+    const { error } = await (db.from('inbox_documents') as any)
+      .update(a.value ? { paid_at: new Date().toISOString(), paid_by: gate.user.id } : { paid_at: null, paid_by: null }).eq('id', id)
+    if (error) return NextResponse.json({ error: 'Плащането не можа да се запише (миграция 20261227_inbox_payment?)' }, { status: 409 })
+    await logAction({ action: 'inbox_paid_set', userId: gate.user.id, userName: gate.user.display_name, entityType: 'inbox_document', entityId: id, details: row.doc_number ?? '', metadata: { paid: a.value } })
+    return NextResponse.json({ ok: true })
   }
 
   // reopen: a document marked done by mistake (not one made into a delivery).

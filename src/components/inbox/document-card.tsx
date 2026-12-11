@@ -16,11 +16,13 @@ import { NewProductDialog } from '@/components/deliveries/new-product-dialog'
 import { formatDeliveryNumber } from '@/lib/deliveries/format'
 import { formatOrderNumber } from '@/lib/supplier-orders/format'
 import { sofiaDate } from '@/lib/date-utils'
-import { DOC_KINDS, DELIVERY_KINDS, DOC_KIND_LABEL, type Check as DocCheck, type DocKind, type MatchedLine, type StoredResult } from '@/lib/inbox/types'
+import { isSureMatch, DOC_KINDS, DELIVERY_KINDS, DOC_KIND_LABEL, type Check as DocCheck, type DocKind, type MatchedLine, type StoredResult } from '@/lib/inbox/types'
 import { lineNet } from '@/lib/inbox/checks'
 import { DocumentViewer, type ViewerTab } from '@/components/inbox/document-viewer'
 import { DIRECTION_LABEL, documentAction, type Direction } from '@/lib/inbox/direction'
 import { deliverySummary, doneSummary } from '@/lib/inbox/summary'
+import { paymentState } from '@/lib/inbox/payment'
+import { sofiaToday } from '@/lib/date-utils'
 
 type Order = { id: string; number: number; status: string; created_at: string; delivery_id: string | null; supplier_id: string }
 type Line = {
@@ -34,6 +36,8 @@ type Line = {
   ordered: number | null
   last_cost: number | null
   picking: boolean
+  /** Sure enough to go in without a look (99%): learnt before, exact barcode, or picked by a person. */
+  sure: boolean
 }
 
 const MATCH_LABEL: Record<MatchedLine['match'], string> = {
@@ -61,6 +65,7 @@ function linesFrom(r: StoredResult): Line[] {
       ordered: m?.ordered_qty ?? null,
       last_cost: m?.last_cost ?? null,
       picking: false,
+      sure: isSureMatch(m?.match ?? 'none'),
     }
   })
 }
@@ -74,8 +79,10 @@ function CheckRow({ c }: { c: DocCheck }) {
   )
 }
 
-export function DocumentCard({ doc, suppliers: initialSuppliers, orders, delivery, senderEmail, senderKnown, hints, categories }: {
+export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, orders, delivery, senderEmail, senderKnown, hints, categories }: {
   doc: any
+  /** Only the CEO sees and sets whether it is paid. */
+  ceo?: boolean
   suppliers: SupplierOption[]
   orders: Order[]
   delivery: { id: string; number: number | null; status: string } | null
@@ -96,6 +103,7 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
   const [hintSaved, setHintSaved] = useState('')
   const [busy, setBusy] = useState<string>('')
   const [error, setError] = useState('')
+  const [paidAt, setPaidAt] = useState<string | null>(doc.paid_at ?? null)
   // Side-by-side view: what is pointed at on the right is marked in the document on the left.
   const [terms, setTerms] = useState<string[]>([])
   const canShowFile = !!doc.storage_path && (doc.file_kind === 'pdf' || doc.file_kind === 'image')
@@ -208,8 +216,14 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
   if (!supplierId) problems.push('Изберете доставчик.')
   if (!chosen.length) problems.push('Няма отметнат ред.')
   if (chosen.some(l => !l.product)) problems.push('Всеки отметнат ред трябва да има продукт.')
+  const unsure = chosen.filter(l => l.product && !l.sure).length
+  if (unsure) problems.push(`${unsure === 1 ? '1 ред е намерен' : `${unsure} реда са намерени`} само по име: потвърдете с „Да, това е“ или сменете продукта.`)
   if (chosen.some(l => !/^\d+$/.test(l.quantity) || Number(l.quantity) < 1)) problems.push('Бройките са цели числа от 1 нагоре.')
   if (chosen.some(l => l.unit_cost === '' || !Number.isFinite(Number(l.unit_cost.replace(',', '.'))) || Number(l.unit_cost.replace(',', '.')) < 0)) problems.push('Попълнете цената с ДДС на всеки ред.')
+
+  async function setPaid(value: boolean) {
+    if (await post(`/api/inbox/documents/${doc.id}`, { action: 'paid', value }, 'paid')) setPaidAt(value ? new Date().toISOString() : null)
+  }
 
   async function makeDelivery() {
     if (problems.length) { setError(problems.join(' ')); return }
@@ -333,6 +347,18 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
               <span className="font-medium">Какво прави Prody: </span>{action.text}
               {dir === 'unknown' ? ' Нашите фирми се въвеждат в Настройки → Входящ мейл.' : ''}
             </Note>
+            {ceo && (['invoice', 'proforma', 'credit_note'] as string[]).includes(kind) && (() => {
+              const pay = paymentState(result.doc.payment, paidAt, sofiaToday())
+              return (
+                <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="inbox-payment">
+                  <span className={cn('font-medium', pay.state === 'paid' ? 'text-emerald-800' : pay.state === 'overdue' ? 'text-red-800' : 'text-slate-700')}>
+                    Плащане: {pay.text}{result.doc.totals.gross != null ? ` · ${money(result.doc.totals.gross)}${result.doc.currency && result.doc.currency !== 'BGN' && result.doc.currency !== 'EUR' ? ' ' + result.doc.currency : ''}` : ''}
+                  </span>
+                  {pay.state !== 'paid' && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setPaid(true)}>{busy === 'paid' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-1.5 h-4 w-4" />}Платена</Button>}
+                  {pay.by === 'person' && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPaid(false)}>Не е платена</Button>}
+                </div>
+              )
+            })()}
           </div>
 
           {showForm ? (
@@ -349,12 +375,12 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
               <SectionTitle className="text-sm">Поръчка (ПР)</SectionTitle>
               <select className="h-10 w-full rounded-md border bg-white px-2 text-sm" value={orderId ?? ''} disabled={!!busy || !supplierId}
                 onChange={e => rematch(supplierId, e.target.value || null)} aria-label="Поръчка">
-                <option value="">— без поръчка —</option>
+                <option value="">— няма: Prody прави нова поръчка —</option>
                 {supplierOrders.map(o => (
                   <option key={o.id} value={o.id}>{formatOrderNumber(o.number)} от {sofiaDate(o.created_at)}{o.status === 'received' ? ' (пристигнала)' : ''}</option>
                 ))}
               </select>
-              <Meta>С поръчка разпределението по обекти идва от нея.</Meta>
+              <Meta>{orderId ? 'Фактурата се сдвоява с тази поръчка; разпределението по обекти идва от нея.' : 'Prody прави поръчка с продуктите от документа и от нея доставката.'}</Meta>
             </div>
             <div className="space-y-1">
               <SectionTitle className="text-sm">Номер на документа</SectionTitle>
@@ -393,17 +419,22 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
                         <div className="flex flex-wrap items-center gap-2 text-sm">
                           <span className="min-w-0 break-words font-medium">{l.product.name}</span>
                           {l.match !== 'none' && (
-                            <span className={cn('rounded-full px-2 py-0.5 text-xs', l.match === 'name' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800')}>{MATCH_LABEL[l.match]}</span>
+                            <span className={cn('rounded-full px-2 py-0.5 text-xs', l.sure ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900')}>{MATCH_LABEL[l.match]}</span>
+                          )}
+                          {!l.sure && l.include && (
+                            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => set(l.index, { sure: true })} data-testid="inbox-confirm-line">
+                              <Check className="mr-1 h-3.5 w-3.5" />Да, това е
+                            </Button>
                           )}
                           <button type="button" className="text-xs text-primary underline" onClick={() => set(l.index, { picking: true })}>Смени</button>
                         </div>
                       ) : (
                         <div className="space-y-1.5">
-                          <ProductPicker placeholder="Търси продукт: име, код или баркод" onPick={p => set(l.index, { product: { id: p.id, name: p.name }, match: 'none', picking: false, last_cost: p.suggested?.unit_cost ?? l.last_cost })} />
+                          <ProductPicker placeholder="Търси продукт: име, код или баркод" onPick={p => set(l.index, { product: { id: p.id, name: p.name }, match: 'none', picking: false, sure: true, last_cost: p.suggested?.unit_cost ?? l.last_cost })} />
                           <div className="flex flex-wrap items-center gap-1.5">
                             {l.candidates.filter(c => c.id !== l.product?.id).map(c => (
                               <button key={c.id} type="button" className="rounded-full border px-2 py-0.5 text-xs hover:bg-slate-50"
-                                onClick={() => set(l.index, { product: c, match: 'none', picking: false })}>{c.name}</button>
+                                onClick={() => set(l.index, { product: c, match: 'none', picking: false, sure: true })}>{c.name}</button>
                             ))}
                             <NewProductDialog categories={categories} supplierName={supplierName}
                               onCreated={p => set(l.index, { product: { id: p.id, name: p.name }, match: 'none', picking: false })} />
@@ -490,7 +521,7 @@ export function DocumentCard({ doc, suppliers: initialSuppliers, orders, deliver
           <div className="flex flex-wrap gap-2">
             {isDelivery && (
               <Button onClick={makeDelivery} disabled={!!busy || result.doc.kind === 'credit_note'}>
-                {busy === 'delivery' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PackageCheck className="mr-2 h-4 w-4" />}Направи доставка (чернова)
+                {busy === 'delivery' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PackageCheck className="mr-2 h-4 w-4" />}{orderId ? 'Направи доставка (чернова)' : 'Направи поръчка и доставка (чернова)'}
               </Button>
             )}
             <Button variant="outline" onClick={() => reread(false)} disabled={!!busy}>{busy === 'reread' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Прочети отново</Button>

@@ -81,6 +81,13 @@ export const readDocSchema = z.object({
     v => (Array.isArray(v) ? v.filter(l => l && typeof l === 'object').slice(0, 500) : v),
     z.array(docLineSchema).default([]),
   )),
+  /** How and when it is paid, as the document says (Prody does not see the bank). */
+  payment: orMissing(z.object({
+    method: text(60).optional().default(null),
+    due_date: text(20).optional().default(null),
+    /** The document itself says it is paid (cash, card, „платено“). */
+    paid: z.preprocess(v => (v === true || v === 'true' ? true : v === false || v === 'false' ? false : null), z.boolean().nullable()).optional().default(null),
+  }).default({ method: null, due_date: null, paid: null })),
   notes: text(1000).optional().default(null),
 })
 export type ReadDoc = z.infer<typeof readDocSchema>
@@ -98,6 +105,15 @@ export type MatchedLine = {
   /** Per unit with VAT, as the delivery stores it. */
   unit_cost: number | null
   ordered_qty: number | null
+}
+
+/**
+ * Sure enough (Владимир: „99% сигурност“) to go in without a person's look: a line
+ * a person matched before for this supplier (by code or name) or an exact barcode.
+ * A similar name, also among the order's products, is only a guess.
+ */
+export function isSureMatch(m: MatchedLine['match']): boolean {
+  return m === 'link' || m === 'barcode'
 }
 
 export type MatchResult = {
