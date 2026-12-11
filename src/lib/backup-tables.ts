@@ -64,6 +64,8 @@ export const TABLES = [
   'task_claims',
   'task_reminders',
   'manual_tasks',
+  'ceo_suggestions',
+  'store_pickups',
   'leave_allowances',
   'leave_requests',
   'leave_substitutes',

@@ -16,6 +16,7 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { SuggestionsSection } from '@/components/ceo/suggestions-section'
 import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
 import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
 
@@ -101,6 +102,8 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
           </>
         )}
       </section>
+
+      <SuggestionsSection />
 
       {brief && !brief.tasksError && (
         <Fold id="ceo-board" defaultOpen title="Табло по хора" count={`${brief.board.length + brief.manual.length} задачи · ${brief.free.length} свободни`}
