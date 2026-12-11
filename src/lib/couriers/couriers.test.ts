@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { couriersWithKeys, missingKeyText, econtKeys, speedyKeys } from './keys'
+import { couriersWithKeys, missingKeyText, econtKeys, pigeonKeys, speedyKeys } from './keys'
 import { courierClient, missingAddressText, partyOf } from './index'
 import { econtErrorText, splitStreet } from './econt'
 import { SPEEDY_DELIVERED, sofiaIso } from './speedy'
@@ -40,10 +40,11 @@ describe('keys', () => {
     expect(speedyKeys({ SPEEDY_USERNAME: 'u', SPEEDY_PASSWORD: 'p', SPEEDY_SERVICE_ID: '2', SPEEDY_CLIENT_ID: '77' })).toMatchObject({ serviceId: 2, clientId: 77 })
   })
 
-  it('Пиджън waits for its documentation even with keys', () => {
-    const c = courierClient('pigeon', { PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's' })
-    expect(c.client).toBeNull()
-    expect(c.reason).toMatch(/^Пиджън още не е свързан през API/)
+  it('Пиджън: a client with keys; production unless PIGEON_DEMO', () => {
+    expect(courierClient('pigeon', { PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's' }).client?.carrier).toBe('pigeon')
+    expect(pigeonKeys({ PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's' })?.baseUrl).toBe('https://api.pigeonexpress.com/v1')
+    expect(pigeonKeys({ PIGEON_API_KEY: 'k', PIGEON_API_SECRET: 's', PIGEON_DEMO: '1' })?.baseUrl).toBe('https://api-demo.pigeonexpress.com/v1')
+    expect(pigeonKeys({ PIGEON_API_KEY: ' "k1" ', PIGEON_API_SECRET: "'s1'" })).toMatchObject({ apiKey: 'k1', apiSecret: 's1' })
     expect(courierClient('pigeon', {}).reason).toBe('Няма ключ за Пиджън: въведете товарителницата на ръка.')
   })
 })

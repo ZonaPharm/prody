@@ -6,7 +6,8 @@ import { CARRIER_NAME, type Carrier } from '@/lib/deliveries/carriers'
  *
  *   Еконт   ECONT_USERNAME, ECONT_PASSWORD       (ECONT_DEMO=1 uses demo.econt.com)
  *   Спиди   SPEEDY_USERNAME, SPEEDY_PASSWORD     (SPEEDY_CLIENT_ID, SPEEDY_SERVICE_ID optional)
- *   Пиджън  PIGEON_API_KEY, PIGEON_API_SECRET    (PIGEON_DEMO=1 uses their sandbox)
+ *   Пиджън  PIGEON_API_KEY, PIGEON_API_SECRET    (PIGEON_DEMO=1 uses their sandbox;
+ *                                                PIGEON_BOX_CM="40x30x30" box size, optional)
  *
  * A courier without its keys simply has no client: the screens say so in one line
  * and the waybill is typed by hand, as before. Nothing breaks.
@@ -18,7 +19,8 @@ export type PigeonKeys = { apiKey: string; apiSecret: string; baseUrl: string }
 
 type Env = Record<string, string | undefined>
 
-const val = (env: Env, name: string) => (env[name] ?? '').trim()
+/** Trimmed; quotes around a pasted value are dropped too. */
+const val = (env: Env, name: string) => (env[name] ?? '').trim().replace(/^(["'])([\s\S]*)\1$/, '$2').trim()
 const on = (env: Env, name: string) => ['1', 'true', 'yes'].includes(val(env, name).toLowerCase())
 
 export function econtKeys(env: Env = process.env): EcontKeys | null {
