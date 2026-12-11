@@ -29,8 +29,9 @@ export async function loadProductHistory(db: ReturnType<typeof createAdminClient
       .eq('product_id', productId)
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })),
+    // '*': split_from comes with migration 20261221 (partial сторно).
     fetchAll<SaleRow>(() => q.from('sales')
-      .select('id, store_id, sold_by, quantity, sale_price, payment_method, sale_group_id, voided, voided_at, voided_by, created_at')
+      .select('*')
       .eq('product_id', productId)
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })),

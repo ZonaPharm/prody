@@ -156,6 +156,38 @@ describe('buildProductHistory', () => {
     expect(v.entries[1].detail).toContain('сторнирана по-късно')
     expect(v.gaps).toEqual([])
   })
+
+  it('shows a partial сторно once: the sale with all units, the return of a part', () => {
+    // Sold 3; 1 returned later: the row keeps 2, a voided row of 1 split from it.
+    const v = buildProductHistory({
+      movements: [
+        mv({ type: 'sell', quantity: -3, store_id: VARNA, sale_id: 's7', created_at: T1, created_by: 'u2' }),
+        mv({ type: 'void', quantity: 1, store_id: VARNA, sale_id: 's7b', created_at: T2, notes: 'Частично сторно: 1 от 3 бр. — връщане на склад' }),
+      ],
+      sales: [
+        sale({ id: 's7', store_id: VARNA, quantity: 2, created_at: T1 }),
+        sale({ id: 's7b', store_id: VARNA, quantity: 1, created_at: T1, voided: true, split_from: 's7' }),
+      ],
+      corrections: [], stockNow: new Map([[VARNA, -2]]), lookups,
+    })
+    expect(v.entries.map(e => e.title)).toEqual(['Сторно', 'Продажба'])
+    expect(v.entries[0].detail).toContain('частично сторно')
+    expect(v.entries[1].detail).toContain('част сторнирана по-късно')
+    expect(v.gaps).toEqual([])
+  })
+
+  it('a partial сторно of an old sale (no movement) still adds up', () => {
+    const v = buildProductHistory({
+      movements: [mv({ type: 'void', quantity: 1, store_id: ZAIMOV, sale_id: 'o1b', created_at: T2 })],
+      sales: [
+        sale({ id: 'o1', store_id: ZAIMOV, quantity: 2, created_at: OLD }),
+        sale({ id: 'o1b', store_id: ZAIMOV, quantity: 1, created_at: OLD, voided: true, split_from: 'o1' }),
+      ],
+      corrections: [], stockNow: new Map([[ZAIMOV, -2]]), lookups,
+    })
+    expect(v.entries.map(e => e.title)).toEqual(['Сторно', 'Продажба', 'Продажба'])
+    expect(v.gaps).toEqual([])
+  })
 })
 
 describe('filterHistory', () => {
