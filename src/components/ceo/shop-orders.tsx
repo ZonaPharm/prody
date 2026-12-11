@@ -320,7 +320,7 @@ export function ShopOrdersPanel({ today, active = true, onCount }: { today: stri
               </>
             )}
           </div>
-          {traffic && !traffic.configured && <Meta>Посещенията не са свързани: във Vercel трябват UMAMI_URL, UMAMI_WEBSITE_ID, UMAMI_USERNAME и UMAMI_PASSWORD.</Meta>}
+          {traffic && !traffic.configured && <Meta>Посещенията не са свързани: във Vercel трябват UMAMI_URL, UMAMI_WEBSITE_ID и UMAMI_API_KEY (или UMAMI_USERNAME и UMAMI_PASSWORD).</Meta>}
           {trafficError && <Note tone="warn" small>Посещения: {trafficError}</Note>}
           {ready.prevTotals && <Meta>Сравнение с {rangeLabel(ready.prev)}: {plural(ready.prevTotals.orders, 'поръчка', 'поръчки')}, {round(ready.prevTotals.value)}.</Meta>}
 

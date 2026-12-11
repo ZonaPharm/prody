@@ -43,10 +43,12 @@ describe('fetchTraffic', () => {
     process.env.UMAMI_WEBSITE_ID = 'site-1'
     process.env.UMAMI_USERNAME = 'viewer'
     process.env.UMAMI_PASSWORD = 'pw'
+    delete process.env.UMAMI_API_KEY
   })
   afterEach(() => { process.env = { ...env } })
 
-  it('is not configured without all four settings', () => {
+  it('is not configured without a key or the full log-in', () => {
+    delete process.env.UMAMI_API_KEY
     delete process.env.UMAMI_PASSWORD
     expect(umamiConfigured()).toBe(false)
   })
@@ -74,6 +76,30 @@ describe('fetchTraffic', () => {
       expect((c.init.headers as Record<string, string>).Authorization).toBe('Bearer tok')
       expect(c.url.startsWith('https://umami.test/api/websites/site-1/')).toBe(true)
     }
+  })
+
+  it('with an API key: no log-in, the key goes as bearer and in x-umami-api-key', async () => {
+    process.env.UMAMI_API_KEY = 'umami_key'
+    delete process.env.UMAMI_USERNAME
+    delete process.env.UMAMI_PASSWORD
+    expect(umamiConfigured()).toBe(true)
+    const urls: string[] = []
+    const f = vi.fn(async (url: string, init: RequestInit) => {
+      urls.push(url)
+      const h = init.headers as Record<string, string>
+      expect(h.Authorization).toBe('Bearer umami_key')
+      expect(h['x-umami-api-key']).toBe('umami_key')
+      return new URL(url).pathname.endsWith('/pageviews') ? Response.json({ sessions: [], pageviews: [] }) : Response.json({ visits: 3 })
+    })
+    const t = await fetchTraffic({ from: '2026-12-01', to: '2026-12-01' }, null, f as unknown as typeof fetch)
+    expect(t.totals.visits).toBe(3)
+    expect(urls.some(u => u.includes('/api/auth/login'))).toBe(false)
+  })
+
+  it('a refused API key says so', async () => {
+    process.env.UMAMI_API_KEY = 'bad'
+    const f = vi.fn(async () => new Response('no', { status: 401 }))
+    await expect(fetchTraffic({ from: '2026-12-01', to: '2026-12-01' }, null, f as unknown as typeof fetch)).rejects.toThrow(/UMAMI_API_KEY/)
   })
 
   it('a refused log-in says so', async () => {

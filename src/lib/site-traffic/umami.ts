@@ -3,8 +3,9 @@
  * next to the shop's orders on „Развитие“: visits by day, where visitors come
  * from, and so how many of them order. Read only: a log-in, then GET requests.
  *
- * Env: UMAMI_URL, UMAMI_WEBSITE_ID, UMAMI_USERNAME, UMAMI_PASSWORD (best a
- * view-only Umami user). Never logged.
+ * Env: UMAMI_URL, UMAMI_WEBSITE_ID and either UMAMI_API_KEY (an Umami API key,
+ * „umami_…“, in newer Umami: Settings → API keys) or UMAMI_USERNAME +
+ * UMAMI_PASSWORD (best a view-only Umami user). Never logged.
  *
  * Umami changed its answers between versions: v2 gives stats as
  * `{ visits: { value, prev } }`, newer ones `{ visits: 7, comparison: {…} }`;
@@ -24,14 +25,16 @@ export type Traffic = {
   devices: TrafficRow[]
 }
 
-type Creds = { base: string; websiteId: string; username: string; password: string }
+type Creds = { base: string; websiteId: string; apiKey: string; username: string; password: string }
 
 function creds(): Creds | null {
   const base = process.env.UMAMI_URL
   const websiteId = process.env.UMAMI_WEBSITE_ID
-  const username = process.env.UMAMI_USERNAME
-  const password = process.env.UMAMI_PASSWORD
-  return base && websiteId && username && password ? { base: base.replace(/\/$/, ''), websiteId, username, password } : null
+  const apiKey = process.env.UMAMI_API_KEY || ''
+  const username = process.env.UMAMI_USERNAME || ''
+  const password = process.env.UMAMI_PASSWORD || ''
+  if (!base || !websiteId || !(apiKey || (username && password))) return null
+  return { base: base.replace(/\/$/, ''), websiteId, apiKey, username, password }
 }
 
 export function umamiConfigured(): boolean {
@@ -148,15 +151,17 @@ export function forgetUmamiToken() { cached = null }
 export async function fetchTraffic(r: Range, prev: Range | null, f: typeof fetch = fetch): Promise<Traffic> {
   const c = creds()
   if (!c) throw new Error('Umami не е настроен')
-  let t = await token(c, f)
+  // An API key goes as is (as a bearer token, and in Umami Cloud's own header); no log-in.
+  let t = c.apiKey || await token(c, f)
 
   const get = async (path: string, params: Record<string, string | number>, retried = false): Promise<unknown> => {
     const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))
     const res = await f(`${c.base}/api/websites/${encodeURIComponent(c.websiteId)}${path}?${q}`, {
-      headers: { Authorization: `Bearer ${t}` },
+      headers: c.apiKey ? { Authorization: `Bearer ${t}`, 'x-umami-api-key': c.apiKey } : { Authorization: `Bearer ${t}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     })
+    if (res.status === 401 && c.apiKey) throw new Error('Umami не прие ключа (UMAMI_API_KEY)')
     if (res.status === 401 && !retried) { t = await token(c, f, true); return get(path, params, true) }
     if (!res.ok) throw new Error(res.status === 404 ? 'Umami не намери сайта (провери UMAMI_WEBSITE_ID)' : `Umami отказа (${res.status})`)
     return res.json()
