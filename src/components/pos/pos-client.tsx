@@ -32,6 +32,7 @@ import { useTillOffline } from './fiscal/use-till-offline'
 import { CardPaymentDialog } from './fiscal/card-payment-dialog'
 import { TodayTotals, useTodayTotals } from './today-totals'
 import { ChangeBanner } from './change-banner'
+import { CashCloseDialog } from './cash-close-dialog'
 import { changeDue, type ChangeShown } from '@/lib/pos/change'
 
 interface POSClientProps {
@@ -77,6 +78,8 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const [coverAsk, setCoverAsk] = useState<{ method: string; given?: number } | null>(null)
   // „Върнете 4,45 €“ after a cash sale with the money given tapped; gone with the next product.
   const [change, setChange] = useState<ChangeShown | null>(null)
+  // „Затвори касата“: the end-of-day count of the store's drawer.
+  const [closeOpen, setCloseOpen] = useState(false)
   // A card terminal not wired to the касов апарат: charged first (by the till over
   // Web Serial, or by hand), then the receipt prints.
   const [cardAsk, setCardAsk] = useState<number | null>(null)
@@ -273,7 +276,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
           />
         </div>
         <div className="hidden lg:flex fixed right-6 top-6 bottom-6 w-[380px] flex-col gap-3">
-          <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} className="shrink-0" />
+          <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} onCloseTill={() => setCloseOpen(true)} className="shrink-0" />
           <ChangeBanner shown={change} onClose={() => setChange(null)} className="shrink-0" />
           <div className="min-h-0 flex-1">
             <CartSidebar
@@ -305,7 +308,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
             </Select>
           )}
         </div>
-        <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} className="mb-3" />
+        <TodayTotals sums={today.sums} loading={today.loading} onRefresh={today.refresh} onCloseTill={() => setCloseOpen(true)} className="mb-3" />
         {fiscal.enabled && <FiscalChip fiscal={fiscal} onClick={() => setFiscalMenuOpen(true)} className="-mt-1 mb-3 mr-2" />}
         <DailyHintsChip count={dailyHints.hints.length} onClick={() => dailyHints.setOpen(true)} className="-mt-1 mb-3" />
         <ProductGrid
@@ -348,9 +351,11 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} onPrinted={klen.readSoon} />
       )}
 
+      <CashCloseDialog open={closeOpen} onClose={() => setCloseOpen(false)} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)} />
+
       <DailyHintsDialog
         hints={dailyHints.hints}
-        open={dailyHints.open && !coverAsk && cardAsk === null && printState.phase === 'idle'}
+        open={dailyHints.open && !coverAsk && !closeOpen && cardAsk === null && printState.phase === 'idle'}
         onClose={dailyHints.close}
       />
 

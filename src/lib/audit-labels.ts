@@ -19,6 +19,7 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       fiscal_deposit: '🧾 Служебно въведени',
       fiscal_withdraw: '🧾 Служебно изведени',
       fiscal_duplicate: '🧾 Дубликат на бон',
+      cash_close: '💶 Затворена каса',
     },
   },
   {

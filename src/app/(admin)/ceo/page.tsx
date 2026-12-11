@@ -16,6 +16,9 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { CashYesterday } from '@/components/pos/cash-yesterday'
+import { loadCashReport } from '@/lib/pos/cash-report-data'
+import { sofiaDaysAgo } from '@/lib/date-utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,10 +40,16 @@ export default async function CeoPage() {
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
-  const [adminsSee, brief] = await Promise.all([
+  const yesterday = sofiaDaysAgo(1)
+  const [adminsSee, brief, cash] = await Promise.all([
     adminsSeeFigures(),
     loadBrief(createAdminClient()).catch(e => {
       console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+    // A failure here must not take the page down: the box is left out.
+    loadCashReport(createAdminClient(), yesterday, yesterday, sofiaToday()).catch(e => {
+      console.error('ceo cash yesterday failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
     }),
   ])
@@ -65,6 +74,8 @@ export default async function CeoPage() {
           </>
         )}
       </section>
+
+      <CashYesterday report={cash} />
 
       {brief && !brief.tasksError && (
         <Fold id="ceo-board" defaultOpen title="Табло по хора" count={`${brief.board.length + brief.manual.length} задачи · ${brief.free.length} свободни`}
