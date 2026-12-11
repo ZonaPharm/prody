@@ -28,6 +28,7 @@
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.105.3",
     "autoprefixer": "^10.5.0",
+    "barcode-detector": "3.2.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "docx": "9.15.0",

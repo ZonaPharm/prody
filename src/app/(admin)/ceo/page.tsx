@@ -8,7 +8,7 @@ import type { Task } from '@/lib/deliveries/tasks'
 import { TaskCard } from '@/components/tasks/tasks-view'
 import { TurnoverSection } from '@/components/reports/turnover-section'
 import { PeriodBoard } from '@/components/ceo/period-board'
-import { sofiaToday } from '@/lib/date-utils'
+import { sofiaDaysAgo, sofiaToday } from '@/lib/date-utils'
 import { AdminsFiguresSwitch } from '@/components/ceo/admins-figures-switch'
 import { adminsSeeFigures } from '@/lib/reports/figures-access'
 import { Meta, Note, PageHeader } from '@/components/ui/text'
@@ -16,6 +16,11 @@ import { MorningBrief } from '@/components/ceo/morning-brief'
 import { loadBrief } from '@/lib/ceo/brief-data'
 import { PeopleBoard } from '@/components/ceo/people-board'
 import { Fold } from '@/components/ui/fold'
+import { CashYesterday } from '@/components/pos/cash-yesterday'
+import { loadCashReport } from '@/lib/pos/cash-report-data'
+import { SuggestionsSection } from '@/components/ceo/suggestions-section'
+import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
+import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
 import { ExpiryBox } from '@/components/ceo/expiry-box'
 import { loadCeoExpiry, type CeoExpiryRow } from '@/lib/expiry/expiry-data'
 
@@ -25,11 +30,50 @@ export const dynamic = 'force-dynamic'
  * „Развитие“ — only for the CEO (Владимир, 2026-12-02): at one glance what
  * waits or is not right, how the stores and the people do, profit and margin,
  * what sells where and what stagnates. Admins see the computed sales figures
- * only while the switch at the bottom lets them (lib/reports/figures-access).
+ * only while the switch in „Настройки“ lets them (lib/reports/figures-access).
+ * In tabs (?v=, components/ceo/ceo-tabs.tsx); each reads only its own part.
  */
-export default async function CeoPage() {
+export default async function CeoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireCeo()
+  const tab = ceoTab((await searchParams).v)
 
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Развитие" intro="Какво чака днес, как вървят продажбите и екипът. Вижда го само CEO." />
+      <CeoTabs active={tab} />
+      <div className="space-y-6 pt-2">
+        <CeoPart tab={tab} user={user} />
+      </div>
+    </div>
+  )
+}
+
+async function CeoPart({ tab, user }: { tab: CeoTab; user: Awaited<ReturnType<typeof requireCeo>> }) {
+  if (tab === 'sales') {
+    return (
+      <>
+        <PeriodBoard today={sofiaToday()} view="sales" />
+        <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
+          <TurnoverSection withProfit title="" />
+        </Fold>
+      </>
+    )
+  }
+  if (tab === 'online') return <ShopOrdersPanel today={sofiaToday()} />
+  if (tab === 'team') return <PeriodBoard today={sofiaToday()} view="team" />
+  if (tab === 'settings') {
+    const adminsSee = await adminsSeeFigures()
+    return (
+      <Fold id="ceo-admins" defaultOpen title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>
+        <AdminsFiguresSwitch initial={adminsSee} />
+      </Fold>
+    )
+  }
+  return <TodayPart user={user} />
+}
+
+/** „Днес“: the morning brief, the people board and what waits in the work. */
+async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>> }) {
   // What waits now in the work (deliveries, labels, trips, problems): the same
   // cards as „Задачи“, only the ones that ask for something.
   let waiting: Task[] | null = null
@@ -39,10 +83,15 @@ export default async function CeoPage() {
     }).catch(() => ({ tasks: [] as Task[] }))
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
-  const [adminsSee, brief, expiry] = await Promise.all([
-    adminsSeeFigures(),
+  const yesterday = sofiaDaysAgo(1)
+  const [brief, cash, expiry] = await Promise.all([
     loadBrief(createAdminClient()).catch(e => {
       console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+    // A failure here must not take the page down: the box is left out.
+    loadCashReport(createAdminClient(), yesterday, yesterday, sofiaToday()).catch(e => {
+      console.error('ceo cash yesterday failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
     }),
     loadCeoExpiry(createAdminClient(), sofiaToday()).catch((e): CeoExpiryRow[] | null => {
@@ -56,9 +105,7 @@ export default async function CeoPage() {
   const day = new Date().toLocaleDateString('bg-BG', { timeZone: 'Europe/Sofia', weekday: 'long', day: 'numeric', month: 'long' })
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Развитие" intro="С един поглед: какво чака, какво закъснява и кой какво прави, как вървят обектите и хората, печалбата и какво застоява. Вижда го само CEO." />
-
+    <>
       <section className="space-y-3" aria-labelledby="ceo-brief">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h2 id="ceo-brief" className="text-xl font-semibold text-slate-900">Сутрешен бриф</h2>
@@ -71,6 +118,10 @@ export default async function CeoPage() {
           </>
         )}
       </section>
+
+      <CashYesterday report={cash} />
+
+      <SuggestionsSection />
 
       {brief && !brief.tasksError && (
         <Fold id="ceo-board" defaultOpen title="Табло по хора" count={`${brief.board.length + brief.manual.length} задачи · ${brief.free.length} свободни`}
@@ -90,16 +141,6 @@ export default async function CeoPage() {
       )}
 
       <ExpiryBox rows={expiry} />
-
-      <PeriodBoard today={sofiaToday()} />
-
-      <Fold id="ceo-turnover" title="Как се движат обектите" hint="Оборотът по дни, седмици и месеци до днес.">
-        <TurnoverSection withProfit title="" />
-      </Fold>
-
-      <Fold id="ceo-admins" title="Какво виждат админите" count={adminsSee ? 'виждат продажбите' : 'не виждат продажбите'}>
-        <AdminsFiguresSwitch initial={adminsSee} />
-      </Fold>
-    </div>
+    </>
   )
 }

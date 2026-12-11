@@ -1,18 +1,38 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Loader2, Search } from 'lucide-react'
 import type { DeliveryProduct } from '@/lib/deliveries/products'
+import { looksLikeCode } from '@/lib/barcodes'
 import { cn } from '@/lib/utils'
+import { CameraScanButton, ScanNoticeBanner, useScanNotice } from '@/components/scan/scan-ui'
+import { useBarcodeScanner } from '@/components/scan/use-barcode-scanner'
+
+/** The product with exactly this barcode (factory or internal), or null. */
+async function findByCode(code: string): Promise<DeliveryProduct | null> {
+  const res = await fetch(`/api/deliveries/products/search?code=${encodeURIComponent(code)}`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Търсенето не мина')
+  return (data as DeliveryProduct[])[0] ?? null
+}
 
 /**
- * The search field of the entry screen: type a name, SKU or barcode, pick with
- * the mouse or with ↑ ↓ and Enter. Enter on a fresh search takes the first hit,
- * so a barcode scanner (which types and presses Enter) adds the line at once.
+ * The search field of the entry screen: type a name or code, pick with the
+ * mouse or with ↑ ↓ and Enter.
+ *
+ * A barcode (scanner anywhere on the page, the camera, or digits and Enter in
+ * the field) adds only the product with exactly that code, with a beep; a code
+ * no product has is a red notice and a buzz, and onUnknownCode (e.g. "Нов
+ * продукт" with the code filled in). It used to take the first hit of the
+ * search, which could be another product whose code merely contained the digits.
  */
-export function ProductPicker({ onPick, disabled, placeholder = 'Добави продукт: име, код или баркод и Enter', autoFocus, className, scrollOnFocus }: {
+export function ProductPicker({ onPick, onScanned, onUnknownCode, disabled, placeholder = 'Добави продукт: име, код или баркод и Enter', autoFocus, className, scrollOnFocus }: {
   onPick: (p: DeliveryProduct) => void
+  /** A scanned product (onPick when left out); may return the words under its name, e.g. "Количество 3". */
+  onScanned?: (p: DeliveryProduct) => string | void
+  /** A scanned code that no product has. */
+  onUnknownCode?: (code: string) => void
   disabled?: boolean
   placeholder?: string
   autoFocus?: boolean
@@ -28,7 +48,48 @@ export function ProductPicker({ onPick, disabled, placeholder = 'Добави п
   const [error, setError] = useState('')
   const seq = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const pendingEnter = useRef(false)
+  const navigated = useRef(false)
+  const { notice, show, clear } = useScanNotice()
+  const [looking, setLooking] = useState(false)
+
+  // The newest handlers (the screen's list changes after every scan), and one scan at a time:
+  // two quick scans of the same product make one line with 2, not two lines.
+  const handlers = useRef({ onPick, onScanned, onUnknownCode })
+  useLayoutEffect(() => { handlers.current = { onPick, onScanned, onUnknownCode } })
+  const queue = useRef<Promise<void>>(Promise.resolve())
+
+  const scanOne = useCallback(async (code: string) => {
+    setLooking(true)
+    try {
+      const p = await findByCode(code)
+      const h = handlers.current
+      if (!p) {
+        show('error', 'Няма продукт с този баркод', `Код ${code}.${h.onUnknownCode ? ' Отваря се „Нов продукт“ с попълнен баркод.' : ''}`)
+        h.onUnknownCode?.(code)
+        return
+      }
+      const detail = h.onScanned ? h.onScanned(p) : (h.onPick(p), undefined)
+      show('ok', p.name, detail || 'Добавен')
+      // Let the screen draw the new line before the next scan reads the list.
+      await new Promise(r => setTimeout(r, 0))
+    } catch (e: any) {
+      show('error', 'Сканирането не мина', e?.message)
+    } finally {
+      setLooking(false)
+    }
+  }, [show])
+
+  const scanCode = useCallback((code: string) => {
+    seq.current++ // drop any search still on its way
+    setQ('')
+    setResults([])
+    setOpen(false)
+    queue.current = queue.current.then(() => scanOne(code))
+  }, [scanOne])
+
+  useBarcodeScanner(scanCode, { enabled: !disabled, root: rootRef })
 
   useEffect(() => {
     const term = q.trim()
@@ -69,17 +130,22 @@ export function ProductPicker({ onPick, disabled, placeholder = 'Добави п
     setResults([])
     setOpen(false)
     pendingEnter.current = false
+    navigated.current = false
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
+      navigated.current = true
       setActive(a => Math.min(a + 1, results.length - 1))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
+      navigated.current = true
       setActive(a => Math.max(a - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
+      // Digits and Enter (a scanner typing into the field, or a code typed by hand): that exact code only.
+      if (looksLikeCode(q) && !navigated.current) { scanCode(q.trim()); return }
       if (loading) pendingEnter.current = true
       else if (results[active]) pick(results[active])
     } else if (e.key === 'Escape') {
@@ -88,13 +154,16 @@ export function ProductPicker({ onPick, disabled, placeholder = 'Добави п
   }
 
   return (
-    <div className="relative">
+    <div ref={rootRef} className="relative flex gap-1.5">
+      <ScanNoticeBanner notice={notice} onClose={clear} />
+      <div className="relative min-w-0 flex-1">
       <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
       <Input
         ref={inputRef}
+        data-scan-own
         value={q}
         disabled={disabled}
-        onChange={e => { setQ(e.target.value); setOpen(true) }}
+        onChange={e => { setQ(e.target.value); setOpen(true); navigated.current = false }}
         onKeyDown={onKeyDown}
         onFocus={() => {
           if (results.length) setOpen(true)
@@ -106,7 +175,7 @@ export function ProductPicker({ onPick, disabled, placeholder = 'Добави п
         className={cn('pl-8 bg-white scroll-mt-24', className)}
         aria-label="Търсене на продукт"
       />
-      {loading && <Loader2 className="absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />}
+      {(loading || looking) && <Loader2 className="absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />}
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
       {open && q.trim().length >= 2 && !loading && (
         <div className="absolute z-30 mt-1 w-full rounded-md border bg-white shadow-lg max-h-80 overflow-auto">
@@ -135,6 +204,8 @@ export function ProductPicker({ onPick, disabled, placeholder = 'Добави п
           )}
         </div>
       )}
+      </div>
+      <CameraScanButton onScan={scanCode} notice={notice} onCloseNotice={clear} size="icon" className="h-10 w-10 shrink-0" />
     </div>
   )
 }

@@ -17,7 +17,9 @@ import {
   TASK_FROM, TASK_KINDS, TASK_LABEL, TASK_TEAM, formatHours,
   type Deadlines, type LateTask, type TaskKind, type TaskReport,
 } from '@/lib/ceo/tasks-report'
-import { formatDeliveryNumber, formatShipmentNumber } from '@/lib/deliveries/format'
+import { taskHref, taskTitle } from '@/lib/ceo/task-links'
+import type { Efficiency } from '@/lib/ceo/efficiency'
+import { EfficiencyTab, StagesSection } from './efficiency-sections'
 import { monthOf, type StorePlan } from '@/lib/ceo/plan'
 import { addDays } from '@/lib/ceo/period'
 import { hoursText } from '@/lib/ceo/manual-tasks'
@@ -36,14 +38,13 @@ type Data = {
   workload?: PersonLoad[]
   deadlines: Deadlines
   tasks: TaskReport | null
+  /** Missing on an old server response. */
+  efficiency?: Efficiency | null
   tasksError: string | null
   plan: { stores: Record<string, StorePlan>; total: StorePlan } | null
   planError: string | null
 }
 
-const TASK_SHORT: Record<TaskKind, string> = {
-  label: 'етикети', pack: 'опаковане', send: 'изпращане', store: 'приемане', problem: 'проблеми',
-}
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
 const KEY = 'prody_ceo_period'
 
@@ -66,17 +67,6 @@ function Figure({ label, children, className }: { label: string; children: React
   )
 }
 
-function taskHref(t: LateTask): string | undefined {
-  if (t.kind === 'problem') return '/deliveries/problems'
-  if (!t.link_id) return undefined
-  return t.kind === 'label' ? `/deliveries/${t.link_id}` : `/deliveries/trips/${t.link_id}`
-}
-
-function taskTitle(t: LateTask): string {
-  if (t.kind === 'label' || t.kind === 'problem') return t.ref_number ? `${TASK_LABEL[t.kind]} · ${formatDeliveryNumber(t.ref_number)}` : TASK_LABEL[t.kind]
-  return `${TASK_LABEL[t.kind]} · ${formatShipmentNumber(t.ref_number)}`
-}
-
 function readSaved(today: string): Range {
   try {
     const raw = localStorage.getItem(KEY)
@@ -93,7 +83,7 @@ function readSaved(today: string): Range {
  * „Развитие“ for one period the CEO picks (Владимир, 2026-12-03): the stores,
  * each employee's turnover and tasks, what is late now, and what sells where.
  */
-export function PeriodBoard({ today }: { today: string }) {
+export function PeriodBoard({ today, view }: { today: string; view: 'sales' | 'team' }) {
   const [range, setRange] = useState<Range>(() => presetRange('month', today))
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
@@ -146,7 +136,12 @@ export function PeriodBoard({ today }: { today: string }) {
     <div className="space-y-8">
       <section className="space-y-3" aria-label="Период">
         <PeriodBar range={range} today={today} onChange={change} />
-        <Meta>Периодът важи за всичко по-долу освен „Как се движат обектите“ (там са дните, седмиците и месеците до днес) и „Какво застоява“ (60 дни без продажба). Сравнението е с {data ? rangeLabel(data.prev) : 'предишния период'}.</Meta>
+        <Meta>
+          {view === 'sales'
+            ? 'Периодът важи за всичко по-долу освен „Как се движат обектите“ (там са дните, седмиците и месеците до днес) и „Какво застоява“ (60 дни без продажба). '
+            : 'Периодът важи за всичко по-долу; „чакат сега“ е към този момент. '}
+          Сравнението е с {data ? rangeLabel(data.prev) : 'предишния период'}.
+        </Meta>
         {error && <Note tone="danger">{error}</Note>}
       </section>
 
@@ -158,44 +153,52 @@ export function PeriodBoard({ today }: { today: string }) {
 
       {data && (
         <div className={cn('space-y-3', loading && 'opacity-60')}>
-          {/* The whole chain for the period */}
-          <section className="space-y-3">
-            <SectionTitle count={rangeLabel(data.range)}>Общо за периода</SectionTitle>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Tile label="Оборот" value={eur(data.byStore.total.revenue)}
-                sub={<PctBadge value={data.byStore.total.changePct} title={`${prevLabel}: ${eur(data.byStore.total.prevRevenue)}`} />} />
-              <Tile label="Печалба" value={data.byStore.total.profit == null ? '—' : eur(data.byStore.total.profit)}
-                sub={data.byStore.total.coverage != null && data.byStore.total.coverage < 99 ? <Meta>от {pct(data.byStore.total.coverage)} от оборота с покупна цена</Meta> : undefined} />
-              <Tile label="Марж" value={data.byStore.total.marginPct == null ? '—' : pct(data.byStore.total.marginPct)} />
-              <Tile label="Продадени" value={`${data.byStore.total.units.toLocaleString('bg-BG')} бр.`} />
-            </div>
-          </section>
+          {view === 'sales' ? (
+            <>
+              {/* The whole chain for the period */}
+              <section className="space-y-3">
+                <SectionTitle count={rangeLabel(data.range)}>Общо за периода</SectionTitle>
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <Tile label="Оборот" value={eur(data.byStore.total.revenue)}
+                    sub={<PctBadge value={data.byStore.total.changePct} title={`${prevLabel}: ${eur(data.byStore.total.prevRevenue)}`} />} />
+                  <Tile label="Печалба" value={data.byStore.total.profit == null ? '—' : eur(data.byStore.total.profit)}
+                    sub={data.byStore.total.coverage != null && data.byStore.total.coverage < 99 ? <Meta>от {pct(data.byStore.total.coverage)} от оборота с покупна цена</Meta> : undefined} />
+                  <Tile label="Марж" value={data.byStore.total.marginPct == null ? '—' : pct(data.byStore.total.marginPct)} />
+                  <Tile label="Продадени" value={`${data.byStore.total.units.toLocaleString('bg-BG')} бр.`} />
+                </div>
+              </section>
 
-          <PlanSection data={data} today={today} dot={dot} onSaved={() => setRange(r => ({ ...r }))} />
+              <PlanSection data={data} today={today} dot={dot} onSaved={() => setRange(r => ({ ...r }))} />
 
-          {/* Stores */}
-          <Fold id="ceo-stores" title="Обекти" hint="Оборот, печалба и марж по обект за периода.">
-            <Card><CardContent className="divide-y p-0">
-              {data.stores.filter(s => data.byStore.rows[s.id]).length === 0 ? <Empty>Няма продажби за периода.</Empty> :
-                data.stores.filter(s => data.byStore.rows[s.id])
-                  .sort((a, b) => data.byStore.rows[b.id].revenue - data.byStore.rows[a.id].revenue)
-                  .map(s => {
-                    const x = data.byStore.rows[s.id]
-                    return (
-                      <StoreRow key={s.id} name={s.name} color={dot(s.id)} sum={x} prevLabel={prevLabel}
-                        href={`/sales?store=${s.id}&from=${data.range.from}&to=${data.range.to}`} />
-                    )
-                  })}
-            </CardContent></Card>
-          </Fold>
+              {/* Stores */}
+              <Fold id="ceo-stores" title="Обекти" hint="Оборот, печалба и марж по обект за периода.">
+                <Card><CardContent className="divide-y p-0">
+                  {data.stores.filter(s => data.byStore.rows[s.id]).length === 0 ? <Empty>Няма продажби за периода.</Empty> :
+                    data.stores.filter(s => data.byStore.rows[s.id])
+                      .sort((a, b) => data.byStore.rows[b.id].revenue - data.byStore.rows[a.id].revenue)
+                      .map(s => {
+                        const x = data.byStore.rows[s.id]
+                        return (
+                          <StoreRow key={s.id} name={s.name} color={dot(s.id)} sum={x} prevLabel={prevLabel}
+                            href={`/sales?store=${s.id}&from=${data.range.from}&to=${data.range.to}`} />
+                        )
+                      })}
+                </CardContent></Card>
+              </Fold>
 
-          <PeopleSection data={data} prevLabel={prevLabel} storeName={storeName} />
+              <Fold id="ceo-insights" title="Какво се продава, от кого и какво стои" hint="Топ продукти, кой продава повече, застояла стока.">
+                <CeoInsightsSection range={data.range} />
+              </Fold>
+            </>
+          ) : (
+            <>
+              <PeopleSection data={data} prevLabel={prevLabel} storeName={storeName} />
 
-          <TasksSection data={data} personName={personName} storeName={storeName} onDeadlines={reloadDeadlines} />
+              {data.efficiency && <StagesSection eff={data.efficiency} range={data.range} prevLabel={prevLabel} />}
 
-          <Fold id="ceo-insights" title="Какво се продава, от кого и какво стои" hint="Топ продукти, кой продава повече, застояла стока.">
-            <CeoInsightsSection range={data.range} />
-          </Fold>
+              <TasksSection data={data} personName={personName} storeName={storeName} onDeadlines={reloadDeadlines} />
+            </>
+          )}
         </div>
       )}
     </div>
@@ -222,17 +225,12 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
   const total = data.bySeller.total.revenue
   const top = sales[0]?.[1].revenue || 1
 
-  const tasks = Object.entries(data.tasks?.people || {})
-    .filter(([, t]) => t.done > 0 || t.assignedOpen > 0)
-    .sort((a, b) => b[1].done - a[1].done || b[1].assignedOpen - a[1].assignedOpen)
-  const noDeadlines = Object.keys(data.deadlines).length === 0
-
   return (
-    <Fold id="ceo-people" title="Служители" hint="Продажби, задачи и натоварване на всеки.">
+    <Fold id="ceo-people" title="Служители" hint="Продажби, ефективност по задачите и натоварване на всеки.">
       <div className="inline-flex rounded-lg border bg-white p-0.5" role="tablist">
-        {([['sales', 'Продажби'], ['tasks', 'Задачи'], ['load', 'Натоварване']] as const).map(([k, label]) => (
+        {([['sales', 'Продажби'], ['tasks', 'Ефективност'], ['load', 'Натоварване']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cn('h-9 rounded-md px-4 text-sm font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
+            className={cn('h-9 rounded-md px-3 text-sm sm:px-4 font-medium', tab === k ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
             {label}
           </button>
         ))}
@@ -273,55 +271,10 @@ function PeopleSection({ data, prevLabel, storeName }: { data: Data; prevLabel: 
             })}
           </CardContent></Card>
         </>
-      ) : data.tasksError ? (
-        <Note tone="warn">{data.tasksError}</Note>
+      ) : data.tasksError || !data.efficiency ? (
+        <Note tone="warn">{data.tasksError || 'Опреснете страницата.'}</Note>
       ) : (
-        <>
-          <Meta>
-            Колко задачи от доставките е свършил всеки за периода и колко от тях навреме.
-            Закъснялата задача се брои на този, който я е поел с „Поемам“.
-          </Meta>
-          {noDeadlines && <Note>Сроковете още не са зададени, затова няма „навреме“ и „закъсняла“. Задайте ги в „Срокове и закъснения“ по-долу.</Note>}
-          <Card><CardContent className="divide-y p-0">
-            {tasks.length === 0 ? <Empty>Няма свършени задачи за периода.</Empty> : tasks.map(([id, t]) => {
-              const kinds = TASK_KINDS.filter(k => t.byKind[k]).map(k => `${TASK_SHORT[k]} ${t.byKind[k]}`).join(' · ')
-              const sum = t.onTime + t.late + t.noDeadline || 1
-              return (
-                <div key={id} className="space-y-2 px-3 py-3 sm:px-4">
-                  <div className="flex items-start gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-slate-900">{name(id)}</div>
-                      {sub(id) && <Meta>{sub(id)}</Meta>}
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <div className="text-lg font-semibold tabular-nums text-slate-900">{t.done}</div>
-                      <Meta>свършени</Meta>
-                    </div>
-                  </div>
-                  {t.done > 0 && (
-                    <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
-                      <div className="h-full bg-emerald-500" style={{ width: `${(t.onTime / sum) * 100}%` }} />
-                      <div className="h-full bg-red-500" style={{ width: `${(t.late / sum) * 100}%` }} />
-                      <div className="h-full bg-slate-300" style={{ width: `${(t.noDeadline / sum) * 100}%` }} />
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                    {t.onTime > 0 && <span className="text-emerald-700">{t.onTime} навреме</span>}
-                    {t.late > 0 && <span className="font-medium text-red-700">{t.late} закъснели</span>}
-                    {t.noDeadline > 0 && !noDeadlines && <span className="text-slate-600">{t.noDeadline} без срок</span>}
-                    {t.assignedOpen > 0 && (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">Чака го сега: {t.assignedOpen}</span>
-                    )}
-                    {t.assignedLate > 0 && (
-                      <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-800">Поети от него, закъснели: {t.assignedLate}</span>
-                    )}
-                  </div>
-                  {kinds && <Meta>{kinds}</Meta>}
-                </div>
-              )
-            })}
-          </CardContent></Card>
-        </>
+        <EfficiencyTab eff={data.efficiency} range={data.range} name={name} sub={sub} />
       )}
     </Fold>
   )

@@ -1,3 +1,5 @@
+import { readOpenPickups } from '@/lib/pickups/pickups-data'
+import { pickupTasks, type Pickup } from '@/lib/pickups/pickups'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-orders/tasks'
@@ -255,7 +257,7 @@ export async function getStoreIncomingAll(db: Db, storeId: string | null) {
   return { ships, planned }
 }
 
-async function getAdminState(supabase: Db) {
+export async function getAdminState(supabase: Db) {
   const [toReceive, plan, toLabel, unsent, trips, atStores, stores, problems] = await Promise.all([
     getWaitingToReceive(supabase),
     getOpenPlanRows(supabase),
@@ -391,7 +393,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, expiry] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, expiry, pickups] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -417,6 +419,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
       return expiryTaskCards(admin, data ? { id: data.id, name: data.name, warehouse: !!data.is_warehouse } : null, today,
         who.role === 'seller' ? '/my-expiry' : '/expiry')
     })().catch(logEmpty<Task[]>('expiry', [])),
+    readOpenPickups(admin).catch(logEmpty<Pickup[]>('store pickups', [])),
   ])
   const all = sortTasks([
     ...manual,
@@ -430,6 +433,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...leaveTasks({ me: who.userId, ceo: !!who.isCeo, today, leaves: leave.leaves, people: leave.people, href: leaveHref(who) }),
     ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
     ...expiry,
+    ...pickupTasks(pickups, { userId: who.userId, storeId: who.role === 'seller' ? who.storeId : null, office: who.role === 'admin' }, today),
   ])
   const refs = claimRefs(all)
   const [claims, over] = await Promise.all([

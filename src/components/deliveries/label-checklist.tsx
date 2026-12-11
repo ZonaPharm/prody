@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Input } from '@/components/ui/input'
@@ -12,8 +12,12 @@ import { defaultSplit, splitError, splitTargets, splitText, type LabelItem } fro
 import { cn } from '@/lib/utils'
 import { ProductThumb } from './product-picker'
 import { NextStep } from './step-trail'
-import { ChecklistSteps, ProblemButton, ProblemDialog, ProblemText, RowTick, SignBar, postJson, rowTone } from './checklist-ui'
+import { ChecklistSteps, ProblemButton, ProblemDialog, ProblemText, RowTick, ScanCount, ScanFlash, SignBar, postJson, rowTone } from './checklist-ui'
+import { ScanBar, ScanNoticeBanner } from '@/components/scan/scan-ui'
+import { useCountScan } from '@/components/scan/use-count-scan'
+import { countProgress, type CountRow } from '@/lib/barcodes/count'
 import { Note } from '@/components/ui/text'
+import { afterStep } from '@/components/next-step/next-step'
 
 /** The label sheets for these lines (at most 300 in one go), in a new tab. */
 function printHref(itemIds: string[]): string {
@@ -28,6 +32,9 @@ function printHref(itemIds: string[]): string {
  * still need some (ready for the next trip); the rest stay labelled in Офис.
  * "Само част" when only some are done: how many, and where those go, inside the plan.
  * "Не е наред" when something is wrong.
+ *
+ * Scanning the stuck labels counts the pieces: a row is ticked when all are
+ * scanned; a product that is not waiting for a label is a red notice.
  */
 export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: {
   rows: LabelItem[]
@@ -99,6 +106,25 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
     })
   }
 
+  // Scanning counts among the rows of the chosen delivery (all, when none is chosen).
+  const scanRows: CountRow[] = useMemo(() => rows
+    .filter(r => !delivery || r.delivery_id === delivery)
+    .map(r => ({
+      id: r.item_id,
+      name: r.product_name,
+      expected: r.expected,
+      codes: { barcode: r.barcode, internal_barcode: r.internal_barcode },
+      ticked: !!state[r.item_id]?.checked && !state[r.item_id]?.problem,
+    })), [rows, delivery, state])
+  const scan = useCountScan({
+    rows: scanRows,
+    listName: 'списъка за етикетиране',
+    // A row marked "Само част" or "Не е наред" keeps it: scanning it full does not tick it.
+    onComplete: useCallback((id: string) => setState(prev => prev[id]?.problem ? prev : { ...prev, [id]: { checked: true, problem: null } }), []),
+    onIncomplete: useCallback((id: string) => setState(prev => prev[id] ? { ...prev, [id]: { ...prev[id], checked: false } } : prev), []),
+    enabled: !signing,
+  })
+
   async function sign() {
     setSigning(true)
     setError('')
@@ -107,6 +133,7 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
       setState({})
       setSplits({})
       setReadyNow(data.ready ?? 0)
+      afterStep('labelled', { params: { labelled: data.labelled ?? 0, ready: data.ready ?? 0, signals: data.signals ?? 0 } })
       setDone(
         `Етикетирани ${data.labelled} бр.` +
           (data.ready ? `, от тях ${data.ready} бр. са готови за магазините` : '') +
@@ -138,6 +165,14 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
             <>Натиснете <b>„С етикет“</b> на всеки ред, който е готов. Ако е готова само част, „Само част“.</>,
             <>Натиснете <b>„Подписвам“</b> долу. Чак тогава стоката става готова за курс.</>,
           ]} />
+          <ScanNoticeBanner notice={scan.notice} onClose={scan.clearNotice} />
+          <ScanBar
+            onScan={scan.handleScan}
+            notice={scan.notice}
+            onCloseNotice={scan.clearNotice}
+            progress={countProgress(scanRows, scan.counts)}
+            hint="Може и да сканирате всеки залепен етикет: редът се отметва сам, когато са всички."
+          />
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -165,7 +200,8 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
               const sp = part != null ? splitOf(r, part) : []
               const spErr = part != null ? splitError(targets, sp, part, storeName) : null
               return (
-                <li key={r.item_id} className={cn('flex flex-col gap-3 px-3 py-3 md:flex-row md:items-center', s?.problem?.kind === 'partial' ? 'bg-amber-50/60' : rowTone(s))} data-testid="label-row">
+                <li key={r.item_id} className={cn('relative flex flex-col gap-3 px-3 py-3 md:flex-row md:items-center scroll-mt-28', s?.problem?.kind === 'partial' ? 'bg-amber-50/60' : rowTone(s))} data-testid="label-row" data-scan-row={r.item_id}>
+                  <ScanFlash at={scan.flash?.id === r.item_id ? scan.flash.at : undefined} />
                   <div className="flex flex-1 min-w-0 gap-3">
                   <ProductThumb src={r.image} size={40} />
                   <div className="flex-1 min-w-0">
@@ -182,6 +218,13 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
                       <span className="text-muted-foreground"> → {splitText(r.split, storeName)}</span>
                     </div>
                     {s?.problem && s.problem.kind !== 'partial' && <ProblemText step="label" problem={s.problem} />}
+                    <ScanCount
+                      count={scan.counts[r.item_id] ?? 0}
+                      expected={r.expected}
+                      shortText="Готови само"
+                      onUndo={() => scan.undo(r.item_id)}
+                      onShort={s?.problem ? undefined : () => setRow(r.item_id, { checked: false, problem: { kind: 'partial', qty: scan.counts[r.item_id] ?? 0 } })}
+                    />
                     {s?.problem?.kind === 'partial' && (
                       <label className="mt-1 flex flex-wrap items-center gap-2 text-sm text-amber-900">
                         Готови сега (преопаковани и с етикет):
@@ -238,7 +281,7 @@ export function LabelChecklist({ rows, storeNames, userName, initialDelivery }: 
                     text="С етикет"
                     blockedText={s?.problem?.kind === 'partial' ? 'Само част: напишете колко' : 'Не е наред'}
                     label={`Етикетирани: ${r.product_name}`}
-                    onChange={on => setRow(r.item_id, { checked: on })}
+                    onChange={on => { setRow(r.item_id, { checked: on }); if (!on) scan.resetRow(r.item_id) }}
                   />
                   {s?.problem?.kind === 'partial' && (
                     <Button variant="outline" size="sm" onClick={() => setRow(r.item_id, { problem: null, checked: true })}>

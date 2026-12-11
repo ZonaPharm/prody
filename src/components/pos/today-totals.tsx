@@ -59,8 +59,10 @@ export function useTodayTotals(storeId: string, refreshKey: number) {
  * „Днес продадохте“: two boxes in the colours of the pay buttons
  * (blue = В брой, green = С карта), the total and the number of sales.
  */
-export function TodayTotals({ sums, loading, onRefresh, className, title = 'Днес продадохте', showCount = true }: {
+export function TodayTotals({ sums, loading, onRefresh, className, title = 'Днес продадохте', showCount = true, onCloseTill }: {
   sums: PaySums | null
+  /** „Затвори касата“ (the end-of-day count), on the till only. */
+  onCloseTill?: () => void
   /** „· 5 продажби“ after the title; off where the page counts sales itself. */
   showCount?: boolean
   /** „Днес продадохте“ on the till; „Моите продажби“ says the period. */
@@ -81,6 +83,17 @@ export function TodayTotals({ sums, loading, onRefresh, className, title = 'Дн
         <p className="text-xs font-medium text-muted-foreground">
           {title}{showCount && known && s.sales > 0 ? ` · ${salesWord(s.sales)}` : ''}
         </p>
+        <span className="flex items-center gap-1">
+        {onCloseTill && (
+          <button
+            type="button"
+            onClick={onCloseTill}
+            data-testid="open-cash-close"
+            className="rounded-md border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          >
+            Затвори касата
+          </button>
+        )}
         {onRefresh && (
           <button
             type="button"
@@ -91,6 +104,7 @@ export function TodayTotals({ sums, loading, onRefresh, className, title = 'Дн
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </button>
         )}
+        </span>
       </div>
       <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
         <Box label="💵 В брой" value={known ? euro(s.cash) : '…'} testId="today-cash" className="border-blue-200 bg-blue-50 text-blue-900" />

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import {
@@ -15,8 +15,13 @@ import { formatDeliveryNumber, formatMoney, formatShipmentNumber } from '@/lib/d
 import type { ShipmentLineView } from '@/lib/deliveries/work'
 import { cn } from '@/lib/utils'
 import { ProductThumb } from './product-picker'
-import { ProblemButton, ProblemDialog, ProblemText, RowTick, SignBar, postJson, rowTone } from './checklist-ui'
+import { ProblemButton, ProblemDialog, ProblemText, RowTick, ScanCount, ScanFlash, SignBar, postJson, rowTone } from './checklist-ui'
+import { ScanBar, ScanNoticeBanner } from '@/components/scan/scan-ui'
+import { useCountScan } from '@/components/scan/use-count-scan'
+import { countProgress, type CountRow } from '@/lib/barcodes/count'
+import type { ProblemKind } from '@/lib/deliveries/checklist'
 import { Empty, Note } from '@/components/ui/text'
+import { afterStep } from '@/components/next-step/next-step'
 
 /**
  * One shipment, line by line. Two uses:
@@ -25,6 +30,10 @@ import { Empty, Note } from '@/components/ui/text'
  *   mode 'store' — in the store, when the boxes arrive: ticked = received;
  *                  short lines become signals and leave the store's stock.
  * Every line must be ticked or marked before signing.
+ *
+ * Scanning counts the pieces (src/components/scan/use-count-scan.ts): a row is
+ * ticked when all its pieces are scanned; a product that is not in the shipment
+ * or one too many is a red notice with a buzz.
  */
 export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, userName, doneHref }: {
   mode: 'pack' | 'store'
@@ -38,7 +47,7 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
   const router = useRouter()
   const [state, setState] = useState<Record<string, RowState>>({})
   const [boxes, setBoxes] = useState('')
-  const [problemFor, setProblemFor] = useState<ShipmentLineView | null>(null)
+  const [problemFor, setProblemFor] = useState<{ line: ShipmentLineView; initial?: { kind: ProblemKind; qty: number } } | null>(null)
   const [signing, setSigning] = useState(false)
   const [error, setError] = useState('')
 
@@ -54,12 +63,29 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
   const boxCount = boxes.trim() === '' ? 0 : Number(boxes)
   const needBoxes = mode === 'pack' && !(Number.isInteger(boxCount) && boxCount >= 1)
 
-  function setRow(id: string, patch: Partial<RowState>) {
+  const setRow = useCallback((id: string, patch: Partial<RowState>) => {
     setState(prev => {
       const cur = prev[id] ?? { checked: false, problem: null }
       return { ...prev, [id]: { ...cur, ...patch } }
     })
-  }
+  }, [])
+
+  const scanRows: CountRow[] = useMemo(() => lines.map(l => ({
+    id: l.id,
+    name: l.product_name,
+    expected: l.qty,
+    codes: { barcode: l.barcode, internal_barcode: l.internal_barcode },
+    ticked: !!state[l.id]?.checked && !state[l.id]?.problem,
+  })), [lines, state])
+  const scan = useCountScan({
+    rows: scanRows,
+    listName: 'тази пратка',
+    // A row marked "Не е наред" keeps its problem: scanning it full does not tick it.
+    onComplete: useCallback((id: string) => setState(prev => prev[id]?.problem ? prev : { ...prev, [id]: { checked: true, problem: null } }), []),
+    onIncomplete: useCallback((id: string) => setRow(id, { checked: false }), [setRow]),
+    enabled: !signing,
+  })
+  const shortKind: ProblemKind = mode === 'pack' ? 'partial' : 'short'
 
   async function sign() {
     setSigning(true)
@@ -67,8 +93,10 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
     try {
       if (mode === 'pack') {
         await postJson(`/api/deliveries/shipments/${shipmentId}/pack`, { ...pack.body, box_count: boxCount }, 'Опаковането не мина')
+        afterStep('packed', { id: shipmentId })
       } else {
         await postJson(`/api/shipments/${shipmentId}/confirm`, { lines: confirm.lines }, 'Потвърждението не мина')
+        afterStep('store-accepted', { id: shipmentId })
       }
       router.push(doneHref)
       router.refresh()
@@ -88,11 +116,24 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
 
   return (
     <div className="space-y-4 pb-28">
+      <ScanNoticeBanner notice={scan.notice} onClose={scan.clearNotice} />
+      {lines.length > 0 && (
+        <ScanBar
+          onScan={scan.handleScan}
+          notice={scan.notice}
+          onCloseNotice={scan.clearNotice}
+          progress={countProgress(scanRows, scan.counts)}
+          hint={mode === 'pack'
+            ? 'Сканирайте всяка бройка, преди да я сложите в кашона. Редът се отметва сам, когато са всички.'
+            : 'Сканирайте всяка пристигнала бройка. Редът се отметва сам, когато са всички.'}
+        />
+      )}
       <ul className="rounded-lg border bg-white divide-y">
         {lines.map(l => {
           const s = state[l.id]
           return (
-            <li key={l.id} className={cn('flex flex-col gap-3 px-3 py-3 md:flex-row md:items-center', rowTone(s))} data-testid="shipment-row">
+            <li key={l.id} className={cn('relative flex flex-col gap-3 px-3 py-3 md:flex-row md:items-center scroll-mt-28', rowTone(s))} data-testid="shipment-row" data-scan-row={l.id}>
+              <ScanFlash at={scan.flash?.id === l.id ? scan.flash.at : undefined} />
               <div className="flex flex-1 min-w-0 gap-3">
               <ProductThumb src={l.image} size={40} />
               <div className="flex-1 min-w-0">
@@ -104,11 +145,18 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
                 </div>
                 <div className="text-sm">{mode === 'store' && <span className="text-muted-foreground">Изпратени </span>}<span className="font-semibold">{l.qty} бр.</span></div>
                 {s?.problem && <ProblemText step={mode} problem={s.problem} expected={l.qty} />}
+                <ScanCount
+                  count={scan.counts[l.id] ?? 0}
+                  expected={l.qty}
+                  shortText={mode === 'pack' ? 'В кашона само' : 'Дошли са само'}
+                  onUndo={() => scan.undo(l.id)}
+                  onShort={s?.problem ? undefined : () => setProblemFor({ line: l, initial: { kind: shortKind, qty: scan.counts[l.id] ?? 0 } })}
+                />
               </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                <RowTick state={s} text={mode === 'pack' ? 'В кашона' : 'Получено'} blockedText={s?.problem?.kind === 'partial' ? 'Само част' : 'Не е наред'} label={`${mode === 'pack' ? 'В кашона' : 'Получено'}: ${l.product_name}`} onChange={on => setRow(l.id, { checked: on })} />
-                <ProblemButton state={s} onOpen={() => setProblemFor(l)} onClear={() => setRow(l.id, { problem: null })} />
+                <RowTick state={s} text={mode === 'pack' ? 'В кашона' : 'Получено'} blockedText={s?.problem?.kind === 'partial' ? 'Само част' : 'Не е наред'} label={`${mode === 'pack' ? 'В кашона' : 'Получено'}: ${l.product_name}`} onChange={on => { setRow(l.id, { checked: on }); if (!on) scan.resetRow(l.id) }} />
+                <ProblemButton state={s} onOpen={() => setProblemFor({ line: l })} onClear={() => setRow(l.id, { problem: null })} />
               </div>
             </li>
           )
@@ -139,13 +187,14 @@ export function ShipmentChecklist({ mode, shipmentId, number, storeName, lines, 
       {problemFor && (
         <ProblemDialog
           step={mode}
-          title={problemFor.product_name}
-          expected={problemFor.qty}
-          hint={problemFor.plan_id == null && mode === 'pack'
-            ? `В пратката са ${problemFor.qty} бр. от Офис. Ако слагате по-малко, редът се намалява и останалото си стои в Офис.`
-            : `В пратката са ${problemFor.qty} бр.`}
+          title={problemFor.line.product_name}
+          expected={problemFor.line.qty}
+          initial={problemFor.initial}
+          hint={problemFor.line.plan_id == null && mode === 'pack'
+            ? `В пратката са ${problemFor.line.qty} бр. от Офис. Ако слагате по-малко, редът се намалява и останалото си стои в Офис.`
+            : `В пратката са ${problemFor.line.qty} бр.`}
           onClose={() => setProblemFor(null)}
-          onSave={p => { setRow(problemFor.id, { problem: p, checked: false }); setProblemFor(null) }}
+          onSave={p => { setRow(problemFor.line.id, { problem: p, checked: false }); setProblemFor(null) }}
         />
       )}
       {lines.length === 0 && (
