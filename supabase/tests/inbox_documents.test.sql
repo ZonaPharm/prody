@@ -1,7 +1,7 @@
 -- Tests for migration 20261222_inbox_documents: incoming documents by e-mail.
 --
--- Run against STAGING. Reads only and checks the tables, rights and rules; the
--- one write (an ЕИК that must be refused) is undone. Every row should read
+-- Run against STAGING. Checks the tables, rights and rules; the few test writes
+-- are undone inside the function. Every row should read
 -- passed = true (8 rows).
 
 create or replace function pg_temp.inbox_tests()
@@ -42,26 +42,33 @@ begin
   select count(*) into v_n from storage.buckets where id = 'inbox-files' and not public;
   test := 'I6 private bucket inbox-files'; passed := v_n = 1; detail := v_n::text; return next;
 
-  -- I7 a supplier ЕИК is 9 or 13 digits.
-  insert into public.suppliers (name) values ('TEST inbox ЕИК ' || gen_random_uuid()) returning id into v_s;
-  update public.suppliers set eik = '123456789' where id = v_s;
+  -- I7 a supplier ЕИК is 9 or 13 digits. The test supplier is undone by the outer block.
   begin
-    update public.suppliers set eik = 'BG12' where id = v_s;
-    v_err := null;
-  exception when others then v_err := sqlerrm;
+    insert into public.suppliers (name) values ('TEST inbox ЕИК ' || gen_random_uuid()) returning id into v_s;
+    update public.suppliers set eik = '123456789' where id = v_s;
+    begin
+      update public.suppliers set eik = 'BG12' where id = v_s;
+      v_err := 'accepted';
+    exception when others then v_err := sqlerrm;
+    end;
+    raise exception 'undo';
+  exception when others then
+    if sqlerrm <> 'undo' then v_err := sqlerrm; end if;
   end;
-  test := 'I7 bad ЕИК refused'; passed := v_err is not null; detail := coalesce(v_err, 'accepted'); return next;
+  test := 'I7 bad ЕИК refused'; passed := v_err like '%suppliers_eik_check%'; detail := v_err; return next;
 
-  -- I8 a message is taken once (same Message-ID).
+  -- I8 a message is taken once (same Message-ID). Both rows are undone.
   begin
     insert into public.inbox_messages (message_key) values ('<test-inbox@prody>');
     insert into public.inbox_messages (message_key) values ('<test-inbox@prody>');
-    v_err := null;
-  exception when unique_violation then v_err := 'unique';
+    v_err := 'twice';
+    raise exception 'undo';
+  exception
+    when unique_violation then v_err := 'unique';
+    when others then if sqlerrm <> 'undo' then v_err := sqlerrm; end if;
   end;
-  test := 'I8 one row per Message-ID'; passed := v_err = 'unique'; detail := coalesce(v_err, 'twice'); return next;
+  test := 'I8 one row per Message-ID'; passed := v_err = 'unique'; detail := v_err; return next;
 end $$;
 
-begin;
+-- Every write above is undone inside the function, so this changes nothing.
 select * from pg_temp.inbox_tests();
-rollback;
