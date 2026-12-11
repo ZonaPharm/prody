@@ -31,6 +31,8 @@ import { LotsInStock } from '@/components/products/lots-in-stock'
 import { batchLot, hasDeliveryLine, lotsInStock, withoutDeliveryLot } from '@/lib/products/lots'
 import { LotEdit } from '@/components/deliveries/lot-edit'
 import { sofiaToday } from '@/lib/date-utils'
+import { loadProductPriceChanges } from '@/lib/price-changes/data'
+import { ProductPriceChanges } from '@/components/price-changes/product-price-changes'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -86,6 +88,11 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   const deliveryLines: ProductDeliveryLine[] = deliveriesOn
     ? await getProductDeliveries(supabase, id, 50).catch(() => [])
     : []
+  // „Смени на цената“: the last year (a failure leaves the card out).
+  const priceChanges = await loadProductPriceChanges(createAdminClient(), id).catch(e => {
+    console.error('product price changes failed:', e instanceof Error ? e.message : JSON.stringify(e))
+    return null
+  })
   const storeNames = new Map<string, string>(((stores || []) as any[]).map(s => [s.id, s.name]))
   const warehouseName = ((stores || []) as any[]).find(s => s.is_warehouse)?.name ?? 'Офис'
   const storeName = (sid: string) => storeNames.get(sid) ?? '?'
@@ -338,6 +345,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
               )}
             </CardContent>
           </Card>
+
+          {priceChanges && <ProductPriceChanges changes={priceChanges} />}
 
           {deliveryLines.length > 0 && (
             <Card>

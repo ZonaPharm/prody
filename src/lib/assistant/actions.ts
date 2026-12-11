@@ -325,8 +325,9 @@ const PRODUCT_COLUMNS = 'id, name, description, price, cost_price, min_quantity,
 const proposeProductChange: AssistantTool = {
   name: 'propose_product_change',
   description:
-    'Подготвя ПРОМЯНА на продукт (цена, име, доставна цена, минимум, баркод, категория, етикет, статус) и я показва като ' +
-    'карта „преди → след“ с бутон „Запиши“. Не записва нищо. Наличността не се сменя оттук (тя е през инвентаризация).',
+    'Подготвя ПРОМЯНА на продукт (име, доставна цена, минимум, баркод, категория, етикет, статус) и я показва като ' +
+    'карта „преди → след“ с бутон „Запиши“. Не записва нищо. Наличността не се сменя оттук (тя е през инвентаризация). ' +
+    'Продажната цена НЕ се сменя оттук: тя се сменя от страницата на продукта (избор за етикетите + одобрение от CEO).',
   status: 'Подготвям промяната…',
   schema: z.object({ product_id: uuid, changes: productChangesSchema }),
   async run(ctx, { product_id, changes }) {
@@ -345,6 +346,10 @@ const proposeProductChange: AssistantTool = {
       if (taken) return { error: `Баркодът вече е на продукта „${taken}“.` }
     }
     const diff = productDiff(current, changes)
+    // A new sale price goes through the product page (sticker choice + CEO approval).
+    if (diff.price) {
+      return { error: `Продажната цена не се сменя от асистента. Кажи на човека да я смени от страницата на продукта (/catalog/${product_id}): там се избира какво става с етикетите и CEO я одобрява.` }
+    }
     if (!Object.keys(diff).length) return { error: 'Нищо не се променя: стойностите са същите.' }
     const names: Record<string, string> = {}
     const catIds = [diff.category_id?.[0], diff.category_id?.[1]].filter(Boolean) as string[]

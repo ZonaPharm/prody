@@ -205,6 +205,11 @@ export async function execute(db: Db, actor: Actor, action: ActionCard, kind: Co
   // product_update
   const proposal = action.payload
   const patch: Record<string, unknown> = { ...edited.after }
+  // A new price goes through the product page: the choice for the stickers and the
+  // CEO's approval (src/lib/price-changes, Владимир 11.12), never straight from here.
+  if ('price' in patch) {
+    return { ok: false, error: 'Цената се сменя от страницата на продукта: там се избира какво става с етикетите и CEO я одобрява.' }
+  }
   if ('barcode' in patch) {
     const code = normalizeCode(patch.barcode as string)
     const problem = code ? factoryBarcodeProblem(code) : null

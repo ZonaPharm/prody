@@ -24,6 +24,7 @@ import {
   Sparkles,
   TrendingUp,
   Video,
+  Tag,
 } from 'lucide-react'
 import { SwitchRoleButton } from '@/components/admin/switch-role-button'
 import { useWaiting, WaitingStrip, type WaitingSource } from '@/components/tasks/waiting'
@@ -61,6 +62,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/my-leave': CalendarDays,
   '/meetings': Video,
   '/my-meetings': Video,
+  '/price-changes': Tag,
 }
 
 export interface ShellNavItem {

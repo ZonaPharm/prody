@@ -83,3 +83,14 @@ export function productLabel(p: ProductRow & { id: string }): PrintLabel {
 export function labelMeta(l: Pick<PrintLabel, 'source' | 'code'>, price: string): string {
   return [l.source, l.code || 'без баркод', price].filter(Boolean).join(' · ')
 }
+
+/**
+ * New prices (src/lib/price-changes): one location's units of a product whose price
+ * changed, as many labels as units there, the location as the source („за Варна“).
+ */
+export function priceChangeLabel(p: ProductRow & { id: string }, row: { id: string; units: number }, store: string, kind?: string | null): PrintLabel {
+  const f = face(p)
+  // The kind at the change: a „Готов“ product with a price stuck by hand gets a
+  // „Само цена“ sticker (the admin's answer in the price dialog).
+  return { key: row.id, ...f, priceOnly: kind ? kind === 'price' : f.priceOnly, source: store ? `за ${store}` : '', count: Math.max(0, row.units) }
+}

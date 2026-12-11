@@ -4,7 +4,8 @@ import { requireDeliveriesAdmin } from '@/lib/deliveries/page-gate'
 import { isUuid } from '@/lib/deliveries/api'
 import { PROFILE_COLUMNS, profileFromRow, type SheetProfile } from '@/lib/labels/profiles'
 import { LabelSheets, type PrintLabel } from '@/components/labels/label-sheets'
-import { deliveryItemLabel, productLabel } from '@/lib/labels/print-labels'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { deliveryItemLabel, priceChangeLabel, productLabel } from '@/lib/labels/print-labels'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Етикети' }
@@ -15,19 +16,25 @@ const MAX_ITEMS = 300
  * Labels for pre-cut A4 sheets. Two ways in:
  * - ?items= the delivery lines from "Етикетиране" (comma separated); each line starts
  *   with as many labels as it has units still without one;
- * - ?product= one product from the catalogue, starting with one label.
+ * - ?product= one product from the catalogue, starting with one label;
+ * - ?prices= locations of price changes („Смени на цени“, comma separated): as many
+ *   labels with the new price as units there.
  * The count, the sheet and the first free cell are set on the page. Printing never
  * marks anything as labelled. Outside the admin layout, so only the sheets print.
  */
-export default async function LabelsPrintPage({ searchParams }: { searchParams: Promise<{ items?: string; product?: string }> }) {
+export default async function LabelsPrintPage({ searchParams }: { searchParams: Promise<{ items?: string; product?: string; prices?: string }> }) {
   await requireDeliveriesAdmin()
-  const { items, product } = await searchParams
+  const { items, product, prices } = await searchParams
   const supabase = await createServerSupabaseClient()
 
   let labels: PrintLabel[]
   if (product !== undefined) {
     if (!isUuid(product)) notFound()
     labels = await readProduct(supabase, product)
+  } else if (prices !== undefined) {
+    const ids = [...new Set(prices.split(',').map(s => s.trim()).filter(isUuid))].slice(0, MAX_ITEMS)
+    if (ids.length === 0) notFound()
+    labels = await readPriceRows(supabase, ids)
   } else {
     const ids = [...new Set((items ?? '').split(',').map(s => s.trim()).filter(isUuid))].slice(0, MAX_ITEMS)
     if (ids.length === 0) notFound()
@@ -72,6 +79,25 @@ async function readWithColumns(read: (cols: string) => Promise<{ data: any; erro
 async function readProduct(supabase: any, id: string): Promise<PrintLabel[]> {
   const data = await readWithColumns(cols => supabase.from('products').select(`id, ${cols}`).eq('id', id).maybeSingle())
   return data ? [productLabel(data)] : []
+}
+
+/** Location rows of price changes (server-only tables), then their products as usual. */
+async function readPriceRows(supabase: any, ids: string[]): Promise<PrintLabel[]> {
+  const admin = createAdminClient() as any
+  const { data: rows, error } = await admin.from('price_change_stores')
+    .select('id, units, store:stores(name), change:price_changes(product_id, label_kind)').in('id', ids)
+  if (error) throw new Error(error.message)
+  const productIds = [...new Set((rows ?? []).map((r: any) => r.change?.product_id).filter(Boolean))] as string[]
+  if (!productIds.length) return []
+  const products = await readWithColumns(cols => supabase.from('products').select(`id, ${cols}`).in('id', productIds))
+  const byId = new Map<string, any>((products ?? []).map((p: any) => [p.id, p]))
+  // In the order asked (the screen lists them by store).
+  const byRow = new Map<string, any>((rows ?? []).map((r: any) => [r.id, r]))
+  return ids.flatMap(id => {
+    const r = byRow.get(id)
+    const p = r && byId.get(r.change?.product_id)
+    return p ? [priceChangeLabel(p, r, r.store?.name ?? '', r.change?.label_kind)] : []
+  })
 }
 
 async function readItems(supabase: any, ids: string[]): Promise<PrintLabel[]> {

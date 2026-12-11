@@ -1,3 +1,5 @@
+import { loadActive as loadPriceItems } from '@/lib/price-changes/data'
+import { adminTasks as priceAdminTasks, ceoTasks as priceCeoTasks, officeTasks as priceOfficeTasks, storeTasks as priceStoreTasks } from '@/lib/price-changes/model'
 import { readOpenPickups } from '@/lib/pickups/pickups-data'
 import { pickupTasks, type Pickup } from '@/lib/pickups/pickups'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
@@ -393,7 +395,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, expiry, pickups] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, expiry, pickups, prices] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -420,6 +422,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
         who.role === 'seller' ? '/my-expiry' : '/expiry')
     })().catch(logEmpty<Task[]>('expiry', [])),
     readOpenPickups(admin).catch(logEmpty<Pickup[]>('store pickups', [])),
+    priceTasks(admin, who).catch(logEmpty<Task[]>('price changes', [])),
   ])
   const all = sortTasks([
     ...manual,
@@ -433,6 +436,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...leaveTasks({ me: who.userId, ceo: !!who.isCeo, today, leaves: leave.leaves, people: leave.people, href: leaveHref(who) }),
     ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
     ...expiry,
+    ...prices,
     ...pickupTasks(pickups, { userId: who.userId, storeId: who.role === 'seller' ? who.storeId : null, office: who.role === 'admin' }, today),
   ])
   const refs = claimRefs(all)
@@ -445,6 +449,30 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ? withStoreOwner(claimed, await storeOwnerOf(admin, who.storeId).catch(logEmpty('store owner', null)))
     : claimed
   return { tasks: withOverdue(owned, over, formatHours), notifications }
+}
+
+/**
+ * Смяна на цена: the seller's store (new prices to acknowledge, labels to swap or
+ * coming); Офис and admins: labels to print, send, swap in Офис; admins: the choice
+ * for a price written outside the form; the CEO: proposals to approve.
+ */
+async function priceTasks(admin: Db, who: TasksFor): Promise<Task[]> {
+  if (who.role === 'seller') {
+    if (!who.storeId) return []
+    const [{ data: me }, { data: store }] = await Promise.all([
+      admin.from('users').select('created_at').eq('id', who.userId).maybeSingle(),
+      admin.from('stores').select('id, name').eq('id', who.storeId).maybeSingle(),
+    ])
+    if (!store) return []
+    const { items } = await loadPriceItems(admin, { id: who.userId, since: me?.created_at ?? null }, who.storeId)
+    return priceStoreTasks(items, store, '/my-price-changes')
+  }
+  const { items, changes } = await loadPriceItems(admin, { id: who.userId }, null)
+  return [
+    ...(who.isCeo ? priceCeoTasks(changes, '/price-changes') : []),
+    ...(who.officeOnly ? [] : priceAdminTasks(changes, items, '/price-changes')),
+    ...priceOfficeTasks(items, '/price-changes'),
+  ]
 }
 
 /** Who works in this store by the store rule (src/lib/ceo/store-owner.ts), with the name. */
