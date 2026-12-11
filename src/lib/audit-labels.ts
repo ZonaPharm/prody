@@ -134,6 +134,8 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       ceo_reminded: '🔔 Напомняне',
       ceo_settings_changed: '👁️ Сумите за админите',
       ceo_targets_set: '🎯 План по обекти',
+      ceo_sites_set: '🌐 Сайтове в „Онлайн магазин“',
+      ceo_umami_settings_changed: '⚙️ Настройки на Umami',
       ceo_deadlines_set: '⏱️ Срокове на задачите',
       leave_requested: '🏖️ Молба за отпуска',
       leave_approved: '🏖️ Одобрена отпуска',
