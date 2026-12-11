@@ -80,6 +80,7 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       inbox_direction_set: '📧 Посока на входящ документ',
       inbox_kind_set: '📧 Вид на входящ документ',
       inbox_paid_set: '📧 Плащане по входящ документ',
+      inbox_client_dispatch: '📧 Изписване към клиент от документ',
       delivery_draft_created: '📝 Нова доставка (чернова)',
       delivery_plan_changed: '📊 Променено разпределение на ред',
       shipment_packed: '📦 Опакована пратка',

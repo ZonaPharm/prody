@@ -77,7 +77,7 @@ describe('what Prody does with a document', () => {
     expect(documentAction('invoice', 'in').delivery).toBe(true)
     expect(documentAction('delivery_note', 'in').delivery).toBe(true)
     expect(documentAction('handover', 'in').delivery).toBe(true)
-    expect(documentAction('invoice', 'out')).toMatchObject({ delivery: false, text: expect.stringMatching(/Изходящ/) })
+    expect(documentAction('invoice', 'out')).toMatchObject({ delivery: false, dispatch: true, text: expect.stringMatching(/Изходящ/) })
     expect(documentAction('proforma', 'in')).toMatchObject({ delivery: false, text: expect.stringMatching(/Проформа/) })
     expect(documentAction('order', 'out').delivery).toBe(false)
     expect(documentAction('credit_note', 'in').delivery).toBe(false)

@@ -19,6 +19,7 @@ import { sofiaDate } from '@/lib/date-utils'
 import { isSureMatch, DOC_KINDS, DELIVERY_KINDS, DOC_KIND_LABEL, type Check as DocCheck, type DocKind, type MatchedLine, type StoredResult } from '@/lib/inbox/types'
 import { lineNet } from '@/lib/inbox/checks'
 import { DocumentViewer, type ViewerTab } from '@/components/inbox/document-viewer'
+import { DispatchForm } from '@/components/inbox/dispatch-form'
 import { DIRECTION_LABEL, documentAction, type Direction } from '@/lib/inbox/direction'
 import { deliverySummary, doneSummary } from '@/lib/inbox/summary'
 import { paymentState } from '@/lib/inbox/payment'
@@ -224,6 +225,13 @@ export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, or
   async function setPaid(value: boolean) {
     if (await post(`/api/inbox/documents/${doc.id}`, { action: 'paid', value }, 'paid')) setPaidAt(value ? new Date().toISOString() : null)
   }
+
+  const rereadButtons = (
+    <>
+      <Button variant="outline" onClick={() => reread(false)} disabled={!!busy}>{busy === 'reread' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Прочети отново</Button>
+      {doc.file_kind === 'pdf' && <Button variant="outline" onClick={() => reread(true)} disabled={!!busy}>{busy === 'image' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImageIcon className="mr-2 h-4 w-4" />}Прочети като снимка</Button>}
+    </>
+  )
 
   async function makeDelivery() {
     if (problems.length) { setError(problems.join(' ')); return }
@@ -484,6 +492,15 @@ export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, or
             </label>
           )}
             </>
+          ) : action.dispatch ? (
+            <>
+              <DispatchForm docId={doc.id} result={result} onPoint={(l, open) => pointAt(lineTerms(l), open)}
+                extraButtons={<>
+                  {rereadButtons}
+                  <Button variant="ghost" onClick={markDone} disabled={!!busy}><Check className="mr-2 h-4 w-4" />Готово, без изписване</Button>
+                </>} />
+              {error && <Note tone="danger">{error}</Note>}
+            </>
           ) : (
             <div className="space-y-1.5">
               <SectionTitle className="text-sm">Редове {result.doc.lines.length ? <Meta as="span">{result.doc.lines.length}</Meta> : null}</SectionTitle>
@@ -501,6 +518,7 @@ export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, or
             </div>
           )}
 
+          {!action.dispatch && (<>
           <div className="space-y-1 rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950" data-testid="inbox-summary">
             <SectionTitle className="text-sm">Какво ще стане</SectionTitle>
             <ul className="list-disc space-y-0.5 pl-5">
@@ -524,11 +542,11 @@ export function DocumentCard({ doc, ceo = false, suppliers: initialSuppliers, or
                 {busy === 'delivery' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PackageCheck className="mr-2 h-4 w-4" />}{orderId ? 'Направи доставка (чернова)' : 'Направи поръчка и доставка (чернова)'}
               </Button>
             )}
-            <Button variant="outline" onClick={() => reread(false)} disabled={!!busy}>{busy === 'reread' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Прочети отново</Button>
-            {isPdf && <Button variant="outline" onClick={() => reread(true)} disabled={!!busy}>{busy === 'image' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImageIcon className="mr-2 h-4 w-4" />}Прочети като снимка</Button>}
+            {rereadButtons}
             <Button variant={isDelivery ? 'ghost' : 'default'} onClick={markDone} disabled={!!busy}><Check className="mr-2 h-4 w-4" />{isDelivery ? 'Готово, без доставка' : 'Готово'}</Button>
           </div>
           {isDelivery && <Meta><FileText className="mr-1 inline h-3.5 w-3.5" />Черновата се отваря в Доставки: там проверявате разпределението и натискате „Запиши и приеми“.</Meta>}
+          </>)}
         </>
       )}
       </div>

@@ -29,9 +29,9 @@ describe('doneSummary', () => {
   it('a received invoice closed without a delivery says so', () => {
     expect(doneSummary('invoice', 'in')[0]).toContain('без доставка')
   })
-  it('an outgoing invoice changes nothing', () => {
+  it('an outgoing invoice closed without a dispatch says so', () => {
     const s = doneSummary('invoice', 'out')
-    expect(s[0]).toContain('Изходящ')
+    expect(s[0]).toContain('без изписване')
     expect(s[1]).toContain('продажбите не се променят')
   })
 })
@@ -40,5 +40,11 @@ describe('deliverySummary full stops', () => {
   it('no double full stop after a name ending in „бр.“', () => {
     const s = deliverySummary({ supplierName: null, orderNumber: null, skipped: 0, lines: [{ name: 'Чай 20 бр.', quantity: 1, unit_cost: 1, last_cost: 1 }] })
     expect(s[1]).toBe('При приемане в Офис влизат 1 бр. от 1 продукт: 1 × Чай 20 бр.')
+  })
+})
+
+describe('doneSummary other outgoing', () => {
+  it('an outgoing proforma is for reference', () => {
+    expect(doneSummary('proforma', 'out')[0]).toContain('Проформа')
   })
 })

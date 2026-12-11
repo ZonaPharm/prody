@@ -59,6 +59,8 @@ export function doneSummary(kind: DocKind, direction: Direction): string[] {
   const action = documentAction(kind, direction)
   const first = action.delivery
     ? 'Отбелязан като готов без доставка: стоката не влиза в Prody от този документ.'
-    : action.text
+    : action.dispatch
+      ? 'Отбелязан като готов без изписване: стоката не излиза от Prody по този документ.'
+      : action.text
   return [first, 'Наличностите и продажбите не се променят.']
 }

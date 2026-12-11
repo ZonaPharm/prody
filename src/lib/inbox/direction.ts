@@ -68,14 +68,18 @@ export function chosenDirection(value: Direction, doc: ReadDoc, own: OwnCompany[
  * What Prody does with a document: the kind and the direction decide it
  * (Владимир, 11.12: „да се маркира типа на документа и от него да се знае какво прави“).
  */
-export function documentAction(kind: DocKind, direction: Direction): { delivery: boolean; text: string } {
+export function documentAction(kind: DocKind, direction: Direction): { delivery: boolean; dispatch?: boolean; text: string } {
   if (direction === 'unknown') return { delivery: false, text: 'Изберете посоката: от нея зависи дали е доставка.' }
   if (direction === 'internal') return { delivery: false, text: 'Между нашите фирми: не е доставка от доставчик. Остава за справка.' }
   if (kind === 'credit_note') return { delivery: false, text: direction === 'in' ? 'Кредитно известие от доставчик: намалява задължението, не носи стока. Обработва се ръчно.' : 'Наше кредитно известие към клиент: за справка.' }
   if (kind === 'proforma') return { delivery: false, text: 'Проформа: предложение за плащане, стоката още не е дошла. Доставка се прави от фактурата или стоковата разписка.' }
   if (kind === 'order') return { delivery: false, text: direction === 'in' ? 'Поръчка от доставчик/контрагент към нас: за справка.' : 'Наша поръчка или възлагателно писмо: за справка. Доставка се прави, когато дойде стоката.' }
   if (kind === 'other') return { delivery: false, text: 'Друг документ: за справка.' }
-  if (direction === 'out') return { delivery: false, text: 'Изходящ: стоката излиза от нас (продажба или предаване). Не е доставка.' }
+  if (direction === 'out') {
+    return (DELIVERY_KINDS as readonly string[]).includes(kind)
+      ? { delivery: false, dispatch: true, text: 'Изходящ: стоката излиза към клиента. Prody я изписва от Офиса или от външен склад (Изписване към клиент), след като натиснете бутона.' }
+      : { delivery: false, text: 'Изходящ документ: за справка.' }
+  }
   return { delivery: (DELIVERY_KINDS as readonly string[]).includes(kind), text: 'Получаваме стока: от него се прави доставка (чернова), която проверявате и приемате.' }
 }
 
