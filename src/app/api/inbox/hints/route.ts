@@ -14,7 +14,7 @@ const schema = z.object({
  * по 10 бр.“). It goes with every next document of this supplier.
  */
 export async function POST(request: Request) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const body = await parseBody(request, schema)
   if (!body.ok) return body.response
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const id = new URL(request.url).searchParams.get('supplier_id')
   if (!id || !z.guid().safeParse(id).success) return NextResponse.json({ hint: '' })

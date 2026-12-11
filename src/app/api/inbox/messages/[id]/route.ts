@@ -8,7 +8,7 @@ const schema = z.object({ action: z.enum(['ignore', 'restore']) })
 
 /** „Скрий“ an incoming message (not a document), or bring it back. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const { id } = await params
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })

@@ -30,7 +30,7 @@ export async function DocumentTurnover({ db }: { db: SupabaseClient<any, any, an
       .in('status', ['read', 'done']).in('doc_kind', ['invoice', 'credit_note'])
       .order('created_at', { ascending: false }).order('id'))
   } catch {
-    return <Note tone="info" small>Още няма входящи документи (Входящи в Доставки).</Note>
+    return <Note tone="info" small>Още няма входящи документи (меню „Документи“).</Note>
   }
   const t = documentTurnover(docs, sofiaToday())
   if (!t.months.length) return <Empty>Още няма прочетени фактури.</Empty>
@@ -40,7 +40,7 @@ export async function DocumentTurnover({ db }: { db: SupabaseClient<any, any, an
   const owedSum = t.unpaid.filter(u => u.side === 'sold').reduce((s, u) => s + u.gross, 0)
   return (
     <div className="space-y-4" data-testid="ceo-document-turnover">
-      <Meta>От фактурите и кредитните известия във Входящи (с ДДС; кредитното известие се вади). Между нашите фирми не се брои.{t.unknown ? ` ${t.unknown} фактури без посока не са броени: въведете нашите фирми в Настройки → Входящ мейл.` : ''}</Meta>
+      <Meta>От фактурите и кредитните известия в „Документи“ (с ДДС; кредитното известие се вади). Между нашите фирми не се брои.{t.unknown ? ` ${t.unknown} фактури без посока не са броени: въведете нашите фирми в Настройки → Входящ мейл.` : ''}</Meta>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="rounded-md border bg-white p-3"><Meta>Ние дължим (неплатени получени)</Meta><div className="text-lg font-semibold tabular-nums">{fmt(unpaidSum)}</div></div>
         <div className="rounded-md border bg-white p-3"><Meta>Дължат ни (неплатени наши)</Meta><div className="text-lg font-semibold tabular-nums">{fmt(owedSum)}</div></div>
@@ -80,7 +80,7 @@ export async function DocumentTurnover({ db }: { db: SupabaseClient<any, any, an
           <ul className="divide-y rounded-md border bg-white text-sm">
             {t.unpaid.slice(0, 30).map(u => (
               <li key={u.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2">
-                <Link href={`/deliveries/inbox/${u.message_id}`} className="min-w-0 break-words hover:underline">
+                <Link href={`/documents/${u.message_id}`} className="min-w-0 break-words hover:underline">
                   {u.side === 'sold' ? 'Наша към ' : ''}{u.name}{u.number ? ` № ${u.number}` : ''}{u.date ? <Meta as="span"> · {sofiaDate(u.date)}</Meta> : null}
                 </Link>
                 <span className="flex items-center gap-2"><span className="tabular-nums">{fmt(u.gross)}</span>

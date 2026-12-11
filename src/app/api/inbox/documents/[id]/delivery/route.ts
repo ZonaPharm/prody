@@ -5,7 +5,7 @@ import { documentToDelivery, toDeliverySchema } from '@/lib/inbox/to-delivery'
 
 /** „Направи доставка“: a draft delivery from the document, as the person checked it. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const { id } = await params
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })

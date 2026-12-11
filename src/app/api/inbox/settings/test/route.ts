@@ -9,7 +9,7 @@ export const maxDuration = 60
 
 /** „Провери връзката“ with the saved settings: opens the folder, reads nothing. */
 export async function POST() {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const s = await loadSettings(createAdminClient())
   if (!inboxReady(s)) return NextResponse.json({ error: 'Първо въведете сървър, потребител и парола и натиснете „Запази“.' }, { status: 400 })

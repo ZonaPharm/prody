@@ -10,7 +10,7 @@ export const maxDuration = 300
  * after the answer (the screen refreshes while they are being read).
  */
 export async function POST() {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const db = createAdminClient()
   const res = await checkMailbox(db, { force: true })

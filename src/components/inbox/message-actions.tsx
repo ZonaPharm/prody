@@ -20,7 +20,7 @@ export function MessageActions({ id, status }: { id: string; status: string }) {
     const data = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setError(data.error || 'Не стана'); return }
-    if (ignored) router.refresh(); else router.push('/deliveries/inbox')
+    if (ignored) router.refresh(); else router.push('/documents')
   }
   return (
     <span className="inline-flex items-center gap-2">

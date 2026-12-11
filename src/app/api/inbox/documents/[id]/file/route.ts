@@ -11,7 +11,7 @@ const INLINE = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/web
  * a picture is sent from Prody itself, to be shown beside what was read.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const { id } = await params
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })

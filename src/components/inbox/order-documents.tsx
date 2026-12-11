@@ -13,6 +13,8 @@ import { DOC_KIND_LABEL, type DocKind } from '@/lib/inbox/types'
  * inbox tables are not there yet.
  */
 export async function OrderDocuments({ db, orderId, ceo }: { db: SupabaseClient<any, any, any>; orderId: string; ceo: boolean }) {
+  // Incoming documents are the CEO's only (Владимир, 2026-12-11: „И то само за CEO“).
+  if (!ceo) return null
   const { data, error } = await (db.from('inbox_documents') as any)
     .select('id, message_id, doc_kind, doc_number, doc_date, result, paid_at, created_at')
     .eq('supplier_order_id', orderId).in('status', ['read', 'done']).order('created_at')
@@ -29,7 +31,7 @@ export async function OrderDocuments({ db, orderId, ceo }: { db: SupabaseClient<
           const gross = d.result?.doc?.totals?.gross
           return (
             <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
-              <Link href={`/deliveries/inbox/${d.message_id}`} className="inline-flex min-w-0 items-center gap-1.5 break-words font-medium hover:underline">
+              <Link href={`/documents/${d.message_id}`} className="inline-flex min-w-0 items-center gap-1.5 break-words font-medium hover:underline">
                 <FileText className="h-4 w-4 shrink-0 text-slate-400" />
                 {kind ? DOC_KIND_LABEL[kind] : 'Документ'}{d.doc_number ? ` № ${d.doc_number}` : ''}{d.doc_date ? ` от ${sofiaDate(d.doc_date)}` : ''}
               </Link>

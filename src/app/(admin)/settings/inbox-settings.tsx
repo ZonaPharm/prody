@@ -86,7 +86,7 @@ export function InboxSettings() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       setNewEmail(''); setNewSupplier(null)
-      setMsg({ tone: 'success', text: `${email} е добавен. Писмата му от последните 14 дни се взимат сега; виждат се в Доставки → Входящи след минута.` })
+      setMsg({ tone: 'success', text: `${email} е добавен. Писмата му от последните 14 дни се взимат сега; виждат се в Документи след минута.` })
       await load()
     } catch (e: any) {
       setMsg({ tone: 'danger', text: e.message || 'Не се добави' })
@@ -112,7 +112,7 @@ export function InboxSettings() {
         <CardContent className="space-y-4">
           <Hint>
             Prody проверява тази поща на всеки 15 минути и чете фактурите, стоковите и протоколите.
-            Те се появяват в <Link href="/deliveries/inbox" className="underline">Доставки → Входящи</Link>. Доставка се прави само с бутон от човек.
+            Те се появяват в <Link href="/documents" className="underline">Документи</Link>. Доставка се прави само с бутон от човек.
           </Hint>
 
           <label className="flex items-center gap-2 text-sm font-medium">

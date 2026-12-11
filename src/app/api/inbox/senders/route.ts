@@ -17,7 +17,7 @@ const addSchema = z.object({
  * also takes their messages of the last 14 days (they were skipped before).
  */
 export async function POST(request: Request) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const body = await parseBody(request, addSchema)
   if (!body.ok) return body.response
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const email = new URL(request.url).searchParams.get('email')?.trim().toLowerCase()
   if (!email) return NextResponse.json({ error: 'Няма имейл' }, { status: 400 })

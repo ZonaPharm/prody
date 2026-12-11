@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 export function InboxSearch({ initial }: { initial: string }) {
   const router = useRouter()
   const [q, setQ] = useState(initial)
-  const go = (v: string) => router.push(v.trim() ? `/deliveries/inbox?q=${encodeURIComponent(v.trim())}` : '/deliveries/inbox')
+  const go = (v: string) => router.push(v.trim() ? `/documents?q=${encodeURIComponent(v.trim())}` : '/documents')
   return (
     <form className="relative" role="search" onSubmit={e => { e.preventDefault(); go(q) }}>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

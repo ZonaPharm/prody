@@ -13,7 +13,7 @@ import { ownCompanies, ownSuggestions } from '@/lib/inbox/direction'
 export const maxDuration = 120
 
 export async function GET() {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const db = createAdminClient()
   const [row, senders, suppliers, read] = await Promise.all([
@@ -33,7 +33,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const gate = await deliveriesGate({ adminOnly: true })
+  const gate = await deliveriesGate({ adminOnly: true, ceoOnly: true })
   if (!gate.ok) return gate.response
   const body = await parseBody(request, inboxSettingsSchema)
   if (!body.ok) return body.response
