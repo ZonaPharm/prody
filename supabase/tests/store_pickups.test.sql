@@ -1,4 +1,4 @@
--- Tests for migration 20270101_store_pickups (вземане от обект А за обект Б). Run
+-- Tests for migration 20270104_store_pickups (вземане от обект А за обект Б). Run
 -- against STAGING first, after the migration, in the SQL Editor. Every made-up row
 -- is written inside a sub-transaction that is rolled back, so nothing stays.
 -- Every row should read passed = true (11 rows).

@@ -119,7 +119,7 @@ export async function POST(request: Request) {
 
   // Move between stores: nothing moves yet. A „Вземане“ starts: store A sets the
   // goods aside, the driver takes them to Офис, Офис puts them in a shipment for B,
-  // each a task (migration 20270101_store_pickups).
+  // each a task (migration 20270104_store_pickups).
   const { data: stores } = await admin.from('stores').select('id, name').in('id', [b.from_store_id, b.to_store_id])
   const nameOf = (sid: string) => (stores ?? []).find((s: any) => s.id === sid)?.name ?? '—'
   const suggestionId = crypto.randomUUID()
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
     p_suggestion: suggestionId,
   })
   if (error) {
-    if (isMissingDbObject(error)) return NextResponse.json({ error: 'Вземането още не е в базата: пуснете миграцията 20270101_store_pickups.sql' }, { status: 503 })
+    if (isMissingDbObject(error)) return NextResponse.json({ error: 'Вземането още не е в базата: пуснете миграцията 20270104_store_pickups.sql' }, { status: 503 })
     const r = rpcErrorResponse(error, 'Вземането не можа да се направи')
     if (r.status === 500) console.error('create_store_pickup failed:', JSON.stringify(error))
     return NextResponse.json({ error: r.error }, { status: r.status })

@@ -14,7 +14,7 @@ import { linesText } from '@/lib/ceo/suggestions'
  *               already goes there, or separately (new trip, own driver or courier)
  *   shipped   → the known path: pack, send, B accepts.
  *
- * Pure functions; pickups-data.ts reads. Migration 20270101_store_pickups.
+ * Pure functions; pickups-data.ts reads. Migration 20270104_store_pickups.
  */
 
 export type PickupStatus = 'approved' | 'set_aside' | 'picked' | 'shipped' | 'cancelled'

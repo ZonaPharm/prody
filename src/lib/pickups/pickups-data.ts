@@ -4,7 +4,7 @@ import type { OpenTrip, Pickup, PickupStatus } from './pickups'
 
 /**
  * Reads of „Вземане“ (service-role client, server only; the pages and routes
- * check who may). A missing table (migration 20270101 not run) reads as none.
+ * check who may). A missing table (migration 20270104 not run) reads as none.
  */
 
 type Admin = any

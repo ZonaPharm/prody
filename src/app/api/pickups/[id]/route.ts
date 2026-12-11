@@ -13,7 +13,7 @@ import { formatPickupNumber, mayDo, units, type PickupAction } from '@/lib/picku
 import { readPickup } from '@/lib/pickups/pickups-data'
 
 /**
- * One step of a „Вземане“ (migration 20270101_store_pickups): store A „Отделих ги“,
+ * One step of a „Вземане“ (migration 20270104_store_pickups): store A „Отделих ги“,
  * Офис chooses the driver, the driver „Взех ги“ (stock A → Офис), Офис puts it in
  * a shipment for B, or cancels before it is taken. Who may: lib/pickups mayDo.
  */
@@ -99,7 +99,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   if (res.error) {
     if (isMissingDbObject(res.error)) {
-      return NextResponse.json({ error: 'Вземането още не е в базата: пуснете миграцията 20270101_store_pickups.sql' }, { status: 503 })
+      return NextResponse.json({ error: 'Вземането още не е в базата: пуснете миграцията 20270104_store_pickups.sql' }, { status: 503 })
     }
     const r = rpcErrorResponse(res.error, 'Не мина. Опитайте пак.')
     if (r.status === 500) console.error(`pickup ${b.action} failed:`, JSON.stringify(res.error))
