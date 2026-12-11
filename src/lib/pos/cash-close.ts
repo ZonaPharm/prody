@@ -153,3 +153,27 @@ export function parseCash(text: string): number | null {
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(t)) return null
   return Number(t)
 }
+
+/**
+ * Before the Z report the drawer must be counted, and counted AFTER the last thing
+ * that changed it: a sale, a сторно or money put in / taken out. Otherwise the
+ * count no longer says whether money is missing from what the Z report shows.
+ * `lastMoveAt` is the newest of those moments today (null: nothing moved).
+ */
+export function countIsCurrent(lastCountAt: string | null | undefined, lastMoveAt: string | null | undefined): boolean {
+  if (!lastCountAt) return false
+  if (!lastMoveAt) return true
+  return new Date(lastCountAt).getTime() >= new Date(lastMoveAt).getTime()
+}
+
+/** The newest of several moments (ISO strings, nulls ignored). */
+export function latest(...times: Array<string | null | undefined>): string | null {
+  let best: string | null = null
+  let bestMs = -Infinity
+  for (const t of times) {
+    if (!t) continue
+    const ms = new Date(t).getTime()
+    if (Number.isFinite(ms) && ms > bestMs) { best = t; bestMs = ms }
+  }
+  return best
+}

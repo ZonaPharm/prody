@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeFigures, difference, differenceText, handedOver, parseCash, refundReceiptMethod, type CloseInputs, type CloseSaleRow } from './cash-close'
+import { closeFigures, countIsCurrent, latest, difference, differenceText, handedOver, parseCash, refundReceiptMethod, type CloseInputs, type CloseSaleRow } from './cash-close'
 
 const DAY = '2026-12-11'
 // Sofia is UTC+2 in December.
@@ -163,5 +163,30 @@ describe('parseCash', () => {
     expect(parseCash('-1')).toBeNull()
     expect(parseCash('12,345')).toBeNull()
     expect(parseCash('a')).toBeNull()
+  })
+})
+
+describe('countIsCurrent', () => {
+  it('needs a count today', () => {
+    expect(countIsCurrent(null, null)).toBe(false)
+    expect(countIsCurrent(null, '2026-12-11T15:00:00Z')).toBe(false)
+  })
+  it('is current when nothing moved after the count', () => {
+    expect(countIsCurrent('2026-12-11T17:00:00Z', null)).toBe(true)
+    expect(countIsCurrent('2026-12-11T17:00:00Z', '2026-12-11T16:59:00Z')).toBe(true)
+    expect(countIsCurrent('2026-12-11T17:00:00Z', '2026-12-11T17:00:00Z')).toBe(true)
+  })
+  it('is old once a sale or money move came after it', () => {
+    expect(countIsCurrent('2026-12-11T17:00:00Z', '2026-12-11T17:05:00Z')).toBe(false)
+    // offsets compare as moments, not as text
+    expect(countIsCurrent('2026-12-11T19:00:00+02:00', '2026-12-11T17:30:00Z')).toBe(false)
+  })
+})
+
+describe('latest', () => {
+  it('picks the newest moment and skips nulls', () => {
+    expect(latest(null, undefined)).toBeNull()
+    expect(latest('2026-12-11T10:00:00Z', null, '2026-12-11T12:00:00Z', '2026-12-11T11:00:00Z')).toBe('2026-12-11T12:00:00Z')
+    expect(latest('2026-12-11T13:00:00+02:00', '2026-12-11T11:30:00Z')).toBe('2026-12-11T11:30:00Z')
   })
 })

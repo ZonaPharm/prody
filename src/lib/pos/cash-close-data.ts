@@ -1,6 +1,6 @@
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaDay } from '@/lib/fiscal/documents'
-import { closeFigures, refundReceiptMethod, type CloseFigures, type CloseReversal, type CloseSaleRow } from './cash-close'
+import { closeFigures, latest, refundReceiptMethod, type CloseFigures, type CloseReversal, type CloseSaleRow } from './cash-close'
 
 type Admin = any
 
@@ -126,4 +126,25 @@ export async function computeClose(admin: Admin, storeId: string, day: string, o
     withdrawals: money.withdrawals + (opts.hasDevice ? 0 : opts.manualOut),
     dayOf: sofiaDay,
   })
+}
+
+/**
+ * The last moment today something changed the store's drawer: a sale, a void, a
+ * printed receipt (sale or сторно) or money put in / taken out on the device.
+ * A count older than this is out of date before the Z report (countIsCurrent).
+ */
+export async function lastDrawerMove(admin: Admin, storeId: string, day: string): Promise<string | null> {
+  const win = dayWindow(day)
+  const one = async (q: any, col: string): Promise<string | null> => {
+    const { data } = await q.order(col, { ascending: false }).limit(1)
+    return ((data ?? [])[0]?.[col] as string | undefined) ?? null
+  }
+  const [sold, voided, printed, money] = await Promise.all([
+    one(admin.from('sales').select('created_at').eq('store_id', storeId).eq('sale_date', day), 'created_at'),
+    one(admin.from('sales').select('voided_at').eq('store_id', storeId).gte('voided_at', win.from).lt('voided_at', win.to), 'voided_at'),
+    one(admin.from('fiscal_receipts').select('printed_at').eq('store_id', storeId).gte('printed_at', win.from).lt('printed_at', win.to), 'printed_at'),
+    one(admin.from('fiscal_operations').select('done_at').eq('store_id', storeId).eq('ok', true).in('kind', ['deposit', 'withdraw'])
+      .gte('done_at', win.from).lt('done_at', win.to), 'done_at'),
+  ])
+  return latest(sold, voided, printed, money)
 }
