@@ -21,6 +21,8 @@ import { loadCashReport } from '@/lib/pos/cash-report-data'
 import { SuggestionsSection } from '@/components/ceo/suggestions-section'
 import { CeoTabs, ceoTab, type CeoTab } from '@/components/ceo/ceo-tabs'
 import { ShopOrdersPanel } from '@/components/ceo/shop-orders'
+import { ExpiryBox } from '@/components/ceo/expiry-box'
+import { loadCeoExpiry, type CeoExpiryRow } from '@/lib/expiry/expiry-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -82,7 +84,7 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
     waiting = tasks.filter(t => t.tone !== 'coming')
   }
   const yesterday = sofiaDaysAgo(1)
-  const [brief, cash] = await Promise.all([
+  const [brief, cash, expiry] = await Promise.all([
     loadBrief(createAdminClient()).catch(e => {
       console.error('ceo brief failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
@@ -90,6 +92,10 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
     // A failure here must not take the page down: the box is left out.
     loadCashReport(createAdminClient(), yesterday, yesterday, sofiaToday()).catch(e => {
       console.error('ceo cash yesterday failed:', e instanceof Error ? e.message : JSON.stringify(e))
+      return null
+    }),
+    loadCeoExpiry(createAdminClient(), sofiaToday()).catch((e): CeoExpiryRow[] | null => {
+      console.error('ceo expiry failed:', e instanceof Error ? e.message : JSON.stringify(e))
       return null
     }),
   ])
@@ -133,6 +139,8 @@ async function TodayPart({ user }: { user: Awaited<ReturnType<typeof requireCeo>
           <ul className="grid gap-3 p-3 lg:grid-cols-2">{rest.map(t => <TaskCard key={t.key} task={t} />)}</ul>
         </details>
       )}
+
+      <ExpiryBox rows={expiry} />
     </>
   )
 }

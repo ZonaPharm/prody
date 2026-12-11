@@ -376,6 +376,8 @@ export function DeliveryEditor({
   }
 
   const totals = draftTotals(lines)
+  // Lines without an expiry date count as expired from today (his rule, 11.12): said once more before signing.
+  const noExpiryLines = lines.filter(l => { const e = parseExpiry(l.expiry); return e.ok && !e.iso }).length
   const blocker = saveBlocker(lines)
   const productCount = new Map<string, number>()
   for (const l of lines) productCount.set(l.product.id, (productCount.get(l.product.id) ?? 0) + 1)
@@ -467,6 +469,8 @@ export function DeliveryEditor({
             const expiry = parseExpiry(l.expiry)
             const expiryBad = !expiry.ok
             const expiryWarn = expiry.ok && expiry.iso ? expiryTone(expiry.iso, sofiaToday()) : 'ok'
+            // His rule (11.12): no date → counts as expired from the day of receipt.
+            const noExpiry = expiry.ok && !expiry.iso
             const done = missing.length === 0 && over === 0
             return (
               <div key={l.key} data-line={l.key} className={cn('p-3 space-y-2', over > 0 && 'bg-red-50/40')} data-testid="delivery-line">
@@ -566,7 +570,7 @@ export function DeliveryEditor({
                     </Field>
                     <Field icon={CalendarClock} label="Годен до" title="Срокът на годност (по избор): месец 05.2027 или дата 31.05.2027">
                       <Input
-                        className={cn('h-9 w-28 bg-white', expiryBad && 'border-red-500')}
+                        className={cn('h-9 w-28 bg-white', expiryBad && 'border-red-500', noExpiry && 'border-amber-400')}
                         inputMode="numeric"
                         placeholder="ММ.ГГГГ"
                         aria-label={`Годен до, ред ${idx + 1}`}
@@ -591,6 +595,11 @@ export function DeliveryEditor({
                   <p className={cn('ml-10 text-xs flex items-center gap-1', EXPIRY_TONE[expiryWarn].text)}>
                     <AlertTriangle className="h-3 w-3" />
                     {expiryWarn === 'expired' ? 'Срокът на годност вече е минал. Проверете датата.' : 'Срокът на годност изтича до 3 месеца.'}
+                  </p>
+                )}
+                {noExpiry && (
+                  <p className="ml-10 text-xs text-amber-700 flex items-center gap-1" data-testid="delivery-line-no-expiry">
+                    <CalendarClock className="h-3 w-3" />Няма срок на годност: ще се брои за изтекъл от деня на приемане.
                   </p>
                 )}
                 {costAbovePrice && (
@@ -675,6 +684,12 @@ export function DeliveryEditor({
           <div className="space-y-2 text-sm">
             <p>{totals.lines} {totals.lines === 1 ? 'ред' : 'реда'}, {totals.units} бр., {formatMoney(totals.value)}.</p>
             <p>С подписа си казвате: „Получих това от доставчика.“</p>
+            {noExpiryLines > 0 && (
+              <Note tone="warn">
+                {noExpiryLines === 1 ? '1 ред е без срок на годност. Той се брои' : `${noExpiryLines} реда са без срок на годност. Те се броят`} за
+                изтекъл от днес и стои в „Задачи“, докато някой не въведе срока от опаковката. Ако имате срока, върнете се и го попълнете.
+              </Note>
+            )}
             {userName && <Meta>{userName} · {sofiaDateTime(new Date())}</Meta>}
             <Note>
               Всички {totals.units} бр. влизат в {warehouseName} сега, без отделно получаване. Оттам продължават към етикетиране и магазините.
