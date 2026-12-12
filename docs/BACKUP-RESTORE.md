@@ -6,7 +6,9 @@ There are two backups:
 
 1. **Full backup (the one to rely on)** — GitHub Action „Пълен бекъп на базата“
    (`.github/workflows/full-backup.yml`, scripts in `scripts/full-backup/`), every
-   night at 00:37 UTC. `pg_dump` of the WHOLE database: every schema and table
+   night. GitHub's own schedule (00:37 UTC) comes hours late, so the Cloudflare
+   Worker `prody-backup-trigger` (`cloudflare/backup-trigger/`) starts it at 00:45
+   UTC and checks every hour until 05:45 that tonight has a good run. `pg_dump` of the WHOLE database: every schema and table
    (new ones included automatically), auth accounts with their passwords, Storage
    policies, functions, RLS, privileges. Encrypted (AES-256, `BACKUP_PASSWORD`),
    restored into an empty Postgres and compared table by table (row count +
