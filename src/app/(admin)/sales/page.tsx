@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/lib/auth'
+import { canSeeFigures } from '@/lib/reports/figures-access'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { Download, ReceiptText } from 'lucide-react'
+import { Banknote, Download, ReceiptText } from 'lucide-react'
 import { VoidSaleButton } from '@/components/sales/void-sale-button'
 import { ReceiptButton } from '@/components/fiscal/receipt-button'
 import { groupsWithReceipt } from '@/lib/fiscal/documents'
@@ -30,7 +31,8 @@ function buildPageUrl(sp: Record<string, string | undefined>, page: number) {
 const SALE_COLS = 'grid-cols-[8.5rem_minmax(0,1fr)_9rem_10rem_5rem_6.5rem_6rem]'
 
 export default async function AdminSalesPage({ searchParams }: PageProps) {
-  await requireAdmin()
+  const viewer = await requireAdmin()
+  const cashReport = await canSeeFigures(viewer)
   const supabase = await createServerSupabaseClient()
   const sp = await searchParams
 
@@ -163,6 +165,12 @@ export default async function AdminSalesPage({ searchParams }: PageProps) {
           <ReceiptText className="h-4 w-4" />
           Касови отчети
         </a>
+        {cashReport && (
+          <a href="/cash-closes" className="inline-flex items-center gap-2 rounded-md border bg-white px-4 py-2 text-sm hover:bg-slate-50 transition-colors">
+            <Banknote className="h-4 w-4" />
+            Каса по дни
+          </a>
+        )}
         <a
           href={exportUrl}
           className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-md text-sm hover:bg-green-700 transition-colors"

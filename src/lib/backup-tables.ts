@@ -17,6 +17,7 @@ export const TABLES = [
   'categories',
   'stores',
   'users',
+  'cash_closes',
   'ceo_settings',
   'ai_assistant_settings',
   'ai_assistant_access',
@@ -54,6 +55,7 @@ export const TABLES = [
   'stock_count_lines',
   'stock_ledger_baseline',
   'sales_hints',
+  'expiry_checks',
   'fiscal_devices',
   'fiscal_unp_blocks',
   'fiscal_receipts',
@@ -64,6 +66,8 @@ export const TABLES = [
   'task_claims',
   'task_reminders',
   'manual_tasks',
+  'ceo_suggestions',
+  'store_pickups',
   'leave_allowances',
   'leave_requests',
   'leave_substitutes',
@@ -78,7 +82,10 @@ export const TABLES = [
   'inbox_product_links',
   'inbox_supplier_hints',
   'email_settings',
+  'umami_settings',
+  'umami_sites',
   'discord_settings',
+  'shop_stock_settings',
   'audit_logs',
   'backup_runs',
   'app_errors',
@@ -109,6 +116,7 @@ export const ORDER_BY: Record<string, readonly string[]> = {
   inbox_senders: ['email'],
   inbox_product_links: ['supplier_id', 'doc_key'],
   inbox_supplier_hints: ['supplier_id'],
+  umami_sites: ['website_id'],
 }
 
 export function orderColumns(table: string): readonly string[] {

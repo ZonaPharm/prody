@@ -55,6 +55,19 @@ export async function stockAt(db: Db, productIds: string[], storeIds: string[]):
   return out
 }
 
+/**
+ * Is „Изписване към клиент“ from documents switched on in this database? It needs
+ * client_dispatches (PR #89, 20261226) and inbox_dispatch (20261228). Production
+ * got the documents before them, so until then the form says so instead of failing.
+ */
+export async function dispatchReady(db: Db): Promise<boolean> {
+  const [a, b] = await Promise.all([
+    (db.from('client_dispatches') as any).select('id').limit(1),
+    (db.from('inbox_documents') as any).select('client_dispatch_id').limit(1),
+  ])
+  return !a.error && !b.error
+}
+
 /** The store this client took from last time (remembered by name). */
 export async function rememberedStore(db: Db, client: string | null): Promise<string | null> {
   if (!client?.trim()) return null

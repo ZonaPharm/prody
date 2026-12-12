@@ -1,13 +1,15 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Lightbulb, Package } from 'lucide-react'
+import { CalendarClock, Lightbulb, Package } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { ProductInfoButton } from '@/components/products/product-info'
 import { getImageSrc } from '@/lib/images'
 import { hintsClosedKey } from '@/lib/pos/daily-hints'
+import { formatExpiry } from '@/lib/products/lots'
 import type { DailyHint } from '@/lib/pos/daily-hints-data'
+import type { ExpiredAtTill } from '@/lib/expiry/expiry'
 import { cn } from '@/lib/utils'
 
 function storage() {
@@ -22,8 +24,10 @@ function storage() {
  */
 export function useDailyHints(storeId: string, userId: string) {
   // Kept with the store they are for, so a switch of store shows none until its own arrive.
-  const [got, setGot] = useState<{ store: string; list: DailyHint[] }>({ store: '', list: [] })
+  const [got, setGot] = useState<{ store: string; list: DailyHint[]; expired: ExpiredAtTill[] }>({ store: '', list: [], expired: [] })
   const hints = got.store === storeId ? got.list : []
+  // Products with expired units in this store: the till says so when one goes into the cart.
+  const expired = got.store === storeId ? got.expired : []
   const [day, setDay] = useState('')
   const [open, setOpen] = useState(false)
 
@@ -32,9 +36,10 @@ export function useDailyHints(storeId: string, userId: string) {
     let gone = false
     fetch(`/api/pos/hints?store=${storeId}`)
       .then(r => (r.ok ? r.json() : null))
-      .then((d: { day: string; hints: DailyHint[] } | null) => {
-        if (gone || !d || !d.hints?.length) return
-        setGot({ store: storeId, list: d.hints })
+      .then((d: { day: string; hints: DailyHint[]; expired?: ExpiredAtTill[] } | null) => {
+        if (gone || !d) return
+        setGot({ store: storeId, list: d.hints ?? [], expired: d.expired ?? [] })
+        if (!d.hints?.length) return
         setDay(d.day)
         if (!storage()?.getItem(hintsClosedKey(userId, storeId, d.day))) setOpen(true)
       })
@@ -46,7 +51,7 @@ export function useDailyHints(storeId: string, userId: string) {
     setOpen(false)
     try { storage()?.setItem(hintsClosedKey(userId, storeId, day), '1') } catch {}
   }
-  return { hints, open, setOpen, close }
+  return { hints, expired, open, setOpen, close }
 }
 
 /** The small chip that opens the window again (shown once there are hints). */
@@ -84,7 +89,9 @@ export function DailyHintsDialog({ hints, open, onClose }: {
             Днес може да предложите
           </DialogTitle>
           <DialogDescription>
-            Тези продукти стоят при вас от известно време. Ако стане дума, споменете ги на клиента.
+            {hints.some(h => h.expiry_date)
+              ? 'Някои изтичат скоро, предложете ги първи. Останалите стоят при вас от известно време.'
+              : 'Тези продукти стоят при вас от известно време. Ако стане дума, споменете ги на клиента.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -108,7 +115,14 @@ export function DailyHintsDialog({ hints, open, onClose }: {
                   <p className="mt-1 break-words text-[13px] leading-snug text-slate-700">
                     {h.tip ?? 'Отворете „i“ за описанието на продукта.'}
                   </p>
-                  <p className="mt-1.5 text-xs text-muted-foreground">в магазина: {h.units} бр.</p>
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    {h.expiry_date && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900" data-testid="daily-hint-expiry">
+                        <CalendarClock className="h-3 w-3" aria-hidden />годен до {formatExpiry(h.expiry_date)}
+                      </span>
+                    )}
+                    <span>в магазина: {h.units} бр.</span>
+                  </p>
                 </div>
               </li>
           ))}

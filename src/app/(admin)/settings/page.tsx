@@ -20,6 +20,7 @@ import { BackupSettings } from './backup-settings'
 import { ExternalImages } from './external-images'
 import { SuppliersManager } from './suppliers-manager'
 import { FiscalDevicesManager } from './fiscal-devices-manager'
+import { ShopStockSettings } from './shop-stock-settings'
 import { deliveriesEnabledFor } from '@/lib/deliveries/feature'
 
 export const dynamic = 'force-dynamic'
@@ -44,6 +45,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     { value: 'fiscal', label: 'Касови апарати' },
     ...(deliveries ? [{ value: 'suppliers', label: 'Доставчици' }] : []),
     { value: 'min-qty', label: 'Мин. количества' },
+    { value: 'shop', label: 'Онлайн магазин' },
     { value: 'ai', label: 'AI' },
     { value: 'email', label: 'Имейл' },
     ...(inbox ? [{ value: 'inbox', label: 'Входящ мейл' }] : []),
@@ -83,6 +85,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         )}
         <TabsContent value="min-qty">
           <MinQtyManager products={products || []} />
+        </TabsContent>
+        <TabsContent value="shop">
+          <ShopStockSettings />
         </TabsContent>
         <TabsContent value="ai">
           <AiSettings />

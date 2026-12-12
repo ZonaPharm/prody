@@ -31,10 +31,12 @@ import { LotsInStock } from '@/components/products/lots-in-stock'
 import { batchLot, hasDeliveryLine, lotsInStock, withoutDeliveryLot } from '@/lib/products/lots'
 import { LotEdit } from '@/components/deliveries/lot-edit'
 import { sofiaToday } from '@/lib/date-utils'
+import { unitsByStore } from '@/lib/products/clear-stock'
+import { ClearStockPanel } from '@/components/products/clear-stock-panel'
 
 interface PageProps {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ restock?: string; qty?: string; cost?: string; tab?: string; error?: string }>
+  searchParams: Promise<{ restock?: string; qty?: string; cost?: string; tab?: string; error?: string; clear?: string }>
 }
 
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
@@ -50,7 +52,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   // Fetch stock per store for this product
   const { data: productBatches } = await (supabase.from('stock_batches') as any)
-    .select('quantity_remaining, store:stores(name), item:delivery_items(lot_number, expiry_date)')
+    .select('quantity_remaining, store_id, store:stores(name), item:delivery_items(lot_number, expiry_date)')
     .eq('product_id', id)
 
   const storeStockMap: Record<string, number> = {}
@@ -73,6 +75,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     if (b.quantity_remaining > 0 && !hasDeliveryLine(b.item)) oldStock.set(batchStore(b), (oldStock.get(batchStore(b)) ?? 0) + b.quantity_remaining)
   }
   const oldStockQty = [...oldStock.values()].reduce((s, q) => s + q, 0)
+  // Units per store, for „Първо разчистете наличността“ (inactive or about to be).
+  const batchStoreNames = new Map<string, string>(((productBatches || []) as any[]).map(b => [b.store_id, batchStore(b)]))
+  const unitsHere = unitsByStore((productBatches || []) as any[], batchStoreNames)
+  const unitsTotal = unitsHere.reduce((s, u) => s + u.qty, 0)
 
   const { data: stores } = await (supabase.from('stores') as any)
     .select('id, name, is_warehouse')
@@ -129,6 +135,15 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     }
     const blocked = deleteBlockedReason(counts)
     if (blocked) back(blocked)
+    // Units still in a store are moved or written off first, with a reason; the
+    // database refuses too (migration 20270106_product_stock_guard). Checked
+    // before anything is deleted, so the movements stay with the units.
+    const { count: withStock, error: stockErr } = await (admin.from('stock_batches') as any)
+      .select('id', { count: 'exact', head: true })
+      .eq('product_id', productId)
+      .gt('quantity_remaining', 0)
+    if (stockErr) back('Не можах да проверя наличността. Нищо не е изтрито. Опитайте пак.')
+    if ((withStock ?? 0) > 0) redirect(`/catalog/${productId}?clear=1`)
 
     // Clean up inventory records first (FK constraints)
     await (supabase.from('stock_movements') as any).delete().eq('product_id', productId)
@@ -152,10 +167,18 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
             Назад
           </Link>
         </Button>
-        <ProductMoreMenu productId={product.id} productName={product.name} deleteAction={deleteProduct} />
+        <ProductMoreMenu productId={product.id} productName={product.name} deleteAction={deleteProduct} stockUnits={unitsTotal} />
       </div>
 
       {sp.error && <Note tone="danger">{sp.error}</Note>}
+      <ClearStockPanel
+        key={sp.clear === '1' ? 'clear' : 'page'}
+        productId={product.id}
+        productName={product.name}
+        status={product.status}
+        units={unitsHere}
+        initialOpen={sp.clear === '1'}
+      />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <PageHeader title={product.name} intro={product.category?.name || 'Без категория'} />

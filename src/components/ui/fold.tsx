@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
  * long). Each person's choice is remembered in this browser; without storage
  * it starts as `defaultOpen`.
  */
-export function Fold({ id, title, count, hint, defaultOpen = false, className, onOpenChange, children }: {
+export function Fold({ id, title, count, hint, defaultOpen = false, className, children }: {
   id: string
   title: ReactNode
   /** Shown small and grey after the title, also when closed ("3 след срока"). */
@@ -18,8 +18,6 @@ export function Fold({ id, title, count, hint, defaultOpen = false, className, o
   hint?: ReactNode
   defaultOpen?: boolean
   className?: string
-  /** Told whenever the section is open or closed, also the remembered state on load. */
-  onOpenChange?: (open: boolean) => void
   children: ReactNode
 }) {
   const key = `prody-fold:${id}`
@@ -30,7 +28,6 @@ export function Fold({ id, title, count, hint, defaultOpen = false, className, o
       if (v === '1' || v === '0') setOpen(v === '1')
     } catch { /* no storage */ }
   }, [key])
-  useEffect(() => { onOpenChange?.(open) }, [open, onOpenChange])
   const toggle = (next: boolean) => {
     setOpen(next)
     try { localStorage.setItem(key, next ? '1' : '0') } catch { /* no storage */ }

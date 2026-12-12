@@ -143,3 +143,117 @@ export async function getProductState(id: number): Promise<ShopProductState> {
     hasImage: Array.isArray(body.images) && body.images.length > 0,
   }
 }
+
+// ---------------------------------------------------------------------------
+// Наличности към сайта (src/lib/shop-stock): read every product's stock fields,
+// then set stock_status in batches. Nothing else on a product is sent.
+// ---------------------------------------------------------------------------
+
+export type ShopStockItem = {
+  id: number
+  name: string
+  status: string
+  type: string
+  manage_stock: boolean | null
+  stock_status: string
+}
+
+function apiUrl(path: string): string {
+  return `${BASE!.replace(/\/$/, '')}/wp-json/wc/v3${path}`
+}
+
+async function wooError(res: Response): Promise<WooError> {
+  const text = await res.text().catch(() => '')
+  let detail = text.slice(0, 300)
+  let code: string | undefined
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed?.message) detail = parsed.message
+    if (typeof parsed?.code === 'string') code = parsed.code
+  } catch { /* keep the raw text */ }
+  const error = new Error(`WooCommerce отказа (${res.status}): ${detail}`) as WooError
+  error.status = res.status
+  error.code = code
+  return error
+}
+
+/** The most pages read (100 products each): a guard, the shop has under a hundred. */
+const MAX_PAGES = 30
+
+/** Every product on the shop, any status, with only the fields stock needs. */
+export async function listShopStock(fetchImpl: typeof fetch = fetch): Promise<ShopStockItem[]> {
+  if (!isWooConfigured()) throw new Error('WooCommerce не е настроен')
+  const out: ShopStockItem[] = []
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetchImpl(
+      apiUrl(`/products?status=any&per_page=100&page=${page}&orderby=id&order=asc&_fields=id,name,status,type,manage_stock,stock_status`),
+      { headers: { Authorization: authHeader() }, signal: AbortSignal.timeout(20000), cache: 'no-store' },
+    )
+    if (!res.ok) throw await wooError(res)
+    const rows = await res.json() as any[]
+    for (const r of rows) {
+      out.push({
+        id: Number(r.id),
+        name: String(r.name ?? ''),
+        status: String(r.status ?? ''),
+        type: String(r.type ?? ''),
+        manage_stock: r.manage_stock === true ? true : r.manage_stock === false ? false : null,
+        stock_status: String(r.stock_status ?? ''),
+      })
+    }
+    const totalPages = Number(res.headers.get('x-wp-totalpages') || '1')
+    if (rows.length < 100 || page >= totalPages) break
+  }
+  return out
+}
+
+/** WooCommerce takes at most 100 objects in one batch request. */
+export const BATCH_SIZE = 100
+
+export type StockStatusUpdate = { id: number; stock_status: 'instock' | 'outofstock' }
+export type BatchResult = { ok: number[]; failed: { id: number; error: string }[] }
+
+/**
+ * Sets stock_status on the given products, 100 at a time. A batch the shop
+ * refuses as a whole marks all its ids failed and the next batch still goes;
+ * an item the shop refuses inside a batch comes back with an error of its own.
+ */
+export async function batchSetStockStatus(updates: StockStatusUpdate[], fetchImpl: typeof fetch = fetch): Promise<BatchResult> {
+  if (!isWooConfigured()) throw new Error('WooCommerce не е настроен')
+  const result: BatchResult = { ok: [], failed: [] }
+  for (let i = 0; i < updates.length; i += BATCH_SIZE) {
+    const chunk = updates.slice(i, i + BATCH_SIZE)
+    let res: Response
+    try {
+      res = await fetchImpl(apiUrl('/products/batch'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader() },
+        // Only id and stock_status: price, name and the rest stay as the shop has them.
+        body: JSON.stringify({ update: chunk.map(u => ({ id: u.id, stock_status: u.stock_status })) }),
+        signal: AbortSignal.timeout(45000),
+      })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      for (const u of chunk) result.failed.push({ id: u.id, error: `Сайтът не отговори: ${msg}` })
+      continue
+    }
+    if (!res.ok) {
+      const err = await wooError(res)
+      for (const u of chunk) result.failed.push({ id: u.id, error: err.message })
+      continue
+    }
+    const body = await res.json().catch(() => ({})) as { update?: any[] }
+    const answered = new Map<number, any>()
+    // A refused item comes back as { id, error: { code, message } }.
+    for (const item of body.update ?? []) if (item && item.id != null) answered.set(Number(item.id), item)
+    for (const u of chunk) {
+      const item = answered.get(u.id)
+      if (!item) result.failed.push({ id: u.id, error: 'Сайтът не върна отговор за този продукт' })
+      else if (item.error) result.failed.push({ id: u.id, error: String(item.error.message || item.error.code || 'отказан') })
+      else if (item.stock_status && item.stock_status !== u.stock_status) {
+        result.failed.push({ id: u.id, error: `Сайтът го остави „${item.stock_status}“` })
+      } else result.ok.push(u.id)
+    }
+  }
+  return result
+}

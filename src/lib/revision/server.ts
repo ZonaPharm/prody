@@ -127,6 +127,7 @@ export async function loadRevision(storeId: string): Promise<RevisionData> {
       stock: s,
       onWay: onWay.get(p.id) || 0,
       inStore: inStore.has(p.id),
+      inactive: p.status !== 'active',
       line: line ? {
         counted: line.counted_qty,
         expectedAtCount: line.system_qty,

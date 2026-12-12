@@ -64,6 +64,7 @@ export function DispatchForm({ docId, result, onPoint, extraButtons }: {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState<string[] | null>(null)
+  const [ready, setReady] = useState(true)
 
   const set = (i: number, patch: Partial<Line>) => setLines(ls => ls.map(l => (l.index === i ? { ...l, ...patch } : l)))
   const productIds = useMemo(() => [...new Set(lines.filter(l => l.product).map(l => l.product!.id))].sort().join(','), [lines])
@@ -75,6 +76,7 @@ export function DispatchForm({ docId, result, onPoint, extraButtons }: {
     fetch(`/api/inbox/documents/${docId}/dispatch?${q}`).then(r => r.json()).then(d => {
       if (!live || !d?.stores) return
       setStores(d.stores)
+      setReady(d.ready !== false)
       setStock(d.stock ?? {})
       setStoreId(prev => prev || d.remembered || d.stores.find((s: DispatchStore) => !s.office)?.id || d.stores[0]?.id || '')
     }).catch(() => {})
@@ -127,6 +129,14 @@ export function DispatchForm({ docId, result, onPoint, extraButtons }: {
   }
 
   if (done) return <Note tone="success">{done.join(' ')}</Note>
+  if (!ready) {
+    return (
+      <div className="space-y-3">
+        <Note tone="warn">Изписването към клиент от документ още не е пуснато: идва заедно с „Към клиент“ (Телекомплект). Документът остава за справка. Наличностите не се променят.</Note>
+        <div className="flex flex-wrap gap-2">{extraButtons}</div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-3" data-testid="inbox-dispatch">

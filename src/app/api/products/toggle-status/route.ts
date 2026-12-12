@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { logAction } from '@/lib/audit'
+import { isHasStockError } from '@/lib/products/clear-stock'
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerSupabaseClient()
@@ -28,6 +29,11 @@ export async function POST(request: NextRequest) {
     .maybeSingle()
 
   if (error) {
+    // A product with stock does not go inactive (migration 20270106_product_stock_guard):
+    // the screen sends the person to „Първо разчистете наличността“ on the product page.
+    if (isHasStockError(error)) {
+      return NextResponse.json({ error: error.message, has_stock: true }, { status: 409 })
+    }
     return NextResponse.json({ error: 'Грешка при обновяване' }, { status: 500 })
   }
   await logAction({

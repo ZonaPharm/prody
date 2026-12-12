@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useFormStatus } from 'react-dom'
 import { Loader2, MoreHorizontal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,10 +24,12 @@ import {
  * „⋯“ next to „Назад“ on the product page. „Изтрий“ lives here and not next to
  * „Редактирай“, so it is not pressed by mistake, and it asks first.
  */
-export function ProductMoreMenu({ productId, productName, deleteAction }: {
+export function ProductMoreMenu({ productId, productName, deleteAction, stockUnits = 0 }: {
   productId: string
   productName: string
   deleteAction: (formData: FormData) => Promise<void>
+  /** Units in the stores: while there are any the product is not deleted. */
+  stockUnits?: number
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
 
@@ -50,11 +53,30 @@ export function ProductMoreMenu({ productId, productName, deleteAction }: {
       </DropdownMenu>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        {stockUnits > 0 ? (
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>„{productName}“ още има {stockUnits} бр.</DialogTitle>
+            <DialogDescription>
+              Продукт с наличност не се изтрива. Първо запишете какво е станало с бройките:
+              преместете ги към друг продукт или ги отпишете с причина.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
+              Отказ
+            </Button>
+            <Button asChild onClick={() => setConfirmOpen(false)}>
+              <Link href={`/catalog/${productId}?clear=1`}>Разчисти наличността</Link>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+        ) : (
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Да изтрия ли „{productName}“?</DialogTitle>
             <DialogDescription>
-              Изтриват се продуктът, снимките и наличностите му. Това не може да се върне.
+              Изтриват се продуктът и снимките му. Това не може да се върне.
               Продукт с продажби, заявки или доставки не се изтрива: сменете статуса му на „Неактивен“.
             </DialogDescription>
           </DialogHeader>
@@ -68,6 +90,7 @@ export function ProductMoreMenu({ productId, productName, deleteAction }: {
             </DialogFooter>
           </form>
         </DialogContent>
+        )}
       </Dialog>
     </>
   )

@@ -3,24 +3,31 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { deliveriesGate } from '@/lib/deliveries/api'
 import { searchPattern } from '@/lib/deliveries/products'
 import { officeRows } from '@/lib/deliveries/office'
+import { exactCodeFilter } from '@/lib/barcodes/lookup'
 
 /**
  * Product search for "Добави от Офис": by name, SKU or barcode, with what Офис holds
  * and how much of it is free (office_free_stock: not bound to an open delivery, not
- * already waiting in a shipment).
+ * already waiting in a shipment). ?code=… is a scan: only that exact barcode
+ * (factory or internal), nothing that merely contains the digits.
  */
 export async function GET(request: Request) {
   const gate = await deliveriesGate()
   if (!gate.ok) return gate.response
   const supabase = gate.supabase as any
 
-  const pattern = searchPattern(new URL(request.url).searchParams.get('q') ?? '')
-  if (!pattern) return NextResponse.json([])
+  const params = new URL(request.url).searchParams
+  const code = params.get('code')
+  const pattern = code == null ? searchPattern(params.get('q') ?? '') : null
+  const filter = code != null
+    ? exactCodeFilter(code)
+    : pattern && `name.ilike.${pattern},sku.ilike.${pattern},barcode.ilike.${pattern},internal_barcode.ilike.${pattern}`
+  if (!filter) return NextResponse.json([])
 
   const { data: products, error } = await supabase
     .from('products')
     .select('id, name, sku, price, images:product_images(url, is_primary, sort_order)')
-    .or(`name.ilike.${pattern},sku.ilike.${pattern},barcode.ilike.${pattern}`)
+    .or(filter)
     .order('name')
     .limit(20)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

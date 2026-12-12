@@ -126,6 +126,26 @@ export function pickDailyHints({ slow, shown = [], today, count = HINTS_PER_DAY,
   return sorted.slice(0, count)
 }
 
+/**
+ * With expiry dates (Владимир, 2026-12-11): products whose date is within 60 days
+ * come first, soonest first, up to `count` (more of them take turns, coming back
+ * after a day); the places left go to the slow products as before. `soon` are
+ * the store's products with units and a date within 60 days, not yet past.
+ */
+export function pickWithExpiring({ soon, slow, shown = [], today, count = HINTS_PER_DAY }: {
+  soon: { product_id: string; units: number; days: number }[]
+  slow: SlowProduct[]
+  shown?: { product_id: string; day: string }[]
+  today: string
+  count?: number
+}): SlowProduct[] {
+  const asSlow = soon.map(e => ({ product_id: e.product_id, units: e.units, days: 0, sold: 0 }))
+  const first = pickDailyHints({ slow: asSlow, shown, today, count, gapDays: 1 })
+  const taken = new Set(first.map(p => p.product_id))
+  const rest = pickDailyHints({ slow: slow.filter(p => !taken.has(p.product_id)), shown, today, count: count - first.length })
+  return [...first, ...rest].slice(0, count)
+}
+
 export type TipTexts = {
   sales_tip?: string | null
   description?: string | null

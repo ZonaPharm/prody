@@ -1,3 +1,5 @@
+import { readOpenPickups } from '@/lib/pickups/pickups-data'
+import { pickupTasks, type Pickup } from '@/lib/pickups/pickups'
 import { fetchAll, fetchByIds } from '@/lib/fetch-all'
 import { sofiaToday } from '@/lib/date-utils'
 import { getOrderTaskRows, orderTasks, type OrderTaskRow } from '@/lib/supplier-orders/tasks'
@@ -12,6 +14,7 @@ import { storeOwner } from '@/lib/ceo/store-owner'
 import { readManualFor } from '@/lib/ceo/manual-tasks-db'
 import { manualCard } from '@/lib/ceo/manual-tasks'
 import { formatHours } from '@/lib/ceo/tasks-report'
+import { expiryTaskCards } from '@/lib/expiry/expiry-data'
 
 /** YYYY-MM-DD of a moment in Europe/Sofia. */
 const sofiaDayOf = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Sofia' })
@@ -391,7 +394,7 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
   const pool = who.isDriver && who.role !== 'admin'
   // Orders to suppliers: admins only (Офис does not order).
   const ordersFor = who.role === 'admin' && !who.officeOnly
-  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, inboxWaiting] = await Promise.all([
+  const [driving, store, office, notifications, poolTrips, orders, handover, collects, manual, meetings, leave, expiry, pickups, inboxWaiting] = await Promise.all([
     getDriverTrips(admin, who.userId).catch(logEmpty<DriverTrip[]>('driver trips', [])),
     who.role === 'seller'
       ? getStoreIncomingAll(admin, who.storeId).catch(logEmpty('store incoming', { ships: [] as StoreShipment[], planned: [] as StorePlanned[] }))
@@ -409,6 +412,15 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     manualTasks(admin, who.userId).catch(logEmpty<Task[]>('manual tasks', [])),
     myMeetings(admin, who.userId),
     getLeaveTaskRows(admin, who.userId, !!who.isCeo).catch(logEmpty('leave', { leaves: [], people: [] })),
+    // Срок на годност: the seller's store; Офис in the admin area.
+    (async () => {
+      const storeId = who.role === 'seller' ? who.storeId : await warehouseId(admin)
+      if (!storeId) return [] as Task[]
+      const { data } = await admin.from('stores').select('id, name, is_warehouse').eq('id', storeId).maybeSingle()
+      return expiryTaskCards(admin, data ? { id: data.id, name: data.name, warehouse: !!data.is_warehouse } : null, today,
+        who.role === 'seller' ? '/my-expiry' : '/expiry')
+    })().catch(logEmpty<Task[]>('expiry', [])),
+    readOpenPickups(admin).catch(logEmpty<Pickup[]>('store pickups', [])),
     // Incoming documents by e-mail: only the CEO sees them (Владимир, 2026-12-11).
     who.isCeo ? openCount(admin).catch(() => 0) : Promise.resolve(0),
   ])
@@ -423,6 +435,8 @@ export async function loadTasks(supabase: Db, admin: Db, who: TasksFor): Promise
     ...collectTasks(collects.rows, collects.storeId, { admin: who.role !== 'seller' }),
     ...leaveTasks({ me: who.userId, ceo: !!who.isCeo, today, leaves: leave.leaves, people: leave.people, href: leaveHref(who) }),
     ...meetingTasks(meetings, Date.now(), today, who.role === 'admin' ? 'admin' : 'seller'),
+    ...expiry,
+    ...pickupTasks(pickups, { userId: who.userId, storeId: who.role === 'seller' ? who.storeId : null, office: who.role === 'admin' }, today),
     ...inboxTasks(inboxWaiting),
   ])
   const refs = claimRefs(all)

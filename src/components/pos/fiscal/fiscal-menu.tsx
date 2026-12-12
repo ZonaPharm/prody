@@ -8,11 +8,12 @@ import { Input } from '@/components/ui/input'
 import { Hint, Meta, Note, SectionTitle } from '@/components/ui/text'
 import { cn } from '@/lib/utils'
 import type { TillDevice } from '@/lib/fiscal/server'
-import { BridgeError, deviceStatus, runCommand, type DeviceCommand } from '@/lib/fiscal/bridge'
+import { BridgeError, deviceStatus, type DeviceCommand } from '@/lib/fiscal/bridge'
 import type { QueuedSale } from '@/lib/fiscal/queue'
 import { terminalOnDevice } from '@/lib/fiscal/erpnet'
 import { TerminalLinkPanel } from './terminal-link'
 import { FiscalDayDialog } from '@/components/fiscal/fiscal-day'
+import { runDeviceCommand } from './device-command'
 
 /**
  * „Касов апарат“ in the till: whether sales are waiting for the internet, and the
@@ -46,16 +47,17 @@ export function FiscalChip({ fiscal, onClick, className }: { fiscal: Fiscal; onC
   )
 }
 
-const COMMAND_TEXT: Record<DeviceCommand, string> = {
-  xreport: 'X отчет', zreport: 'Z отчет', deposit: 'Внесени пари', withdraw: 'Изнесени пари', duplicate: 'Дубликат',
-}
-
-export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrinted }: {
+export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onEndDay, onPrinted }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   device: TillDevice
   fiscal: Fiscal
   storeId?: string
+  /**
+   * „Z отчет“ opens „Край на деня“: the drawer is counted first and the Z report
+   * is run from there, one path for the seller (cash-close-dialog.tsx).
+   */
+  onEndDay?: () => void
   /** The device printed something: Prody copies its text from the device shortly after. */
   onPrinted?: (delayMs?: number) => void
 }) {
@@ -65,27 +67,11 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
   const [confirmZ, setConfirmZ] = useState(false)
   const [dayOpen, setDayOpen] = useState(false)
 
-  async function log(kind: DeviceCommand, ok: boolean, message: string | null, amount?: number) {
-    try {
-      await fetch('/api/fiscal/operations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: device.id, kind, ok, message, amount: amount ?? null, done_at: new Date().toISOString() }),
-      })
-    } catch { /* offline: the device has its own record of it */ }
-  }
-
   async function run(kind: DeviceCommand, amount?: number) {
     setBusy(kind)
     setResult(null)
     try {
-      const r = await runCommand(device.bridge_url, device.printer_id, kind, amount ? { amount } : {})
-      const seeIt = kind === 'xreport' || kind === 'zreport' ? ' След около минута ще го видите и в „Днешният ден“.' : ''
-      setResult({ ok: r.ok, text: r.ok ? `${COMMAND_TEXT[kind]}: готово${amount ? ` (${amount.toFixed(2)} €)` : ''}.${seeIt}` : `${COMMAND_TEXT[kind]}: ${r.error}` })
-      void log(kind, r.ok, r.ok ? null : r.error ?? null, amount)
-      if (r.ok) onPrinted?.(kind === 'zreport' ? 20_000 : 8_000)
-    } catch (e) {
-      setResult({ ok: false, text: e instanceof BridgeError ? e.message : 'Няма връзка с касовия апарат' })
+      setResult(await runDeviceCommand(device, kind, amount, onPrinted))
     } finally {
       setBusy(null)
       setMoney(null)
@@ -140,7 +126,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onPrin
         <SectionTitle className="mt-2">Отчети и пари</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('xreport')}>{busy === 'xreport' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'X отчет'}</Button>
-          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setConfirmZ(true)}>Z отчет (край на деня)</Button>
+          <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => (onEndDay ? onEndDay() : setConfirmZ(true))} data-testid="z-open">Z отчет (край на деня)</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'deposit', amount: '' })}>Внеси пари</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => setMoney({ kind: 'withdraw', amount: '' })}>Изнеси пари</Button>
           <Button variant="outline" className="h-auto min-h-12 whitespace-normal px-2 py-2 text-center leading-tight" disabled={disabled} onClick={() => void run('duplicate')}>{busy === 'duplicate' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Дубликат на последния бон'}</Button>

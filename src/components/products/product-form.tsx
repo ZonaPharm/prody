@@ -91,6 +91,8 @@ interface ProductFormProps {
     /** quantity: "Наличност (бр.)" as typed; it becomes the line's quantity, not stock. */
     onSaved: (productId: string, quantity: number | null) => void | Promise<void>
     onCancel: () => void
+    /** A factory barcode just scanned that no product has: it starts filled in. */
+    initialBarcode?: string
   }
   /** The tab to open with; „За уебсайта“ when the product page's „Към сайта“ sent here. */
   initialTab?: ProductFormTab
@@ -118,13 +120,17 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
     initialOrderDate(initialData?.source_order_date, !initialData?.id, sofiaToday())
   )
   const [status, setStatus] = useState(initialData?.status || 'active')
+  // A product with units does not go inactive (migration 20270106_product_stock_guard):
+  // they are moved to another product or written off with a reason first.
+  const stockOnHand = initialData?.id ? (initialData.quantity_on_hand ?? 0) : 0
+  const deactivatingWithStock = initialData?.status === 'active' && status !== 'active' && stockOnHand > 0
   const [quantityOnHand, setQuantityOnHand] = useState(
     initialData?.quantity_on_hand?.toString() || (inDelivery ? '' : '0')
   )
   const [minQuantity, setMinQuantity] = useState(
     initialData?.min_quantity?.toString() || '5'
   )
-  const [barcode, setBarcode] = useState(initialData?.barcode || '')
+  const [barcode, setBarcode] = useState(initialData?.barcode || inDelivery?.initialBarcode || '')
   const [smallItem, setSmallItem] = useState(Boolean(initialData?.small_item))
   const [labelKind, setLabelKind] = useState<LabelKind>(initialData ? labelKindOf(initialData) : 'full')
   const barcodeProblem = factoryBarcodeProblem(barcode)
@@ -263,6 +269,10 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
     e.preventDefault()
     if (barcodeProblem) {
       setSubmitError(`Фабричен баркод: ${barcodeProblem}`)
+      return
+    }
+    if (deactivatingWithStock) {
+      setSubmitError(`Продуктът има наличност (${stockOnHand} бр.). Първо я разчистете от страницата на продукта.`)
       return
     }
     setSubmitLoading(true)
@@ -534,6 +544,12 @@ export default function ProductForm({ initialData, categories, inDelivery, initi
               ))}
             </SelectContent>
           </Select>
+          {deactivatingWithStock && (
+            <p className="text-sm text-red-700">
+              Има {stockOnHand} бр. в обектите. Първо{' '}
+              <a href={`/catalog/${initialData?.id}?clear=1`} className="font-medium underline">разчистете наличността</a>.
+            </p>
+          )}
         </div>
         <div className="space-y-2">
           <Label htmlFor="quantity">{lineTexts?.quantityLabel ?? 'Наличност (бр.)'}</Label>

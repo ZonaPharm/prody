@@ -21,6 +21,7 @@ import {
   type Step,
 } from '@/lib/deliveries/checklist'
 import { sofiaDateTime } from '@/lib/date-utils'
+import { countText } from '@/lib/barcodes/count'
 import { cn } from '@/lib/utils'
 import { Meta, Note } from '@/components/ui/text'
 
@@ -134,17 +135,19 @@ export function ProblemText({ step, problem, expected }: { step: Step; problem: 
   )
 }
 
-export function ProblemDialog({ step, title, expected, hint, onClose, onSave }: {
+export function ProblemDialog({ step, title, expected, hint, initial, onClose, onSave }: {
   step: Step
   title: string
   expected: number
   hint?: string
+  /** Filled in already, e.g. from the scans: "Дошли са само 7". */
+  initial?: { kind: ProblemKind; qty: number }
   onClose: () => void
   onSave: (p: Problem) => void
 }) {
-  const [kind, setKind] = useState<ProblemKind | null>(null)
-  const [qty, setQty] = useState('')
-  const [rest, setRest] = useState('')
+  const [kind, setKind] = useState<ProblemKind | null>(initial?.kind ?? null)
+  const [qty, setQty] = useState(initial ? String(initial.qty) : '')
+  const [rest, setRest] = useState(initial ? otherPart(expected, String(initial.qty)) : '')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 
@@ -348,4 +351,40 @@ export async function postJson<T = any>(url: string, body: unknown, fallback: st
   }
   if (!res.ok) throw new Error(data?.error || fallback)
   return data as T
+}
+
+/**
+ * Under a row counted by scanning: "Сканирани 7 от 10" (red when too many), a
+ * "−1" for a piece scanned by mistake, and, while the row is short, a button
+ * that opens "Не е наред" with the scanned number filled in.
+ */
+export function ScanCount({ count, expected, shortText, onUndo, onShort }: {
+  count: number
+  expected: number
+  /** "Дошли са само", "В кашона само"… followed by the number. */
+  shortText?: string
+  onUndo: () => void
+  onShort?: () => void
+}) {
+  if (count <= 0) return null
+  const over = count > expected
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2 text-sm" data-testid="scan-count">
+      <span className={cn('rounded px-1.5 py-0.5 font-semibold tabular-nums', over ? 'bg-red-600 text-white' : count === expected ? 'bg-emerald-100 text-emerald-900' : 'bg-sky-100 text-sky-900')}>
+        {countText(count, expected)}
+      </span>
+      <button type="button" onClick={onUndo} className="rounded border px-1.5 py-0.5 text-xs text-slate-700 hover:bg-slate-50" aria-label="Махни една сканирана бройка">−1</button>
+      {onShort && count < expected && (
+        <button type="button" onClick={onShort} className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-100">
+          {shortText ?? 'Само'} {count} бр.
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The moment a row is scanned it lights up green (keyed by the scan time so it plays every time). */
+export function ScanFlash({ at }: { at?: number }) {
+  if (!at) return null
+  return <span key={at} aria-hidden className="pointer-events-none absolute inset-0 animate-scan-flash rounded" />
 }

@@ -67,7 +67,7 @@ export async function getLabelItems(supabase: any): Promise<LabelItemRow[]> {
       .select(
         'id, received_qty, labelled_qty, sort_order, product_id, ' +
           'delivery:deliveries!delivery_items_delivery_id_fkey!inner(id, number, status), ' +
-          'product:products(name, sku, price, needs_label, images:product_images(url, is_primary, sort_order)), ' +
+          'product:products(name, sku, price, needs_label, barcode, internal_barcode, images:product_images(url, is_primary, sort_order)), ' +
           'plan:delivery_item_plan!delivery_item_plan_delivery_item_id_fkey(store_id, planned_qty, ready_qty)',
       )
       .gt('unlabelled_qty', 0)
@@ -86,6 +86,8 @@ export async function getLabelItems(supabase: any): Promise<LabelItemRow[]> {
       product_sku: r.product?.sku ?? null,
       product_price: r.product?.price == null ? null : Number(r.product.price),
       needs_label: r.product?.needs_label !== false,
+      barcode: r.product?.barcode ?? null,
+      internal_barcode: r.product?.internal_barcode ?? null,
       image: primaryImage(r.product?.images),
       received_qty: r.received_qty,
       labelled_qty: r.labelled_qty ?? 0,
@@ -191,6 +193,9 @@ export type ShipmentLineView = {
   product_name: string
   product_sku: string | null
   product_price: number | null
+  /** Factory and internal barcodes, for counting the list by scanning. */
+  barcode?: string | null
+  internal_barcode?: string | null
   image: string | null
   delivery_id: string | null
   delivery_number: number | null
@@ -289,13 +294,13 @@ const SHIPMENT_SELECT =
 /** Admin view of shipment lines: with the delivery number each line came from. */
 const LINE_SELECT_ADMIN =
   'id, shipment_id, plan_id, delivery_item_id, qty, received_qty, product_id, ' +
-  'product:products!shipment_lines_product_id_fkey(name, sku, price, images:product_images(url, is_primary, sort_order)), ' +
+  'product:products!shipment_lines_product_id_fkey(name, sku, price, barcode, internal_barcode, images:product_images(url, is_primary, sort_order)), ' +
   'item:delivery_items!shipment_lines_delivery_item_id_fkey(delivery:deliveries!delivery_items_delivery_id_fkey(id, number))'
 
 /** Store view: sellers cannot read deliveries, so no delivery number. */
 const LINE_SELECT_STORE =
   'id, shipment_id, plan_id, delivery_item_id, qty, received_qty, product_id, ' +
-  'product:products!shipment_lines_product_id_fkey(name, sku, price, images:product_images(url, is_primary, sort_order))'
+  'product:products!shipment_lines_product_id_fkey(name, sku, price, barcode, internal_barcode, images:product_images(url, is_primary, sort_order))'
 
 function toLine(l: any): ShipmentLineView {
   return {
@@ -308,6 +313,8 @@ function toLine(l: any): ShipmentLineView {
     product_name: l.product?.name ?? '—',
     product_sku: l.product?.sku ?? null,
     product_price: l.product?.price == null ? null : Number(l.product.price),
+    barcode: l.product?.barcode ?? null,
+    internal_barcode: l.product?.internal_barcode ?? null,
     image: primaryImage(l.product?.images),
     delivery_id: l.item?.delivery?.id ?? null,
     delivery_number: l.item?.delivery?.number ?? null,

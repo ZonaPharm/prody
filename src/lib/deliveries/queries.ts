@@ -98,6 +98,9 @@ export type DetailItem = {
   product_status: string
   needs_label: boolean
   label_kind: LabelKind
+  /** Factory and internal barcodes, for counting the parcel by scanning. */
+  barcode?: string | null
+  internal_barcode?: string | null
   image: string | null
   supplier_id: string | null
   supplier_name: string | null
@@ -164,7 +167,7 @@ export type DeliveryDetail = {
 
 const ITEM_COLUMNS =
   'id, product_id, supplier_id, doc_number, lot_number, expiry_date, pack_size, quantity, unit_cost, received_qty, labelled_qty, sort_order, ' +
-  'product:products(name, sku, price, status, needs_label, label_kind, images:product_images(url, is_primary, sort_order)), ' +
+  'product:products(name, sku, price, status, needs_label, label_kind, barcode, internal_barcode, images:product_images(url, is_primary, sort_order)), ' +
   'supplier:suppliers(name)'
 
 function fetchItems(supabase: any, id: string, columns: string) {
@@ -251,6 +254,8 @@ export async function getDeliveryDetail(supabase: any, id: string): Promise<Deli
       product_status: i.product?.status ?? 'active',
       needs_label: i.product?.needs_label !== false,
       label_kind: labelKindOf(i.product ?? {}),
+      barcode: i.product?.barcode ?? null,
+      internal_barcode: i.product?.internal_barcode ?? null,
       image: primaryImage(i.product?.images),
       supplier_id: i.supplier_id,
       supplier_name: i.supplier?.name ?? null,

@@ -174,3 +174,34 @@ describe('addDays', () => {
     expect(addDays('2026-12-05', -60)).toBe('2026-10-06')
   })
 })
+
+describe('pickWithExpiring', () => {
+  const slow = (id: string, days = 40) => ({ product_id: id, units: 1, days, sold: 0 })
+  it('puts the expiring products first, soonest first, then fills with slow ones', async () => {
+    const { pickWithExpiring } = await import('./daily-hints')
+    const got = pickWithExpiring({
+      soon: [{ product_id: 'E1', units: 2, days: 10 }],
+      slow: [slow('S1', 90), slow('S2', 60), slow('E1', 50)],
+      today: '2026-12-11',
+    })
+    expect(got.map(p => p.product_id)).toEqual(['E1', 'S1', 'S2'])
+  })
+  it('takes only expiring ones when there are enough, rotating the rest by day', async () => {
+    const { pickWithExpiring } = await import('./daily-hints')
+    const soon = ['E1', 'E2', 'E3', 'E4'].map((id, i) => ({ product_id: id, units: 1, days: i + 1 }))
+    const day1 = pickWithExpiring({ soon, slow: [slow('S1')], today: '2026-12-11', shown: [{ product_id: 'E9', day: '2026-12-01' }] })
+    expect(day1.map(p => p.product_id)).toEqual(['E1', 'E2', 'E3'])
+    const day2 = pickWithExpiring({
+      soon, slow: [slow('S1')], today: '2026-12-12',
+      shown: day1.map(p => ({ product_id: p.product_id, day: '2026-12-11' })),
+    })
+    expect(day2[0].product_id).toBe('E4')
+    expect(day2).toHaveLength(3)
+  })
+  it('works as before without expiring products', async () => {
+    const { pickWithExpiring, pickDailyHints } = await import('./daily-hints')
+    const list = [slow('S1', 90), slow('S2', 80), slow('S3', 70), slow('S4', 60)]
+    expect(pickWithExpiring({ soon: [], slow: list, today: '2026-12-11' }))
+      .toEqual(pickDailyHints({ slow: list, today: '2026-12-11' }))
+  })
+})

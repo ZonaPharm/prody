@@ -1,0 +1,45 @@
+# Наличности към сайта: every 30 minutes asks the app to send the changed
+# „Наличен“ / „Изчерпан“ statuses to zonapharm.com (/api/cron/shop-stock).
+#
+# The app does the work and decides: nothing is sent unless „Автоматично“ is on
+# in Настройки → Онлайн магазин. This only knocks on the door, because Vercel
+# Hobby runs its own crons once a day. GitHub may start a scheduled run late or
+# skip one when it is busy; the next run sends whatever is still different.
+#
+# This repository is public: the log shows only the HTTP status, never the answer.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   PRODY_URL     the production address of the app, e.g. https://prody.example.com
+#   CRON_SECRET   the same value as CRON_SECRET in Vercel (Production)
+name: Наличности към сайта
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: shop-stock
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Подай наличностите
+        env:
+          PRODY_URL: ${{ secrets.PRODY_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$PRODY_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::notice::PRODY_URL или CRON_SECRET не са зададени. Нищо не е изпратено."
+            exit 0
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "${PRODY_URL%/}/api/cron/shop-stock")
+          echo "HTTP $code"
+          [ "$code" = "200" ] || { echo "::error::Приложението отговори $code"; exit 1; }

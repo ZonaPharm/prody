@@ -26,9 +26,10 @@ export type Viewer = {
 
 /**
  * The Офис/admin pipeline cards that are not on anyone's name: everyone in the
- * admin area sees them on Задачи, but for the CEO they are the team's work.
+ * admin area sees them on Задачи, but for the CEO they are the team's work
+ * (the expiry dates in Офис too: the CEO has the box on „Развитие“).
  */
-const TEAM_KEYS = /^(problems$|receive$|trip$|plan-|send-|order-|collect-)/
+const TEAM_KEYS = /^(problems$|receive$|trip$|plan-|send-|order-|collect-|expiry-)/
 
 export function isMine(t: Task, v: Viewer): boolean {
   if (t.tone === 'coming') return false

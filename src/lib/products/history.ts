@@ -102,6 +102,8 @@ export const CORRECTION_REASON_LABEL: Record<string, string> = {
   damaged: 'Повреден продукт',
   expired: 'Изтекъл срок',
   inventory_count: 'Установено при инвентаризация',
+  duplicate: 'Двойно заведен продукт',
+  moved_to_product: 'Преместено към/от друг продукт',
   other: 'Друго',
 }
 

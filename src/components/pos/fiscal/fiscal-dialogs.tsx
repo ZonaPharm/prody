@@ -1,6 +1,8 @@
 'use client'
 
 import { Loader2, Printer } from 'lucide-react'
+import { ChangeBanner } from '../change-banner'
+import type { ChangeShown } from '@/lib/pos/change'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Hint, Note } from '@/components/ui/text'
@@ -13,7 +15,7 @@ import type { QueuedSale } from '@/lib/fiscal/queue'
 
 export type PrintState =
   | { phase: 'idle' }
-  | { phase: 'printing'; total: number; onTerminal?: boolean }
+  | { phase: 'printing'; total: number; onTerminal?: boolean; change?: ChangeShown }
   | { phase: 'refused'; error: string }
   | { phase: 'unreachable'; error: string }
   | { phase: 'no-numbers'; error: string }
@@ -44,6 +46,8 @@ export function PrintDialog({ state, onRetry, onCancel, onPrinted, onNotPrinted 
                 ? <span>Сума <b className="tabular-nums">{state.total.toFixed(2)} €</b> е на терминала. Клиентът да плати с картата; бонът излиза, щом плащането мине.</span>
                 : <span>Сума <b className="tabular-nums">{state.total.toFixed(2)} €</b>. Изчакайте касовия апарат.</span>}
             </div>
+            {/* The change is known already: the seller counts it while the receipt prints. */}
+            {state.change && <ChangeBanner shown={state.change} className="shadow-none" />}
           </>
         )}
 

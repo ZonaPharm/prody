@@ -67,10 +67,23 @@ const config: Config = {
           from: { height: 'var(--radix-accordion-content-height)' },
           to: { height: '0' },
         },
+        // A wrong scan shakes the notice once (src/components/scan/scan-ui.tsx).
+        'scan-shake': {
+          '0%, 100%': { transform: 'translateX(0)' },
+          '20%, 60%': { transform: 'translateX(-8px)' },
+          '40%, 80%': { transform: 'translateX(8px)' },
+        },
+        // A scanned row lights up for a moment.
+        'scan-flash': {
+          '0%': { boxShadow: 'inset 0 0 0 3px rgb(16 185 129)' },
+          '100%': { boxShadow: 'inset 0 0 0 3px transparent' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
+        'scan-shake': 'scan-shake 0.35s ease-in-out',
+        'scan-flash': 'scan-flash 1.2s ease-out',
       },
     },
   },
