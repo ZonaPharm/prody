@@ -148,3 +148,14 @@ export async function lastDrawerMove(admin: Admin, storeId: string, day: string)
   ])
   return latest(sold, voided, printed, money)
 }
+
+/** When the store's Z report of the day was run from Prody (null: not yet). */
+export async function zReportOfDay(admin: Admin, storeId: string, day: string): Promise<string | null> {
+  const win = dayWindow(day)
+  const { data } = await admin.from('fiscal_operations').select('done_at')
+    .eq('store_id', storeId).eq('ok', true).eq('kind', 'zreport')
+    .gte('done_at', win.from).lt('done_at', win.to)
+    .order('done_at', { ascending: false }).limit(1)
+  const at = ((data ?? [])[0]?.done_at as string | undefined) ?? null
+  return at && sofiaDay(at) === day ? at : null
+}

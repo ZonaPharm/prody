@@ -61,7 +61,7 @@ export function useTodayTotals(storeId: string, refreshKey: number) {
  */
 export function TodayTotals({ sums, loading, onRefresh, className, title = 'Днес продадохте', showCount = true, onCloseTill }: {
   sums: PaySums | null
-  /** „Затвори касата“ (the end-of-day count), on the till only. */
+  /** „Край на деня“ (count the drawer, then the Z report), on the till only. */
   onCloseTill?: () => void
   /** „· 5 продажби“ after the title; off where the page counts sales itself. */
   showCount?: boolean
@@ -91,7 +91,7 @@ export function TodayTotals({ sums, loading, onRefresh, className, title = 'Дн
             data-testid="open-cash-close"
             className="rounded-md border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
           >
-            Затвори касата
+            Край на деня
           </button>
         )}
         {onRefresh && (

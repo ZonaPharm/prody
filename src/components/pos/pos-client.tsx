@@ -79,7 +79,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
   const [coverAsk, setCoverAsk] = useState<{ method: string; given?: number } | null>(null)
   // „Върнете 4,45 €“ after a cash sale with the money given tapped; gone with the next product.
   const [change, setChange] = useState<ChangeShown | null>(null)
-  // „Затвори касата“: the end-of-day count of the store's drawer.
+  // „Край на деня“: count the store's drawer, then (with a касов апарат) the Z report.
   const [closeOpen, setCloseOpen] = useState(false)
   // A card terminal not wired to the касов апарат: charged first (by the till over
   // Web Serial, or by hand), then the receipt prints.
@@ -352,10 +352,11 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
         onNotPrinted={() => setPrintState({ phase: 'refused', error: 'Бонът не излезе. Опитайте пак.' })}
       />
       {fiscalDevice && (
-        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)} onPrinted={klen.readSoon} />
+        <FiscalMenu open={fiscalMenuOpen} onOpenChange={setFiscalMenuOpen} device={fiscalDevice} fiscal={fiscal} storeId={selectedStoreId} onEndDay={() => { setFiscalMenuOpen(false); setCloseOpen(true) }} onPrinted={klen.readSoon} />
       )}
 
-      <CashCloseDialog open={closeOpen} onClose={() => setCloseOpen(false)} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)} />
+      <CashCloseDialog open={closeOpen} onClose={() => setCloseOpen(false)} storeId={selectedStoreId} storeName={storeName(stores, selectedStoreId)}
+        device={fiscal.enabled ? fiscalDevice : null} onPrinted={klen.readSoon} />
 
       <DailyHintsDialog
         hints={dailyHints.hints}
