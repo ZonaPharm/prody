@@ -31,6 +31,8 @@ export type ChatRequest = {
   temperature?: number
   /** {type: 'json_object'}: the answer is one JSON object. */
   response_format?: { type: 'json_object' | 'text' }
+  /** Left out = DeepSeek's default (thinking on). Reading a document turns it off. */
+  thinking?: { type: 'enabled' | 'disabled' }
 }
 
 export type ChatResponse = {

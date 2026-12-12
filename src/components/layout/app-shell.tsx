@@ -5,6 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
+  FileInput,
   BarChart3,
   CalendarDays,
   Bell,
@@ -57,6 +58,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/my-tasks': ListChecks,
   '/assistant': Sparkles,
   '/ceo': TrendingUp,
+  '/documents': FileInput,
   '/leave': CalendarDays,
   '/my-leave': CalendarDays,
   '/meetings': Video,

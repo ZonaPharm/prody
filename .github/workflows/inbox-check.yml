@@ -1,0 +1,38 @@
+name: Провери входящата поща
+
+# Every 15 minutes: Prody looks in the documents mailbox and reads the new
+# documents (/api/cron/inbox). Vercel Hobby runs its own crons only once a day,
+# so the timer is here. Needs two repository secrets:
+#   PRODY_URL    the production address, e.g. https://prody.example.bg (no slash at the end)
+#   CRON_SECRET  the same value as CRON_SECRET in Vercel Production
+# Without them the job says so and stops. Also „Run workflow“ by hand.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: inbox-check
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Провери пощата
+        env:
+          PRODY_URL: ${{ secrets.PRODY_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$PRODY_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::warning::Липсват тайните PRODY_URL и/или CRON_SECRET: пощата не се проверява."
+            exit 0
+          fi
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 320 \
+            -H "Authorization: Bearer $CRON_SECRET" "$PRODY_URL/api/cron/inbox")
+          cat /tmp/out.json; echo
+          if [ "$code" != "200" ]; then echo "::error::Отговор $code"; exit 1; fi

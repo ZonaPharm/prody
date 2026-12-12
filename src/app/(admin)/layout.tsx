@@ -7,6 +7,8 @@ import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { countOpenProblems } from '@/lib/deliveries/work'
 import { isGranted } from '@/lib/assistant/access'
 import { meetingsEnabled } from '@/lib/meetings/jitsi'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { openCount } from '@/lib/inbox/queries'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +33,9 @@ const AI_ITEM = { href: '/assistant', label: 'AI асистент' }
 const CEO_ITEM = { href: '/ceo', label: 'Развитие' }
 // „Срещи“ (video, our own Jitsi): only once JITSI_DOMAIN and JITSI_APP_SECRET are set.
 const MEETINGS_ITEM = { href: '/meetings', label: 'Срещи' }
+// „Документи“ (incoming documents by e-mail) right after „Развитие“, only for the
+// CEO (Владимир, 2026-12-11), with the count of messages waiting for review.
+const DOCUMENTS_ITEM = { href: '/documents', label: 'Документи' }
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAuth()
@@ -63,10 +68,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
 
   const ceo = isCeo(user)
+  const documents = ceo && deliveries
+  const waitingDocs = documents ? await openCount(createAdminClient()).catch(() => 0) : 0
   const base = navItems.flatMap(item =>
     item.href === '/requests' && deliveries ? [{ ...DELIVERIES_ITEM, badge: problems }, item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
     : item.href === '/requests' ? [item, ...(meetingsEnabled() ? [MEETINGS_ITEM] : [])]
-    : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(deliveries ? [TASKS_ITEM] : [])]
+    : item.href === '/dashboard' ? [item, ...(ceo ? [CEO_ITEM] : []), ...(documents ? [{ ...DOCUMENTS_ITEM, badge: waitingDocs }] : []), ...(deliveries ? [TASKS_ITEM] : [])]
     : [item])
   // "AI асистент" last, only for admins ticked in Настройки → AI.
   const items = (await isGranted(user.id).catch(() => false)) ? [...base, AI_ITEM] : base

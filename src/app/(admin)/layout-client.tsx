@@ -32,7 +32,7 @@ export function AdminLayoutClient({
 }) {
   const items: ShellNavItem[] = navItems.map(item => ({
     ...item,
-    badgeTone: item.href === '/tasks' ? 'blue' : 'red',
+    badgeTone: item.href === '/tasks' || item.href === '/documents' ? 'blue' : 'red',
     badgeNode: item.href === '/requests' ? <RequestsBadge /> : undefined,
   }))
   const hasDeliveries = navItems.some(i => i.href === '/deliveries')

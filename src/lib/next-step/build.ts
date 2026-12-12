@@ -460,3 +460,65 @@ export function afterLeaveAnswered(l: { approved: boolean; person: string; subst
     expected: null,
   }
 }
+
+// ---------------------------------------------------------------------------
+// Incoming documents by e-mail („Документи“, only the CEO)
+// ---------------------------------------------------------------------------
+
+const orderNo = (n: number) => `ПР-${String(n).padStart(6, '0')}`
+
+/** A document became a delivery draft (and maybe a new order ПР first). */
+export function afterInboxDelivery(d: { deliveryId: string; supplier: string; orderNumber: number | null; madeOrder: boolean; lines: number; units: number }): NextStepInfo {
+  const order = d.orderNumber != null ? orderNo(d.orderNumber) : null
+  return {
+    kind: 'inbox-delivery',
+    related: ['inbox-docs', 'receive'],
+    title: 'Черновата на доставката е готова',
+    done: sentence([
+      d.madeOrder && order ? `Prody направи поръчка ${order} към ${d.supplier} по документа` : order ? `По поръчка ${order} към ${d.supplier}` : `От ${d.supplier}`,
+      `${plural(d.lines, 'ред', 'реда')}, ${unitsText(d.units)}; наличностите още не са променени`,
+    ]),
+    next: [
+      { who: 'Вие', what: 'проверявате разпределението и натискате „Запиши и приеми“', you: true },
+      { who: 'Офис', what: 'слага етикетите, където трябват' },
+      { who: 'Офис', what: 'прави курс и праща към магазините по разпределението' },
+    ],
+    expected: 'Проверете бройките и разпределението по обекти и натиснете „Запиши и приеми“. Чак тогава стоката влиза в Офис.',
+    action: { label: 'Към доставката', href: `/deliveries/${d.deliveryId}` },
+  }
+}
+
+/** An outgoing document: goods written out to a client (from Офис or an external storage). */
+export function afterInboxDispatch(d: { number: number; client: string; store: string; office: string | null; fromOffice: boolean; units: number; topup: number }): NextStepInfo {
+  const num = `И-${String(d.number).padStart(6, '0')}`
+  const next: NextLine[] = []
+  if (d.topup > 0) {
+    next.push({ who: d.office ?? 'Офис', what: `занася физически ${unitsText(d.topup)} до ${d.store} (в Prody вече са прехвърлени)` })
+  }
+  next.push({ who: d.fromOffice ? (d.office ?? 'Офис') : d.store, what: `предава ${unitsText(d.units)} на ${d.client}` })
+  return {
+    kind: 'inbox-dispatch',
+    related: ['inbox-docs'],
+    title: `Изписано към ${d.client}`,
+    done: sentence([
+      `${num}: ${unitsText(d.units)} излязоха от ${d.store}`,
+      d.topup > 0 ? `първо ${unitsText(d.topup)} бяха прехвърлени от ${d.office ?? 'Офис'}` : '',
+      'това не е продажба и не влиза в оборота на касите',
+    ]),
+    next,
+    expected: d.topup > 0 ? `Кажете на ${d.office ?? 'Офиса'} да занесе ${unitsText(d.topup)} до ${d.store}.` : null,
+    note: 'Ако нещо не е излязло, изписването се отменя в „Доставки“ → „Към клиент“: стоката се връща в същите партиди.',
+  }
+}
+
+/** The CEO marked a document paid or not paid. */
+export function afterInboxPaid(p: { paid: boolean; docNumber: string | null }): NextStepInfo {
+  return {
+    kind: 'inbox-paid',
+    title: p.paid ? 'Отбелязано като платено' : 'Отбелязано като неплатено',
+    done: p.docNumber ? `Документ № ${p.docNumber}.` : undefined,
+    next: [{ who: 'Вие', what: p.paid ? 'го виждате като платено в „Развитие“ → Продажби → „Оборот по документи“' : 'го виждате в „Неплатени“ в „Развитие“ → Продажби → „Оборот по документи“', you: true }],
+    expected: null,
+    note: 'Плащането вижда само CEO.',
+  }
+}
