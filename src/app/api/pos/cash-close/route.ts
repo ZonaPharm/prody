@@ -6,7 +6,7 @@ import { canSell } from '@/lib/roles'
 import { sofiaToday } from '@/lib/date-utils'
 import { logAction } from '@/lib/audit'
 import { countIsCurrent, difference, differenceText, handedOver } from '@/lib/pos/cash-close'
-import { closesOfDay, computeClose, deviceMoney, lastDrawerMove, previousClose, storeHasDevice, toCloseRow, CLOSE_COLUMNS } from '@/lib/pos/cash-close-data'
+import { closesOfDay, computeClose, deviceMoney, lastDrawerMove, previousClose, zReportOfDay, storeHasDevice, toCloseRow, CLOSE_COLUMNS } from '@/lib/pos/cash-close-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,7 +25,7 @@ async function seller() {
 }
 
 /**
- * „Затвори касата“ in Каса: what the seller needs to count the drawer, WITHOUT
+ * „Край на деня“ in Каса: what the seller needs to count the drawer, WITHOUT
  * the sum Prody expects (blind count, see cash-close.ts): whether the store has a
  * касов апарат, this morning's разменни, the money put in / taken out on the device,
  * the result of the last count today, and whether that count is still current
@@ -41,11 +41,12 @@ export async function GET(request: NextRequest) {
   try {
     const admin = createAdminClient()
     const hasDevice = await storeHasDevice(admin, storeId)
-    const [prev, today, money, lastMove] = await Promise.all([
+    const [prev, today, money, lastMove, zAt] = await Promise.all([
       previousClose(admin, storeId, day),
       closesOfDay(admin, storeId, day),
       hasDevice ? deviceMoney(admin, storeId, day) : Promise.resolve(null),
       lastDrawerMove(admin, storeId, day),
+      hasDevice ? zReportOfDay(admin, storeId, day) : Promise.resolve(null),
     ])
     const last = today[0] ?? null
     return NextResponse.json({
@@ -57,6 +58,8 @@ export async function GET(request: NextRequest) {
       counts_today: today.length,
       last_move_at: lastMove,
       count_current: countIsCurrent(last?.created_at, lastMove),
+      // The Z report already ran after the last sale: the day is closed.
+      day_closed_at: zAt && countIsCurrent(zAt, lastMove) ? zAt : null,
       last: last && {
         id: last.id,
         counted: last.counted,
