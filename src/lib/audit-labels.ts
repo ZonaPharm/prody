@@ -53,6 +53,8 @@ export const ACTION_GROUPS: { title: string; actions: Record<string, string> }[]
       pickup_shipped: '📦 Вземане: в пратка',
       pickup_cancelled: '❌ Вземане: отказано',
       stock_correction: '🧮 Корекция на наличност',
+      stock_moved_to_product: '🔀 Бройки преместени към друг продукт',
+      stock_written_off: '🗑️ Отписани бройки (с причина)',
       expiry_seen: '📅 Видян изтичащ срок',
       expiry_write_off: '📅 Изтекъл срок: извадено от продажба',
       expiry_date_set: '📅 Въведен срок на годност',
