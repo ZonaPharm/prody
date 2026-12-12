@@ -11,7 +11,7 @@ GitHub's own schedule comes hours late. Logic and reasons: top of `worker.js`.
   repository, Repository permissions → Actions: Read and write. When it expires,
   nights go missing and the app's usual alert (03:00 UTC, Discord + e-mail) says
   so: make a new token and replace the secret.
-- Log: Cloudflare → the Worker → Observability (one JSON line per run:
+- Log: Cloudflare → the Worker → Observability (a refused start includes GitHub's own message; one JSON line per run:
   `started`, `wait`, `done`, `give_up`, `none` or `error` with the reason).
 - Deploy after a change: `npx wrangler deploy` in this folder (keeps the secret),
   or the Cloudflare API upload with the same cron.

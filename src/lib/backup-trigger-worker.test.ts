@@ -82,8 +82,11 @@ describe('check', () => {
   it('reports a rejected token or a network error instead of throwing', async () => {
     const bad = vi.fn().mockResolvedValueOnce(response(401))
     expect(await check({ GITHUB_ACTIONS_TOKEN: 't' }, NOW, bad)).toMatchObject({ action: 'error' })
-    const refused = vi.fn().mockResolvedValueOnce(response(200, { workflow_runs: [] })).mockResolvedValueOnce(response(403))
-    expect(await check({ GITHUB_ACTIONS_TOKEN: 't' }, NOW, refused)).toMatchObject({ action: 'error' })
+    const forbidden = { ...response(403), text: async () => '{"message":"Resource not accessible by personal access token"}' } as Response
+    const refused = vi.fn().mockResolvedValueOnce(response(200, { workflow_runs: [] })).mockResolvedValueOnce(forbidden)
+    const r = await check({ GITHUB_ACTIONS_TOKEN: 't' }, NOW, refused)
+    expect(r.action).toBe('error')
+    expect(r.reason).toContain('Resource not accessible by personal access token')
     const down = vi.fn().mockRejectedValueOnce(new Error('timeout'))
     expect(await check({ GITHUB_ACTIONS_TOKEN: 't' }, NOW, down)).toMatchObject({ action: 'error', reason: 'timeout' })
   })

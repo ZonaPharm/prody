@@ -85,7 +85,8 @@ export async function check(env, now = new Date(), fetchImpl = (url, init) => fe
       body: JSON.stringify({ ref: 'main' }),
     })
     if (res.status === 204 || res.ok) return { action: 'started', reason: d.reason }
-    return { action: 'error', reason: `GitHub отговори ${res.status} при пускане (${d.reason})` }
+    const why = (await res.text().catch(() => '')).slice(0, 300)
+    return { action: 'error', reason: `GitHub отговори ${res.status} при пускане (${d.reason}): ${why}` }
   } catch (e) {
     return { action: 'error', reason: e instanceof Error ? e.message : String(e) }
   }
