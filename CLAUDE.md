@@ -35,9 +35,11 @@
 - **Пълен бекъп:** GitHub Action „Пълен бекъп на базата“ (`.github/workflows/full-backup.yml`,
   `scripts/full-backup/`) всяка нощ в 00:37 UTC — `pg_dump` на цялата база, възстановяване и
   сравнение ред по ред, криптиран в Cloudflare R2 `prody-backups` за 90 дни; резултатът е в
-  `public.backup_runs`. Възстановяване: `docs/BACKUP-RESTORE.md`. GitHub не винаги стартира
-  разписанието: има резервни стартове (02:07, 04:47 UTC), а нощната задача на приложението го
-  стартира сама, ако тази нощ няма добър бекъп (`GITHUB_ACTIONS_TOKEN` във Vercel Production).
+  `public.backup_runs`. Възстановяване: `docs/BACKUP-RESTORE.md`. Разписанието на GitHub идва с
+  часове закъснение, затова бекъпа го стартира Cloudflare Worker `prody-backup-trigger`
+  (`cloudflare/backup-trigger/`, всеки час 00:45–05:45 UTC, само ако тази нощ няма пуснат или
+  успешен бекъп; тайна `GITHUB_ACTIONS_TOKEN` в Cloudflare). Резерви: стартовете на GitHub
+  (02:07, 04:47 UTC) и нощната задача на приложението (`GITHUB_ACTIONS_TOKEN` във Vercel Production, по желание).
   Известия в Discord: Настройки → Известия (`discord_settings`).
 - Cron на Vercel: `/api/cron/backup` в 03:00 UTC — JSON бекъп към Storage `db-backups` плюс нощна проверка
   за цялост на данните (`src/lib/integrity-*.ts`). Удостоверява се с `Authorization: Bearer CRON_SECRET`.

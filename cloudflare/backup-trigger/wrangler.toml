@@ -1,0 +1,13 @@
+# Deployed by hand (see README.md). The secret GITHUB_ACTIONS_TOKEN is set in
+# Cloudflare only, never here.
+name = "prody-backup-trigger"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+# Every hour 00:45–05:45 UTC (02:45–07:45 Sofia in winter).
+crons = ["45 0-5 * * *"]
+
+[observability]
+enabled = true

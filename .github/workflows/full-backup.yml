@@ -21,6 +21,10 @@
 #      A failed run is said in Discord at once (scripts/full-backup/discord-notify.sh).
 #   7. Two fallback starts (02:07 and 04:47 UTC) run the backup only if tonight
 #      has no good one yet.
+#   8. GitHub's schedule has come 10-15 hours late every night since 07.12.2026,
+#      so the real start is by API from the Cloudflare Worker
+#      „prody-backup-trigger“ (cloudflare/backup-trigger/), hourly 00:45-05:45
+#      UTC, only while tonight has no running or successful run.
 #
 # This repository is public: its Action logs and artifacts can be seen by
 # anyone. Nothing here prints data, and the backup only ever leaves the runner
