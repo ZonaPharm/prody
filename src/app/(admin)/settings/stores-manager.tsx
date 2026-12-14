@@ -27,7 +27,7 @@ const COURIER_FIELDS = [
   { key: 'city', label: 'Град', placeholder: 'Варна' },
   { key: 'post_code', label: 'Пощенски код', placeholder: '9000' },
   { key: 'street', label: 'Улица и номер', placeholder: 'ул. Преслав 12' },
-  { key: 'phone', label: 'Телефон', placeholder: '0888 123 456' },
+  { key: 'phone', label: 'Телефон (излиза и на бона с карта)', placeholder: '0888 123 456' },
   { key: 'contact_name', label: 'Лице за контакт', placeholder: 'Име и фамилия' },
 ] as const
 type CourierKey = (typeof COURIER_FIELDS)[number]['key']
@@ -46,6 +46,7 @@ export function StoresManager() {
   const [stores, setStores] = useState<Store[]>([])
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
+  const [phone, setPhone] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -71,6 +72,7 @@ export function StoresManager() {
     const { data: created, error: insertError } = await (supabase.from('stores') as any).insert({
       name: name.trim(),
       address: address.trim() || null,
+      phone: phone.trim() || null,
     }).select('id').single()
     if (insertError) {
       setError(insertError.message)
@@ -80,6 +82,7 @@ export function StoresManager() {
     if (created?.id) logFromBrowser('store_created', created.id)
     setName('')
     setAddress('')
+    setPhone('')
     await fetchStores()
     setLoading(false)
   }
@@ -154,6 +157,10 @@ export function StoresManager() {
         <div className="flex-1">
           <label className="text-sm font-medium mb-1 block">Адрес (незадължително)</label>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Адрес" />
+        </div>
+        <div className="flex-1">
+          <label className="text-sm font-medium mb-1 block">Телефон (излиза и на бона с карта)</label>
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0888 123 456" inputMode="tel" />
         </div>
         <Button onClick={handleAdd} disabled={loading || !name.trim()}>Добави</Button>
       </div>

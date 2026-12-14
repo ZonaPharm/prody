@@ -246,7 +246,7 @@ export function tlvText(b: Uint8Array | undefined): string | null {
 export function cardSlipLines(
   result: PaymentResult,
   receipt: Map<string, Uint8Array> | null,
-  opts: { width?: number; now?: Date } = {},
+  opts: { width?: number; now?: Date; storePhone?: string | null } = {},
 ): string[] {
   // Mistral's lines are 34 characters between the '#' signs; ErpNet.FP allows 36.
   const width = opts.width ?? 34
@@ -272,7 +272,10 @@ export function cardSlipLines(
   const merchant = text('DF31')
   if (merchant) lines.push(center(merchant))
   for (const tag of ['DF30', 'DF2F', 'DF29', 'DF2E', 'DF28']) {
-    const v = text(tag)
+    let v = text(tag)
+    // The terminal's phone is only a country code ("+359") unless the bank filled it in:
+    // then the store's phone from Prody (Владимир 06.12).
+    if (tag === 'DF28' && opts.storePhone?.trim() && (!v || /^\+?\d{1,4}$/.test(v.trim()))) v = opts.storePhone.trim()
     if (v) lines.push(cut(v))
   }
   if (lines.length) lines.push(rule)
