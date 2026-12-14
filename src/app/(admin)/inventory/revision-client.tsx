@@ -15,6 +15,7 @@ import {
   type RevisionFilter, type RevisionLine, type RevisionRow,
 } from '@/lib/revision/rows'
 import type { RevisionData } from '@/lib/revision/server'
+import { counters, mergeLines, type LiveLine } from '@/lib/revision/live'
 import { CameraScanButton, ScanNoticeBanner, useScanNotice } from '@/components/scan/scan-ui'
 import { useBarcodeScanner } from '@/components/scan/use-barcode-scanner'
 
@@ -28,6 +29,9 @@ const FILTERS: { value: RevisionFilter; label: string }[] = [
   { value: 'all', label: 'Всички' },
 ]
 
+/** How often an open revision picks up what others counted. */
+const POLL_MS = 8000
+
 /** "−3 / +6 бр.", leaving out a side that is 0. */
 const unitsText = (minus: number, plus: number) =>
   [minus ? `−${minus}` : '', plus ? `+${plus}` : ''].filter(Boolean).join(' / ') + ' бр.'
@@ -40,6 +44,11 @@ const euro = (n: number) => `${n.toFixed(2).replace('.', ',')} €`
  * it matches. Each count is saved at once, so the count can stop and go on
  * later, from another computer too. „Прегледай и потвърди“ shows only the
  * differences and applies them together.
+ *
+ * Several admins can count the same store at once: every few seconds each
+ * screen picks up the others' counts, each counted row says who counted it,
+ * and a number typed over someone else's newer count is not saved until it is
+ * entered again (src/lib/revision/live.ts).
  *
  * Scanning (scanner anywhere on the page, or the camera) adds one piece to that
  * product and puts it on top under „Сканиран сега“ with its box selected: scan
@@ -63,6 +72,12 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   // Counts asked for by scans and not yet saved, so quick scans add up; one save at a time per product.
   const pending = useRef<Map<string, number>>(new Map())
   const saving = useRef<Map<string, Promise<void>>>(new Map())
+  // Saves still on their way, and when each product was last saved here: a poll
+  // that started before that must not take the count back.
+  const inFlight = useRef<Map<string, number>>(new Map())
+  const savedAt = useRef<Map<string, number>>(new Map())
+  const dataRef = useRef<RevisionData | null>(null)
+  dataRef.current = data
 
   const load = useCallback(async (sid: string) => {
     setLoading(true)
@@ -98,17 +113,37 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   const setLine = (productId: string, line: RevisionLine | null) =>
     setData(d => d && ({ ...d, rows: d.rows.map(r => r.id === productId ? { ...r, line } : r) }))
 
-  const save = useCallback(async (row: RevisionRow, qty: number | null) => {
+  /**
+   * Saves one count. `prev` is when the count the person was looking at was
+   * made (null: none); if someone else has counted the product since, the
+   * server keeps theirs and this screen shows it instead.
+   */
+  const save = useCallback(async (row: RevisionRow, qty: number | null, prev?: string | null) => {
     if (!data?.count) return
-    if (qty === (row.line?.counted ?? null)) return
+    const current = dataRef.current?.rows.find(r => r.id === row.id) ?? row
+    if (qty === (current.line?.counted ?? null)) return
+    const before = prev === undefined ? current.line?.countedAt ?? null : prev
     setSaveState(s => ({ ...s, [row.id]: 'saving' }))
+    inFlight.current.set(row.id, (inFlight.current.get(row.id) || 0) + 1)
     try {
       const res = await fetch(`/api/inventory/revision/${data.count.id}/lines`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product_id: row.id, qty }),
+        body: JSON.stringify({ product_id: row.id, qty, prev_counted_at: before }),
       })
       const body = await res.json()
+      if (res.status === 409 && body.conflict) {
+        setLine(row.id, body.line)
+        setSaveState(s => ({ ...s, [row.id]: 'error' }))
+        toast({
+          title: `${row.name}: ${body.error}`,
+          description: qty === null
+            ? 'Вашето изтриване не е записано. Ако е нужно, изтрийте пак.'
+            : `Вашите ${qty} бр. не са записани. Ако на рафта са ${qty}, въведете ${qty} пак.`,
+          variant: 'destructive',
+        })
+        return
+      }
       if (!res.ok) {
         if (body.closed) await load(storeId)
         throw new Error(body.error)
@@ -118,8 +153,61 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
     } catch (e: any) {
       setSaveState(s => ({ ...s, [row.id]: 'error' }))
       toast({ title: `${row.name}: ${e?.message || 'не е записано'}`, variant: 'destructive' })
+    } finally {
+      const n = (inFlight.current.get(row.id) || 1) - 1
+      if (n > 0) inFlight.current.set(row.id, n); else inFlight.current.delete(row.id)
+      savedAt.current.set(row.id, Date.now())
     }
   }, [data?.count, load, storeId, toast])
+
+  // Picks up what others count in the same revision, and notices when someone
+  // confirms or cancels it. Only while the page is in front.
+  const countId = data?.count?.id ?? null
+  useEffect(() => {
+    if (!countId || !storeId) return
+    let stopped = false
+    let running = false
+    const poll = async () => {
+      if (running || stopped || document.visibilityState !== 'visible') return
+      running = true
+      const startedAt = Date.now()
+      try {
+        const res = await fetch(`/api/inventory/revision/${countId}/lines`, { cache: 'no-store' })
+        if (!res.ok || stopped) return
+        const body: { status: string; closedBy: string | null; lines: LiveLine[] } = await res.json()
+        if (stopped || dataRef.current?.count?.id !== countId) return
+        if (body.status !== 'open') {
+          toast({
+            title: body.status === 'applied' ? 'Ревизията е потвърдена' : 'Ревизията е отказана',
+            description: body.closedBy ? `от ${body.closedBy}` : undefined,
+          })
+          await load(storeId)
+          return
+        }
+        const skip = new Set<string>(inFlight.current.keys())
+        for (const [id, at] of savedAt.current) if (at >= startedAt) skip.add(id)
+        setData(d => {
+          if (!d || d.count?.id !== countId) return d
+          const rows = mergeLines(d.rows, body.lines, skip)
+          return rows === d.rows ? d : { ...d, rows }
+        })
+      } catch {
+        // No connection for a moment: the next poll tries again.
+      } finally {
+        running = false
+      }
+    }
+    const timer = setInterval(poll, POLL_MS)
+    const onShow = () => { if (document.visibilityState === 'visible') poll() }
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('focus', onShow)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('focus', onShow)
+    }
+  }, [countId, storeId, load, toast])
 
   const focusNext = (id: string) => {
     const i = visible.findIndex(r => r.id === id)
@@ -208,6 +296,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
   }
 
   const diffs = useMemo(() => differences(rows), [rows])
+  const who = useMemo(() => counters(rows), [rows])
   const scannedRow = scannedId ? rows.find(r => r.id === scannedId) ?? null : null
 
   return (
@@ -281,6 +370,11 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                   {summary.withDiff > 0 && <> · разлики {summary.withDiff} ({unitsText(summary.minus, summary.plus)})</>}
                   {' '}· започната {sofiaDateTime(data.count.startedAt)} от {data.count.startedBy}
                 </Meta>
+                {who.length > 0 && (
+                  <div data-testid="revision-counters">
+                    <Meta>Броят: {who.map(w => `${w.name} ${w.products}`).join(' · ')}</Meta>
+                  </div>
+                )}
               </div>
               <div className="ml-auto flex gap-2">
                 <Button variant="outline" size="sm" onClick={cancel} disabled={busy}>Откажи</Button>
@@ -354,7 +448,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                 row={scannedRow}
                 state={saveState[scannedRow.id]}
                 inputRef={el => { if (el) inputs.current.set(scannedRow.id, el); else inputs.current.delete(scannedRow.id) }}
-                onSave={qty => save(scannedRow, qty)}
+                onSave={(qty, prev) => save(scannedRow, qty, prev)}
                 onNext={() => inputs.current.get(scannedRow.id)?.blur()}
               />
             </div>
@@ -375,7 +469,7 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                 row={r}
                 state={saveState[r.id]}
                 inputRef={el => { if (el) inputs.current.set(r.id, el); else inputs.current.delete(r.id) }}
-                onSave={qty => save(r, qty)}
+                onSave={(qty, prev) => save(r, qty, prev)}
                 onNext={() => focusNext(r.id)}
               />
             ))}
@@ -403,7 +497,10 @@ export function RevisionClient({ stores }: { stores: Store[] }) {
                     <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2">
                       <div className="min-w-0">
                         <p className="truncate">{r.name}</p>
-                        <Meta>в системата {r.line!.expectedAtCount}, преброени {r.line!.counted}</Meta>
+                        <Meta>
+                          в системата {r.line!.expectedAtCount}, преброени {r.line!.counted}
+                          {r.line!.countedBy && <> ({r.line!.countedBy})</>}
+                        </Meta>
                       </div>
                       <DiffBadge diff={diffOf(r)!} />
                     </div>
@@ -473,24 +570,33 @@ function CountRow({ row, state, inputRef, onSave, onNext }: {
   row: RevisionRow
   state?: SaveState
   inputRef: (el: HTMLInputElement | null) => void
-  onSave: (qty: number | null) => void
+  onSave: (qty: number | null, prev: string | null) => void
   onNext: () => void
 }) {
   const [text, setText] = useState(row.line ? String(row.line.counted) : '')
   const [bad, setBad] = useState(false)
-  // Keep the box in step when the line changes from outside (reload).
+  // The count the person saw when they started typing: if someone else counts
+  // the product meanwhile, the save is refused instead of overwriting theirs.
+  const focused = useRef(false)
+  const seenAt = useRef<string | null>(row.line?.countedAt ?? null)
+  // Keep the box in step when the line changes from outside (reload, another
+  // person's count), but never under the person's fingers while they type.
   const shown = row.line ? String(row.line.counted) : ''
   const lastShown = useRef(shown)
-  if (lastShown.current !== shown) { lastShown.current = shown; if (text !== shown) setText(shown) }
+  if (lastShown.current !== shown && !focused.current) {
+    lastShown.current = shown
+    if (text !== shown) setText(shown)
+  }
+  if (!focused.current) seenAt.current = row.line?.countedAt ?? null
 
   const expected = expectedOf(row)
   const diff = diffOf(row)
 
-  const commit = (value = text) => {
+  const commit = (value = text, prev = seenAt.current) => {
     const n = parseCount(value)
     if (n === 'invalid') { setBad(true); return false }
     setBad(false)
-    onSave(n)
+    onSave(n, prev)
     return true
   }
 
@@ -511,6 +617,10 @@ function CountRow({ row, state, inputRef, onSave, onNext }: {
           в системата <span className="font-semibold text-slate-800">{expected}</span>
           {row.onWay > 0 && <span className="text-amber-700"> · още {row.onWay} на път</span>}
           {!inScope(row) && <span className="text-sky-700"> · извън списъка</span>}
+          {/* On a phone the row is narrow: the name alone (the header says „Броят: …“). */}
+          {row.line?.countedBy && (
+            <span className="text-slate-700"> · <span className="hidden sm:inline">преброи </span>{row.line.countedBy}</span>
+          )}
           {row.category && <> · {row.category}</>}
           {row.barcode && <> · {row.barcode}</>}
         </Meta>
@@ -522,7 +632,7 @@ function CountRow({ row, state, inputRef, onSave, onNext }: {
           size="sm"
           className="h-9 px-2 text-xs"
           title="Съвпада със системата"
-          onClick={() => { setText(String(expected)); commit(String(expected)); onNext() }}
+          onClick={() => { setText(String(expected)); commit(String(expected), row.line?.countedAt ?? null); onNext() }}
         >
           = {expected}
         </Button>
@@ -535,8 +645,8 @@ function CountRow({ row, state, inputRef, onSave, onNext }: {
           aria-label={`Преброени: ${row.name}`}
           value={text}
           onChange={e => setText(e.target.value)}
-          onFocus={e => e.currentTarget.select()}
-          onBlur={() => commit()}
+          onFocus={e => { focused.current = true; seenAt.current = row.line?.countedAt ?? null; e.currentTarget.select() }}
+          onBlur={() => { focused.current = false; commit() }}
           onKeyDown={e => {
             if (e.key === 'Enter') { e.preventDefault(); if (commit()) onNext() }
           }}
