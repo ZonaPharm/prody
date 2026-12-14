@@ -138,7 +138,7 @@ export function FiscalMenu({ open, onOpenChange, device, fiscal, storeId, onEndD
           )}
         </div>
 
-        {!terminalOnDevice(device) && (
+        {!terminalOnDevice(device) && !device.card_manual && (
           <>
             <SectionTitle className="mt-2">Терминал за карти</SectionTitle>
             <TerminalLinkPanel />

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { TillDevice } from '@/lib/fiscal/server'
 import { printGeneration, rawRequest } from '@/lib/fiscal/bridge'
+import { isDatecsX } from '@/lib/fiscal/erpnet'
 import { docsToRead, KlenInterrupted, readKlenDocument, readLastDocNumber, type KlenDocument, type RawSend } from '@/lib/fiscal/klen'
 
 /**
@@ -21,8 +22,14 @@ export function useKlenMirror(device: TillDevice | null) {
   const running = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // The КЛЕН commands below are in the Datecs C protocol (DP-150, DP-25 …). A Datecs X
+  // register (DP-150MX, FP-700X …) takes other parameters and answers differently, so
+  // it is not read until that is written and tried on a real X device: its receipts
+  // then show as Prody sent them, not 1:1 from the device.
+  const readable = !!device && !isDatecsX(device.model)
+
   const run = useCallback(async () => {
-    if (!device || running.current) return
+    if (!device || !readable || running.current) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     running.current = true
     const send: RawSend = raw => rawRequest(device.bridge_url, device.printer_id, raw)
@@ -61,7 +68,7 @@ export function useKlenMirror(device: TillDevice | null) {
     } finally {
       running.current = false
     }
-  }, [device])
+  }, [device, readable])
 
   /** After a receipt or a report: wait until the device is done (and the card slip copy is out). */
   const soon = useCallback((delayMs = 12_000) => {
@@ -70,14 +77,14 @@ export function useKlenMirror(device: TillDevice | null) {
   }, [run])
 
   useEffect(() => {
-    if (!device) return
+    if (!device || !readable) return
     soon(5_000)
     const every = setInterval(() => { void run() }, EVERY_MS)
     return () => {
       clearInterval(every)
       if (timer.current) clearTimeout(timer.current)
     }
-  }, [device, run, soon])
+  }, [device, readable, run, soon])
 
   return { readSoon: soon }
 }

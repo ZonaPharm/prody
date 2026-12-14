@@ -156,6 +156,11 @@ describe('terminalOnDevice (the register itself starts the card terminal)', () =
     expect(terminalOnDevice({ card_terminal: true, model: null })).toBe(false)
     expect(terminalOnDevice(null)).toBe(false)
   })
+  it('never with „Карти на ръка“ on: the seller types the sum on the bank terminal (Ботев, DP-150MX)', () => {
+    expect(terminalOnDevice({ card_terminal: true, card_manual: true, model: 'DP-150MX' })).toBe(false)
+    expect(terminalOnDevice({ card_terminal: false, card_manual: true, model: 'DP-150MX' })).toBe(false)
+    expect(terminalOnDevice({ card_terminal: true, card_manual: false, model: 'DP-150MX' })).toBe(true)
+  })
 })
 
 describe('buildReceiptRequest with the card slip', () => {

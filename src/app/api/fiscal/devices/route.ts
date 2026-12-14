@@ -35,6 +35,7 @@ export async function POST(request: Request) {
       operator_password: d.operator_password || null,
       model: d.model || null,
       card_terminal: d.card_terminal,
+      ...(d.card_manual ? { card_manual: true } : {}),
       is_active: d.is_active,
       created_by: gate.user.id,
     })

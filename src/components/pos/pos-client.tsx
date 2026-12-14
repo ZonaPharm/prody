@@ -366,6 +366,7 @@ export function POSClient({ products, categories, frequentlySold, stores, defaul
 
       <CardPaymentDialog
         amount={cardAsk}
+        manual={!!fiscalDevice?.card_manual}
         onClose={() => setCardAsk(null)}
         onPaid={async (slip?: string[]) => {
           setCardAsk(null)

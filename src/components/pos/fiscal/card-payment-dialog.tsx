@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Hint, Note } from '@/components/ui/text'
 import { sofiaToday } from '@/lib/date-utils'
 import { cardSlipLines } from '@/lib/fiscal/bluepad'
+import { euroBg } from '@/lib/pos/change'
 import {
   chooseTerminalPort, payOnTerminal, savedTerminalPort, serialSupported, TerminalError,
   type SerialPortLike,
@@ -17,6 +18,10 @@ import {
  * terminal linked on this computer (Web Serial), the till sends the amount itself and
  * prints the receipt once the terminal says "approved"; otherwise the seller charges
  * the terminal by hand and then presses „Платено, печатай бон“.
+ *
+ * `manual` („Карти на ръка“ in Настройки → Касови апарати, Ботев): always by hand.
+ * No terminal is looked for or offered, the sum is shown large to type on the bank
+ * terminal, and the receipt waits for the seller (Владимир, 14.12.2026).
  */
 
 type Phase =
@@ -32,9 +37,11 @@ function today() {
   return { year: y, month: m, day: d }
 }
 
-export function CardPaymentDialog({ amount, onClose, onPaid }: {
+export function CardPaymentDialog({ amount, manual = false, onClose, onPaid }: {
   /** € to charge; null = closed. */
   amount: number | null
+  /** The store types card payments on the bank terminal by hand („Карти на ръка“). */
+  manual?: boolean
   onClose: () => void
   /** The money is taken: print the receipt (with the terminal's slip, when the till charged it) and record the sale. */
   onPaid: (slip?: string[]) => void
@@ -68,7 +75,8 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
     if (!open) return
     let cancelled = false
     void (async () => {
-      const p = serialSupported() ? await savedTerminalPort().catch(() => null) : null
+      // „Карти на ръка“: no terminal is looked for, the seller types the sum.
+      const p = !manual && serialSupported() ? await savedTerminalPort().catch(() => null) : null
       if (cancelled) return
       port.current = p
       if (p) void pay(p)
@@ -76,7 +84,7 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
     })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [open, manual])
 
   async function link() {
     try {
@@ -98,22 +106,27 @@ export function CardPaymentDialog({ amount, onClose, onPaid }: {
       <DialogContent className="sm:max-w-md" data-testid="card-first"
         onInteractOutside={e => { if (phase.kind === 'paying') e.preventDefault() }}>
         <DialogHeader>
-          <DialogTitle>{phase.kind === 'manual' || phase.kind === 'looking' ? 'Първо платете на терминала' : 'Плащане с карта'}</DialogTitle>
+          <DialogTitle>{phase.kind === 'manual' || phase.kind === 'looking' ? 'Плащане с карта: първо на терминала' : 'Плащане с карта'}</DialogTitle>
         </DialogHeader>
 
         {phase.kind === 'looking' && <Loader2 className="mx-auto h-6 w-6 animate-spin" />}
 
         {phase.kind === 'manual' && (
           <>
-            <Note tone="info">
-              Въведете {money} на терминала за карти и изчакайте плащането да мине. После натиснете „Платено, печатай бон“.
-            </Note>
+            <div className="rounded-lg border-2 border-sky-300 bg-sky-50 px-4 py-3 text-center" data-testid="card-manual-sum">
+              <p className="text-base font-medium text-sky-900">Въведете в банковия терминал</p>
+              <p className="mt-1 text-4xl font-bold tabular-nums text-slate-900">{euroBg(amount ?? 0)}</p>
+            </div>
+            <p className="text-base">
+              След като терминалът отпечата бележка за <b>успешно плащане</b>, натиснете <b>„Платено, печатай бон“</b>.
+            </p>
             {phase.note && <Note tone="warn" small>{phase.note}</Note>}
-            <div className="flex flex-col gap-2 pt-2 sm:flex-row-reverse">
-              <Button className="h-11 sm:flex-1" data-testid="card-paid" onClick={() => onPaid()}>Платено, печатай бон</Button>
+            <div className="flex flex-col gap-2 pt-1 sm:flex-row-reverse">
+              <Button className="h-12 text-base sm:flex-1" data-testid="card-paid" onClick={() => onPaid()}>Платено, печатай бон</Button>
               {cancel}
             </div>
-            {serialSupported() && (
+            <Hint small>Плащането не мина? Натиснете „Отказ“: бон не излиза и продажбата не се записва.</Hint>
+            {!manual && serialSupported() && (
               <Hint small>
                 Терминалът е с кабел към този компютър?{' '}
                 <button type="button" className="font-medium underline" data-testid="card-link" onClick={() => void link()}>

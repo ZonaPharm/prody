@@ -192,10 +192,10 @@ export function isDatecsX(model?: string | null): boolean {
  * The card terminal really is driven by the касов апарат: ticked in the settings AND a
  * Datecs X device. An older register (DP-150 …) cannot start the terminal through
  * ErpNet.FP, so a tick there must not skip the card payment (it printed a card
- * receipt with no payment, 05.12.2026).
+ * receipt with no payment, 05.12.2026). „Карти на ръка“ (card_manual) wins over the tick.
  */
-export function terminalOnDevice(device: { card_terminal?: boolean | null; model?: string | null } | null | undefined): boolean {
-  return !!device?.card_terminal && isDatecsX(device.model)
+export function terminalOnDevice(device: { card_terminal?: boolean | null; card_manual?: boolean | null; model?: string | null } | null | undefined): boolean {
+  return !!device?.card_terminal && !device.card_manual && isDatecsX(device.model)
 }
 
 /**
