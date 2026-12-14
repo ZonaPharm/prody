@@ -85,6 +85,8 @@ export const deviceSchema = z.object({
   operator_password: z.string().trim().max(20).nullable().optional(),
   model: z.string().trim().max(60).nullable().optional(),
   card_terminal: z.boolean().default(false),
+  /** Left out = not sent to the database, so a new device can be added before migration 20270107. */
+  card_manual: z.boolean().optional(),
   is_active: z.boolean().default(true),
 })
 

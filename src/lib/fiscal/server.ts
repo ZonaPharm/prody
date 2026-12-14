@@ -54,6 +54,8 @@ export interface TillDevice {
   model: string | null
   /** The card terminal is wired to the device: a card payment makes the device send the sum to it. */
   card_terminal: boolean
+  /** Card payments are typed on the bank terminal by hand (migration 20270107_fiscal_card_manual); false before it. */
+  card_manual: boolean
   /** The store's text at the end of the receipt (migration 20261220_receipt_footer); [] before it. */
   receipt_footer: string[]
   receipt_seller_line: boolean
@@ -61,24 +63,33 @@ export interface TillDevice {
 
 const DEVICE_COLUMNS = 'id, store_id, printer_id, serial_number, bridge_url, operator, operator_password, model, card_terminal'
 export const RECEIPT_TEXT_COLUMNS = 'receipt_footer, receipt_seller_line'
+export const CARD_MANUAL_COLUMN = 'card_manual'
 
-/** A device row read with or without the receipt text columns. */
-function withReceiptText<T extends object>(row: T): T & { receipt_footer: string[]; receipt_seller_line: boolean } {
-  const r = row as T & { receipt_footer?: string[] | null; receipt_seller_line?: boolean | null }
-  return { ...row, receipt_footer: r.receipt_footer ?? [], receipt_seller_line: !!r.receipt_seller_line }
+/**
+ * Columns added after the table, newest first: each is dropped from the read while
+ * the database answers 42703 (its migration not run yet), so the till keeps printing.
+ */
+const LATER_COLUMNS = [CARD_MANUAL_COLUMN, RECEIPT_TEXT_COLUMNS]
+
+/** A device row read with or without the later columns. */
+function withReceiptText<T extends object>(row: T): T & { receipt_footer: string[]; receipt_seller_line: boolean; card_manual: boolean } {
+  const r = row as T & { receipt_footer?: string[] | null; receipt_seller_line?: boolean | null; card_manual?: boolean | null }
+  return { ...row, receipt_footer: r.receipt_footer ?? [], receipt_seller_line: !!r.receipt_seller_line, card_manual: !!r.card_manual }
 }
 
 /**
- * Reads device rows with the receipt text; before migration 20261220_receipt_footer
- * the columns are missing (42703) and the rows are read without them, so the till
- * keeps printing receipts.
+ * Reads device rows with the columns added later (receipt text 20261220, card_manual
+ * 20270107). A column whose migration has not run is missing (42703): the rows are
+ * read again without it, so the till keeps printing receipts.
  */
 export async function readDevices<T extends object>(
   query: (columns: string) => PromiseLike<{ data: T | T[] | null; error: { code?: string } | null }>,
   columns: string,
 ): Promise<{ data: T | T[] | null; error: { code?: string } | null }> {
-  const full = await query(`${columns}, ${RECEIPT_TEXT_COLUMNS}`)
-  if (!full.error || full.error.code !== '42703') return full
+  for (let i = 0; i < LATER_COLUMNS.length; i++) {
+    const res = await query([columns, ...LATER_COLUMNS.slice(i)].join(', '))
+    if (!res.error || res.error.code !== '42703') return res
+  }
   return query(columns)
 }
 
@@ -115,7 +126,12 @@ export function deviceErrorText(error: { code?: string; message?: string }): str
   if (error.code === '23505') {
     return error.message?.includes('serial') ? 'Този касов апарат вече е добавен' : 'Магазинът вече има включен касов апарат'
   }
-  // 42703: a column the update names is not there (migration 20261220_receipt_footer not run).
-  if (error.code === '42703') return 'Текстът на бона още не е включен в базата (миграцията не е пусната)'
+  // A column the write names is not there: 42703 from Postgres, PGRST204 from PostgREST
+  // (migration 20261220_receipt_footer or 20270107_fiscal_card_manual not run).
+  if (error.code === '42703' || error.code === 'PGRST204') {
+    return error.message?.includes('card_manual')
+      ? '„Карти на ръка“ още не е включено в базата (миграцията не е пусната)'
+      : 'Текстът на бона още не е включен в базата (миграцията не е пусната)'
+  }
   return 'Касовият апарат не можа да се запише'
 }
