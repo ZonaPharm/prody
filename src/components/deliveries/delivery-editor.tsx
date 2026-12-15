@@ -27,6 +27,7 @@ import { formatMoney } from '@/lib/deliveries/format'
 import { planSummary } from '@/lib/deliveries/plan'
 import { sofiaDateTime, sofiaToday, sofiaTime } from '@/lib/date-utils'
 import { EXPIRY_TONE, expiryTone, formatExpiry, LOT_MAX, parseExpiry } from '@/lib/products/lots'
+import { ExpiryInput } from '@/components/products/expiry-input'
 import { cn } from '@/lib/utils'
 import { ProductPicker, ProductThumb } from './product-picker'
 import { CatalogDialog } from './catalog-dialog'
@@ -569,15 +570,14 @@ export function DeliveryEditor({
                         onChange={e => updateLine(l.key, { lot_number: e.target.value })} />
                     </Field>
                     <Field icon={CalendarClock} label="Годен до" title="Срокът на годност (по избор): месец 05.2027 или дата 31.05.2027">
-                      <Input
-                        className={cn('h-9 w-28 bg-white', expiryBad && 'border-red-500', noExpiry && 'border-amber-400')}
-                        inputMode="numeric"
-                        placeholder="ММ.ГГГГ"
+                      <ExpiryInput
+                        className="w-36"
+                        inputClassName={cn('h-9 bg-white', expiryBad && 'border-red-500', noExpiry && 'border-amber-400')}
                         aria-label={`Годен до, ред ${idx + 1}`}
-                        aria-invalid={expiryBad || undefined}
+                        invalid={expiryBad}
                         value={l.expiry}
                         disabled={fatal}
-                        onChange={e => updateLine(l.key, { expiry: e.target.value.replace(/[^0-9./-]/g, '') })}
+                        onChange={text => updateLine(l.key, { expiry: text })}
                         onBlur={() => { if (expiry.ok && expiry.iso && formatExpiry(expiry.iso) !== l.expiry) updateLine(l.key, { expiry: formatExpiry(expiry.iso) }) }}
                       />
                     </Field>

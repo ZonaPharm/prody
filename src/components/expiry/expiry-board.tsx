@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Check, PackageX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ExpiryInput } from '@/components/products/expiry-input'
 import { Hint, Meta, Note, PageHeader, SectionTitle } from '@/components/ui/text'
 import { LEVEL_NUM, STORE_TEXT, WAREHOUSE_TEXT, daysText, itemDateText, type ExpiryLevel } from '@/lib/expiry/expiry'
 import type { ExpiryPageData, ExpiryRowView } from '@/lib/expiry/page-data'
@@ -205,7 +206,7 @@ function NoDateActions({ row, storeId }: { row: ExpiryRowView; storeId: string }
       }}>
         <label className="text-sm text-slate-700">
           <span className="mb-1 block">Срок от опаковката</span>
-          <Input value={date} onChange={e => setDate(e.target.value)} placeholder="05.2027" inputMode="numeric" className="h-11 w-36" aria-label="Срок от опаковката" />
+          <ExpiryInput value={date} onChange={setDate} placeholder="05.2027" className="w-40" inputClassName="h-11" aria-label="Срок от опаковката" />
         </label>
         <Button type="submit" className="h-11 gap-2" disabled={busy || date.trim() === ''} data-testid="expiry-set-date">
           <Check className="h-4 w-4" />Въведи срока
