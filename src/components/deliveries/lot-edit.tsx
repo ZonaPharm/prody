@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ExpiryInput } from '@/components/products/expiry-input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { CalendarClock, Loader2, Pencil } from 'lucide-react'
 import { EXPIRY_TONE, expiryTone, formatExpiry, lotLabel, LOT_MAX, parseExpiry } from '@/lib/products/lots'
@@ -92,10 +93,9 @@ function LotDialog({ url, scope, lot, expiry, onClose }: {
           </label>
           <label className="block space-y-1 text-sm">
             <span>Годен до</span>
-            <Input value={expiryText} inputMode="numeric" placeholder="ММ.ГГГГ" aria-label="Годен до"
-              aria-invalid={!parsed.ok || undefined}
-              className={cn(!parsed.ok && 'border-red-500')}
-              onChange={e => setExpiryText(e.target.value.replace(/[^0-9./-]/g, ''))} />
+            <ExpiryInput value={expiryText} aria-label="Годен до" invalid={!parsed.ok}
+              inputClassName={cn(!parsed.ok && 'border-red-500')}
+              onChange={setExpiryText} />
           </label>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}

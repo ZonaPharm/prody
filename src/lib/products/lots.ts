@@ -9,7 +9,7 @@ export const EXPIRY_SOON_DAYS = 90
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-function lastDayOfMonth(year: number, month: number): number {
+export function lastDayOfMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
 
@@ -49,6 +49,24 @@ export function parseExpiry(text: string): { ok: true; iso: string | null } | { 
     return iso ? { ok: true, iso } : { ok: false }
   }
   return { ok: false }
+}
+
+/**
+ * Puts the dots in while someone types only digits, because a phone's number pad
+ * has no dot (Владимир, 15.12.2026): 0527 → 05.27, 052027 → 05.2027,
+ * 310527 → 31.05.27, 31052027 → 31.05.2027. Six digits are a month and a year
+ * when the year starts with 20, else a day, a month and a short year. Text a
+ * person wrote with their own short parts (5.2027) stays as typed; a comma
+ * (the Bulgarian decimal pad) counts as a dot.
+ */
+export function expiryDots(text: string): string {
+  const cleaned = text.replace(/,/g, '.').replace(/[^0-9./-]/g, '')
+  const groups = cleaned.split(/[./-]/)
+  if (groups.slice(0, -1).some(g => g.length !== 2)) return cleaned.slice(0, 10)
+  const d = cleaned.replace(/\D/g, '').slice(0, 8)
+  if (d.length <= 2) return d
+  if (d.length < 6 || (d.length === 6 && d.slice(2, 4) === '20')) return `${d.slice(0, 2)}.${d.slice(2)}`
+  return `${d.slice(0, 2)}.${d.slice(2, 4)}.${d.slice(4)}`
 }
 
 /** 2027-05-31 → "05.2027" (the last day of a month reads as the month, as on the pack); else "15.05.2027". */

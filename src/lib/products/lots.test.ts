@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { batchLot, expiryTone, formatExpiry, lotLabel, lotOf, lotsInStock, parseExpiry, withoutDeliveryLot } from './lots'
+import { batchLot, expiryDots, expiryTone, formatExpiry, lotLabel, lotOf, lotsInStock, parseExpiry, withoutDeliveryLot } from './lots'
 
 describe('parseExpiry', () => {
   it('reads a month as its last day', () => {
@@ -89,5 +89,41 @@ describe('batchLot', () => {
     expect(batchLot([], old)).toEqual(old)
     expect(batchLot(null, null)).toEqual({ lot_number: null, expiry_date: null })
     expect(withoutDeliveryLot({ legacy_lot_number: 'X', legacy_expiry_date: null })).toEqual({ lot_number: 'X', expiry_date: null })
+  })
+})
+
+describe('expiryDots (телефонът няма точка)', () => {
+  it('слага точките сам, докато се пишат цифри', () => {
+    expect(expiryDots('0')).toBe('0')
+    expect(expiryDots('05')).toBe('05')
+    expect(expiryDots('052')).toBe('05.2')
+    expect(expiryDots('0527')).toBe('05.27')
+    expect(expiryDots('05202')).toBe('05.202')
+    expect(expiryDots('052027')).toBe('05.2027')
+    expect(expiryDots('310527')).toBe('31.05.27')
+    expect(expiryDots('3105202')).toBe('31.05.202')
+    expect(expiryDots('31052027')).toBe('31.05.2027')
+    expect(expiryDots('310520279')).toBe('31.05.2027')
+  })
+  it('продължава след сложените точки и при триене', () => {
+    expect(expiryDots('05.2027')).toBe('05.2027')
+    expect(expiryDots('05.202')).toBe('05.202')
+    expect(expiryDots('31.05.2027')).toBe('31.05.2027')
+    expect(expiryDots('31.05.20271')).toBe('31.05.2027')
+    expect(expiryDots('05.')).toBe('05')
+  })
+  it('оставя написаното с точки на ръка', () => {
+    expect(expiryDots('5.2027')).toBe('5.2027')
+    expect(expiryDots('5/27')).toBe('5/27')
+    expect(expiryDots('31.5.27')).toBe('31.5.27')
+    expect(expiryDots('2027-05-31')).toBe('2027-05-31')
+    expect(expiryDots('05,2027 г')).toBe('05.2027')
+    expect(expiryDots('5,27')).toBe('5.27')
+  })
+  it('каквото излезе, се чете като срок', () => {
+    for (const [typed, iso] of [['052027', '2027-05-31'], ['0527', '2027-05-31'], ['310527', '2027-05-31'], ['15052027', '2027-05-15'], ['022028', '2028-02-29']]) {
+      const p = parseExpiry(expiryDots(typed))
+      expect(p).toEqual({ ok: true, iso })
+    }
   })
 })
