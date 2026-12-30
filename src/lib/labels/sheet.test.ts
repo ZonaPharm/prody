@@ -19,7 +19,7 @@ describe('sheet', () => {
 
   it('the sheets as wide as A4 start at the left edge, the measured ones 8 mm in', () => {
     const left = Object.fromEntries(SHEET_PRESETS.map(p => [p.id, p.layout.left]))
-    expect(left).toEqual({ '1x1': 0, '1x2': 0, '2x2': 0, '2x4': 0, '3x5': 0, '3x7': 7.25, '3x7-70': 0, '3x8': 0, '4x10': 0, '4x11': 8, '5x13': 8 })
+    expect(left).toEqual({ '1x1': 0, '1x2': 0, '2x2': 0, '2x4': 0, '3x5': 0, '3x7': 8, '3x7-70': 0, '3x8': 0, '4x10': 0, '4x11': 8, '5x13': 8 })
   })
 
   it('the sheets with no side margin are centred from top to bottom', () => {
@@ -28,10 +28,9 @@ describe('sheet', () => {
     }
   })
 
-  it('63.5 × 38.1 mm (HERMA) has 2.5 mm between the columns and is centred on A4', () => {
+  it('63.5 × 38.1 mm has the numbers of the test print of 30.12.2026: 8 mm from the left, 2 mm between the columns', () => {
     const l = SHEET_PRESETS.find(p => p.id === '3x7')!.layout
-    expect(l).toMatchObject({ cols: 3, rows: 7, width: 63.5, height: 38.1, top: 15.15, left: 7.25, gapX: 2.5, gapY: 0 })
-    expect(2 * l.left + 3 * l.width + 2 * l.gapX).toBeCloseTo(210, 5)
+    expect(l).toEqual({ cols: 3, rows: 7, width: 63.5, height: 38.1, top: 15.15, left: 8, gapX: 2, gapY: 0, offsetX: 0, offsetY: 0 })
   })
 
   it('no other built-in sheet has a gap between the labels', () => {
@@ -44,6 +43,10 @@ describe('sheet', () => {
   describe('rememberedLayout', () => {
     const now = SHEET_PRESETS.find(p => p.id === '3x7')!.layout
     const before = { ...now, left: 8, gapX: 0 }
+
+    it('replaces the numbers released first on 30.12.2026 (7.25 and 2.5 mm) too', () => {
+      expect(rememberedLayout('3x7', { ...now, left: 7.25, gapX: 2.5, offsetX: 1 })).toEqual({ ...now, offsetX: 1 })
+    })
 
     it('replaces the built-in numbers of before 30.12.2026 with the corrected ones, keeping the offsets', () => {
       expect(rememberedLayout('3x7', { ...before, offsetX: 1.5, offsetY: -1 })).toEqual({ ...now, offsetX: 1.5, offsetY: -1 })

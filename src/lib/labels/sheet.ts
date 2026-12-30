@@ -30,8 +30,8 @@ const sheet = (cols: number, rows: number, width: number, height: number, top: n
  * The A4 sheets sold by Office1 (made by HERMA), all the sizes printed on the box, by
  * how many labels a sheet has.
  * - The sheets as wide as A4 (210 mm) start at the left edge and are centred from top to bottom.
- * - 63.5 × 38.1 mm is the only one with a gap: 2.5 mm between the columns, as drawn on the
- *   box (30.12.2026) and in the maker's standard: 15.15 mm at the top, 7.25 mm at the left.
+ * - 63.5 × 38.1 mm is the only one with a gap between the columns. 2 mm, and 8 mm at the left,
+ *   are from the test print on the real paper (30.12.2026); the maker's standard is 2.5 and 7.25.
  * - 65 a sheet is the paper as measured on 27.11.2026: labels side by side every 38 mm, the
  *   first 8 mm from the left edge, not the 2.5 mm gap of Avery L7651. 44 a sheet starts the same.
  * An id is stored with the products (label_options.sheet), so it never changes.
@@ -42,7 +42,7 @@ export const SHEET_PRESETS: { id: string; name: string; layout: SheetLayout }[] 
   { id: '2x2', name: '4 на лист (105 × 148 мм)', layout: sheet(2, 2, 105, 148, 0.5) },
   { id: '2x4', name: '8 на лист (105 × 74 мм)', layout: sheet(2, 4, 105, 74, 0.5) },
   { id: '3x5', name: '15 на лист (70 × 50,8 мм)', layout: sheet(3, 5, 70, 50.8, 21.5) },
-  { id: '3x7', name: '21 на лист (63,5 × 38,1 мм)', layout: sheet(3, 7, 63.5, 38.1, 15.15, 7.25, 2.5) },
+  { id: '3x7', name: '21 на лист (63,5 × 38,1 мм)', layout: sheet(3, 7, 63.5, 38.1, 15.15, 8, 2) },
   { id: '3x7-70', name: '21 на лист (70 × 42,3 мм)', layout: sheet(3, 7, 70, 42.3, 0.45) },
   { id: '3x8', name: '24 на лист (70 × 37 мм)', layout: sheet(3, 8, 70, 37, 0.5) },
   { id: '4x10', name: '40 на лист (52,5 × 29,7 мм)', layout: sheet(4, 10, 52.5, 29.7, 0) },
@@ -51,9 +51,9 @@ export const SHEET_PRESETS: { id: string; name: string; layout: SheetLayout }[] 
 ]
 
 /** Built-in numbers corrected on 30.12.2026: a browser that remembers them gets the new ones. */
-const REPLACED: Record<string, SheetLayout> = {
-  '3x7': sheet(3, 7, 63.5, 38.1, 15.15, 8),
-  '4x11': sheet(4, 11, 48.5, 25.4, 8.8, 8),
+const REPLACED: Record<string, SheetLayout[]> = {
+  '3x7': [sheet(3, 7, 63.5, 38.1, 15.15, 8), sheet(3, 7, 63.5, 38.1, 15.15, 7.25, 2.5)],
+  '4x11': [sheet(4, 11, 48.5, 25.4, 8.8, 8)],
 }
 
 /**
@@ -65,9 +65,8 @@ export function rememberedLayout(id: string, stored: Partial<SheetLayout>): Shee
   const preset = SHEET_PRESETS.find(p => p.id === id)
   if (!preset) return null
   const l = { ...preset.layout, ...stored }
-  const old = REPLACED[id]
   const keys = ['cols', 'rows', 'width', 'height', 'top', 'left', 'gapX', 'gapY'] as const
-  if (old && keys.every(k => l[k] === old[k])) return { ...preset.layout, offsetX: l.offsetX, offsetY: l.offsetY }
+  if (REPLACED[id]?.some(old => keys.every(k => l[k] === old[k]))) return { ...preset.layout, offsetX: l.offsetX, offsetY: l.offsetY }
   return l
 }
 
