@@ -12,6 +12,8 @@ export type Product = {
   internal_barcode?: string | null
   /** ДДС група on the fiscal receipt (А/Б/В/Г); Б when not set. */
   vat_group?: string | null
+  /** Sold out here: what Офис can send now (null/undefined = not known). */
+  office_free?: number | null
 }
 
 export type CartItem = {

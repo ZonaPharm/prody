@@ -7,9 +7,63 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Check, Loader2, ArrowRightLeft, Package, Store, ChevronDown, ChevronRight, MessageSquare, Clock, AlertTriangle, CheckCircle2, PlusCircle, Search, X, Send, ChevronLeft } from 'lucide-react'
+import Link from 'next/link'
+import { Check, Loader2, ArrowRightLeft, Package, Store, ChevronDown, ChevronRight, MessageSquare, Clock, AlertTriangle, CheckCircle2, PlusCircle, Search, X, Send, ChevronLeft, Truck } from 'lucide-react'
 import { sofiaTime, sofiaDateTime } from '@/lib/date-utils'
 import { adminStartTab, splitMyRequests, STALE_DAYS } from '@/lib/requests/my-list'
+import { approveMessage, previewApproval, previewText, type ApproveLine, type ApproveResult } from '@/lib/requests/approve'
+import { formatShipmentNumber, formatTripNumber } from '@/lib/deliveries/format'
+import { Hint, Note } from '@/components/ui/text'
+import { requestStage, STAGE_COLOR, STAGE_LABEL, STEPS, stepsDone, type Stage } from '@/lib/requests/stage'
+
+/** The stage the batch shows: its first request's (they move together). */
+function batchStage(b: { status: string; entries: { link?: RequestLink | null }[] }): Stage {
+  return requestStage(b.status, b.entries[0]?.link?.shipment_status)
+}
+
+/** Заявена → Одобрена → В курс → На път → Получена, the done ones filled. */
+function StageSteps({ stage }: { stage: Stage }) {
+  const done = stepsDone(stage)
+  const stopped = stage === 'rejected'
+  return (
+    <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px]" data-testid="request-steps">
+      {STEPS.map((label, i) => {
+        const isDone = i < done
+        const isLast = i === done - 1
+        return (
+          <li key={label} className="flex items-center gap-1">
+            {i > 0 && <span className={isDone ? 'text-slate-400' : 'text-slate-200'}>→</span>}
+            <span className={
+              isLast && stopped ? 'rounded-full bg-red-100 px-2 py-0.5 font-medium text-red-700'
+                : isLast ? 'rounded-full bg-slate-900 px-2 py-0.5 font-medium text-white'
+                  : isDone ? 'text-slate-600' : 'text-slate-300'
+            }>
+              {isLast && stopped ? 'Отказана' : label}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/** The shipment a request travels in (approve_requests), and the number approved. */
+export interface RequestLink {
+  approved_qty: number | null
+  shipment_id: string | null
+  shipment_number: number | null
+  shipment_status: string | null
+  trip_id: string | null
+  trip_number: number | null
+}
+
+const SHIPMENT_STEP: Record<string, string> = {
+  packing: 'чака опаковане',
+  packed: 'опакована, чака шофьора',
+  sent: 'на път',
+  received: 'приета от магазина',
+  received_with_issues: 'приета с разлики',
+}
 
 interface Request {
   id: string
@@ -25,28 +79,7 @@ interface Request {
   accepted_at?: string
   in_transit_at?: string
   delivered_at?: string
-}
-
-const STATUS_LABEL: Record<string, string> = {
-  pending: 'Чакаща',
-  accepted: 'Приета',
-  in_transit: 'На път',
-  delivered: 'Доставена',
-  fulfilled: 'Изпълнена',
-  confirmed: 'Потвърдена',
-  partial: 'Частична',
-  rejected: 'Отказана',
-}
-
-const STATUS_COLOR: Record<string, string> = {
-  pending: 'bg-amber-100 text-amber-800 border-amber-200',
-  accepted: 'bg-sky-100 text-sky-800 border-sky-200',
-  in_transit: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-  delivered: 'bg-teal-100 text-teal-800 border-teal-200',
-  fulfilled: 'bg-blue-100 text-blue-800 border-blue-200',
-  confirmed: 'bg-green-100 text-green-800 border-green-200',
-  partial: 'bg-orange-100 text-orange-800 border-orange-200',
-  rejected: 'bg-red-100 text-red-800 border-red-200',
+  link?: RequestLink | null
 }
 
 const STATUS_DOT: Record<string, string> = {
@@ -118,7 +151,11 @@ function groupBatches(list: Request[]): Batch[] {
 
 const IN_PROGRESS = ['accepted', 'in_transit', 'delivered']
 
-export function RequestsClient({ requests: initialRequests, stores: initialStores, allProducts: initialProducts }: { requests: Request[], stores: any[], allProducts: any[] }) {
+export function RequestsClient({ requests: initialRequests, stores: initialStores, allProducts: initialProducts, officeFree = null }: {
+  requests: Request[], stores: any[], allProducts: any[],
+  /** Free Офис stock of the products still waiting; null when it could not be read. */
+  officeFree?: Record<string, number> | null
+}) {
   const router = useRouter()
   const [requests, setRequests] = useState(initialRequests)
   const stores = initialStores || []
@@ -149,6 +186,44 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
   const [detailReq, setDetailReq] = useState<Request | null>(null)
   const [requestEvents, setRequestEvents] = useState<any[]>([])
   const [loadingEvents, setLoadingEvents] = useState(false)
+  // „Одобри“: the number the admin approves per request (default: as requested).
+  // Kept per batch: another batch starts again from the requested numbers.
+  const [approveState, setApproveState] = useState<{ key: string; qty: Record<string, string> }>({ key: '', qty: {} })
+  const approveQty: Record<string, string> = approveState.key === selectedBatch?.key ? approveState.qty : {}
+  const setApproveQty = (f: (prev: Record<string, string>) => Record<string, string>) =>
+    setApproveState({ key: selectedBatch?.key ?? '', qty: f(approveQty) })
+  const [approving, setApproving] = useState(false)
+
+  const approveLines = (batch: Batch): ApproveLine[] => batch.entries.map(e => {
+    const raw = approveQty[e.id]
+    const n = raw == null || raw === '' ? e.quantity : Number(raw)
+    return { id: e.id, product_id: e.product_id, product_name: e.product_name, requested: e.quantity,
+      qty: Number.isInteger(n) && n >= 0 ? n : e.quantity }
+  })
+
+  /** „Одобри“ (auto) or „Добави в курс“ (trip) for these requests of one store. */
+  const approve = async (batch: Batch, mode: 'auto' | 'trip', entries: Request[]) => {
+    setApproving(true)
+    const qty: Record<string, number> = {}
+    if (mode === 'auto') {
+      for (const l of approveLines(batch)) if (l.qty !== l.requested) qty[l.id] = l.qty
+    }
+    const res = await fetch('/api/inventory/requests/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: entries.map(e => e.id), qty, mode }),
+    }).catch(() => null)
+    const body = await res?.json().catch(() => ({}))
+    setApproving(false)
+    if (!res?.ok) {
+      toast({ title: mode === 'trip' ? 'Курсът не е направен' : 'Одобрението не мина', description: body?.error || 'Няма връзка със сървъра', variant: 'destructive' })
+      return
+    }
+    const m = approveMessage(body as ApproveResult, batch.store_name)
+    toast({ title: m.title, description: m.description })
+    setSelectedBatch(null)
+    router.refresh()
+  }
 
   // Create request dialog state
   const [showCreate, setShowCreate] = useState(false)
@@ -426,6 +501,15 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
     }).sort((a, b) => b.created_at.localeCompare(a.created_at))
   }, [requests])
 
+  /** Entries not travelling in a shipment: the old steps still apply to them. */
+  const unlinked = (batch: Batch) => batch.entries.filter(e => !e.link?.shipment_id)
+  /** The shipments the batch travels in, one box each. */
+  const tripsOf = (batch: Batch) => {
+    const seen = new Map<string, RequestLink & { shipment_id: string }>()
+    for (const e of batch.entries) if (e.link?.shipment_id && !seen.has(e.link.shipment_id)) seen.set(e.link.shipment_id, e.link as RequestLink & { shipment_id: string })
+    return [...seen.values()]
+  }
+
   const inProgressSplit = useMemo(
     () => splitMyRequests(requests.filter(r => IN_PROGRESS.includes(r.status))),
     [requests],
@@ -533,8 +617,8 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
                     <div className={`w-2 h-2 rounded-full ${STATUS_DOT[b.status]}`} />
                   </div>
                   <div className="flex items-center gap-2 mt-1.5">
-                    <Badge variant="outline" className={`text-[10px] ${STATUS_COLOR[b.status]}`}>
-                      {STATUS_LABEL[b.status]}
+                    <Badge variant="outline" className={`text-[10px] ${STAGE_COLOR[batchStage(b)]}`}>
+                      {STAGE_LABEL[batchStage(b)]}
                     </Badge>
                     <span className="text-xs text-muted-foreground">{relativeTime(b.created_at)}</span>
                   </div>
@@ -576,6 +660,7 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
                     <p className="text-sm text-muted-foreground">
                       {selectedBatch.productCount} продукта · {selectedBatch.totalQty} бр. · {relativeTime(selectedBatch.created_at)}
                     </p>
+                    <div className="mt-1.5"><StageSteps stage={batchStage(selectedBatch)} /></div>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {selectedBatch.status === 'pending' && (
@@ -584,24 +669,29 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
                           onClick={() => handleAction(selectedBatch, 'reject')}>
                           Откажи
                         </Button>
-                        <Button size="sm" onClick={() => handleAction(selectedBatch, 'accept')}>
-                          <Check className="mr-1 h-4 w-4" /> Приеми
+                        <Button size="sm" data-testid="request-approve" disabled={approving}
+                          onClick={() => approve(selectedBatch, 'auto', selectedBatch.entries)}>
+                          {approving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Одобри
                         </Button>
                       </>
                     )}
-                    {selectedBatch.status === 'accepted' && (
+                    {selectedBatch.status === 'accepted' && unlinked(selectedBatch).length > 0 && (
                       <>
                         <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50"
-                          onClick={() => { setRejectBatch(selectedBatch); setRejectReason('') }}>
+                          onClick={() => { setRejectBatch({ ...selectedBatch, entries: unlinked(selectedBatch), productCount: unlinked(selectedBatch).length }); setRejectReason('') }}>
                           Откажи
                         </Button>
-                        <Button size="sm"
-                          onClick={() => openFulfill(selectedBatch.store_id, selectedBatch.store_name, selectedBatch.entries)}>
+                        <Button size="sm" variant="outline"
+                          onClick={() => openFulfill(selectedBatch.store_id, selectedBatch.store_name, unlinked(selectedBatch))}>
                           <ArrowRightLeft className="mr-1 h-4 w-4" /> Прехвърли и изпрати
+                        </Button>
+                        <Button size="sm" data-testid="request-add-trip" disabled={approving}
+                          onClick={() => approve(selectedBatch, 'trip', unlinked(selectedBatch))}>
+                          {approving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Truck className="mr-1 h-4 w-4" />} Добави в курс
                         </Button>
                       </>
                     )}
-                    {selectedBatch.status === 'in_transit' && (
+                    {selectedBatch.status === 'in_transit' && unlinked(selectedBatch).length > 0 && (
                       <>
                         <Button size="sm" variant="outline" onClick={() => handleAction(selectedBatch, 'deliver')}>
                           <CheckCircle2 className="mr-1 h-4 w-4" /> Маркирай като доставена
@@ -611,13 +701,32 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
                         </Button>
                       </>
                     )}
-                    {selectedBatch.status === 'delivered' && (
+                    {selectedBatch.status === 'delivered' && unlinked(selectedBatch).length > 0 && (
                       <Button size="sm" onClick={() => handleAction(selectedBatch, 'close')}>
                         <CheckCircle2 className="mr-1 h-4 w-4" /> Приключи
                       </Button>
                     )}
                   </div>
                 </div>
+
+                {selectedBatch.status === 'pending' && (() => {
+                  const preview = officeFree ? previewApproval(approveLines(selectedBatch), officeFree) : null
+                  return preview
+                    ? <Hint small><span data-testid="request-approve-hint">{previewText(preview, selectedBatch.store_name)}</span></Hint>
+                    : <Note tone="warn" small>Не успяхме да прочетем наличността в Офис. „Одобри“ ще провери сам.</Note>
+                })()}
+                {selectedBatch.status === 'accepted' && unlinked(selectedBatch).length > 0 && (
+                  <Hint small>„Добави в курс“ слага продуктите в пратка за {selectedBatch.store_name} от наличното в Офис. Пратката после се опакова и тръгва с курса.</Hint>
+                )}
+                {tripsOf(selectedBatch).map(t => (
+                  <Note key={t.shipment_id} tone="success" small>
+                    <span data-testid="request-trip">
+                      В курс {formatTripNumber(t.trip_number)}, пратка {formatShipmentNumber(t.shipment_number)}
+                      {t.shipment_status && SHIPMENT_STEP[t.shipment_status] ? ` (${SHIPMENT_STEP[t.shipment_status]})` : ''}.{' '}
+                      {t.trip_id && <Link href={`/deliveries/trips/${t.trip_id}`} className="font-medium underline">Виж курса</Link>}
+                    </span>
+                  </Note>
+                ))}
 
                 {/* Products */}
                 <div className="border rounded-xl divide-y">
@@ -649,7 +758,29 @@ export function RequestsClient({ requests: initialRequests, stores: initialStore
                             </div>
                           )}
                         </div>
-                        <span className="text-sm font-bold tabular-nums shrink-0 ml-4">{e.quantity} бр.</span>
+                        {selectedBatch.status === 'pending' ? (
+                          <div className="ml-3 flex shrink-0 flex-col items-end gap-0.5" onClick={ev => ev.stopPropagation()}>
+                            <div className="flex items-center gap-1">
+                              <Input
+                                type="number" inputMode="numeric" min={0} aria-label={`Одобрени бройки за ${e.product_name}`}
+                                className="h-9 w-16 text-right tabular-nums"
+                                value={approveQty[e.id] ?? String(e.quantity)}
+                                onChange={ev => setApproveQty(prev => ({ ...prev, [e.id]: ev.target.value }))}
+                              />
+                              <span className="text-xs text-muted-foreground">бр.</span>
+                            </div>
+                            {officeFree && (
+                              <span className={`text-[11px] tabular-nums ${(officeFree[e.product_id] ?? 0) < Number(approveQty[e.id] ?? e.quantity) ? 'font-medium text-red-600' : 'text-muted-foreground'}`}>
+                                в Офис {officeFree[e.product_id] ?? 0}
+                                {Number(approveQty[e.id] ?? e.quantity) !== e.quantity ? ` · заявени ${e.quantity}` : ''}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-sm font-bold tabular-nums shrink-0 ml-4">
+                            {e.link?.approved_qty != null && e.link.approved_qty !== e.quantity ? `${e.link.approved_qty} от ${e.quantity}` : e.quantity} бр.
+                          </span>
+                        )}
                       </div>
                     )
                   })}
