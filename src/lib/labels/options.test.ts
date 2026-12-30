@@ -38,7 +38,7 @@ describe('sheets and sizes', () => {
     expect(sheetIdOfLayout({ cols: 6, rows: 6, width: 30, height: 30 })).toBeNull()
   })
   it('tells the two sheets with 21 labels apart, by name and by size', () => {
-    expect(sheetShortName('3x7')).toBe('21 на лист (63,5 × 38,1 мм)')
+    expect(sheetShortName('3x7')).toBe('21 на лист (63,5 × 38,1 мм, обло)')
     expect(sheetShortName('3x7-70')).toBe('21 на лист (70 × 42,3 мм)')
     expect(sheetIdOfLayout({ cols: 3, rows: 7, width: 63, height: 38 })).toBe('3x7')
     expect(sheetIdOfLayout({ cols: 3, rows: 7, width: 69.5, height: 42.3 })).toBe('3x7-70')

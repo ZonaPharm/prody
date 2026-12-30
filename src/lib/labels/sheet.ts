@@ -30,7 +30,7 @@ const sheet = (cols: number, rows: number, width: number, height: number, top: n
  * The A4 sheets sold by Office1 (made by HERMA), all the sizes printed on the box, by
  * how many labels a sheet has.
  * - The sheets as wide as A4 (210 mm) start at the left edge and are centred from top to bottom.
- * - 63.5 × 38.1 mm is the only one with a gap between the columns. 2 mm, and 8 mm at the left,
+ * - 63.5 × 38.1 mm („обло“: rounded corners) is the only one with a gap between the columns. 2 mm, and 8 mm at the left,
  *   are from the test print on the real paper (30.12.2026); the maker's standard is 2.5 and 7.25.
  * - 65 a sheet is the paper as measured on 27.11.2026: labels side by side every 38 mm, the
  *   first 8 mm from the left edge, not the 2.5 mm gap of Avery L7651. 44 a sheet starts the same.
@@ -42,7 +42,7 @@ export const SHEET_PRESETS: { id: string; name: string; layout: SheetLayout }[] 
   { id: '2x2', name: '4 на лист (105 × 148 мм)', layout: sheet(2, 2, 105, 148, 0.5) },
   { id: '2x4', name: '8 на лист (105 × 74 мм)', layout: sheet(2, 4, 105, 74, 0.5) },
   { id: '3x5', name: '15 на лист (70 × 50,8 мм)', layout: sheet(3, 5, 70, 50.8, 21.5) },
-  { id: '3x7', name: '21 на лист (63,5 × 38,1 мм)', layout: sheet(3, 7, 63.5, 38.1, 15.15, 8, 2) },
+  { id: '3x7', name: '21 на лист (63,5 × 38,1 мм, обло)', layout: sheet(3, 7, 63.5, 38.1, 15.15, 8, 2) },
   { id: '3x7-70', name: '21 на лист (70 × 42,3 мм)', layout: sheet(3, 7, 70, 42.3, 0.45) },
   { id: '3x8', name: '24 на лист (70 × 37 мм)', layout: sheet(3, 8, 70, 37, 0.5) },
   { id: '4x10', name: '40 на лист (52,5 × 29,7 мм)', layout: sheet(4, 10, 52.5, 29.7, 0) },
