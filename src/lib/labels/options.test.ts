@@ -34,8 +34,15 @@ describe('sheets and sizes', () => {
   it('names a sheet briefly and finds the sheet of a printer profile', () => {
     expect(sheetShortName('5x13')).toBe('65 на лист')
     expect(sheetShortName(null)).toBe('')
-    expect(sheetIdOfLayout({ cols: 5, rows: 13 })).toBe('5x13')
-    expect(sheetIdOfLayout({ cols: 2, rows: 2 })).toBeNull()
+    expect(sheetIdOfLayout({ cols: 5, rows: 13, width: 38.1, height: 21.2 })).toBe('5x13')
+    expect(sheetIdOfLayout({ cols: 6, rows: 6, width: 30, height: 30 })).toBeNull()
+  })
+  it('tells the two sheets with 21 labels apart, by name and by size', () => {
+    expect(sheetShortName('3x7')).toBe('21 на лист (63,5 × 38,1 мм)')
+    expect(sheetShortName('3x7-70')).toBe('21 на лист (70 × 42,3 мм)')
+    expect(sheetIdOfLayout({ cols: 3, rows: 7, width: 63, height: 38 })).toBe('3x7')
+    expect(sheetIdOfLayout({ cols: 3, rows: 7, width: 69.5, height: 42.3 })).toBe('3x7-70')
+    expect(labelOptionsOf({ sheet: '3x7-70' }).sheet).toBe('3x7-70')
   })
   it('scales the text', () => {
     expect(textScale(-1)).toBeLessThan(1)

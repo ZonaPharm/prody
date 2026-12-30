@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LAYOUT, SHEET_PRESETS, correctSpread, labelMetrics, layoutError, paginate, perSheet, plainText, type SheetLayout } from './sheet'
+import { DEFAULT_LAYOUT, SHEET_PRESETS, correctSpread, labelMetrics, layoutError, paginate, perSheet, plainText, rememberedLayout, type SheetLayout } from './sheet'
 
 const L: SheetLayout = { cols: 3, rows: 8, width: 70, height: 37, top: 0, left: 0, gapX: 0, gapY: 0, offsetX: 0, offsetY: 0 }
 
@@ -8,31 +8,57 @@ describe('sheet', () => {
     for (const p of SHEET_PRESETS) expect(layoutError(p.layout), p.id).toBeNull()
   })
 
-  it('has the Office1 sheets: 21, 24, 40, 44 and 65 a sheet; 24 stays the default', () => {
-    expect(SHEET_PRESETS.map(p => perSheet(p.layout))).toEqual([21, 24, 40, 44, 65])
-    expect(perSheet(DEFAULT_LAYOUT)).toBe(24)
+  it('has every sheet printed on the Office1 box, from 1 to 65 a sheet; 24 stays the default', () => {
+    expect(SHEET_PRESETS.map(p => [perSheet(p.layout), p.layout.width, p.layout.height])).toEqual([
+      [1, 210, 297], [2, 210, 148], [4, 105, 148], [8, 105, 74], [15, 70, 50.8],
+      [21, 63.5, 38.1], [21, 70, 42.3], [24, 70, 37], [40, 52.5, 29.7], [44, 48.3, 25.4], [65, 38, 21.2],
+    ])
+    expect(new Set(SHEET_PRESETS.map(p => p.id)).size).toBe(SHEET_PRESETS.length)
+    expect(DEFAULT_LAYOUT).toMatchObject({ width: 70, height: 37 })
   })
 
-  it('the first column starts 8 mm from the left, except on the sheets as wide as A4 (24 and 40)', () => {
-    for (const { id, layout: l } of SHEET_PRESETS) {
-      const full = l.cols * l.width + (l.cols - 1) * l.gapX
-      expect(l.left, id).toBe(full >= 210 - 0.01 ? 0 : 8)
+  it('the sheets as wide as A4 start at the left edge, the measured ones 8 mm in', () => {
+    const left = Object.fromEntries(SHEET_PRESETS.map(p => [p.id, p.layout.left]))
+    expect(left).toEqual({ '1x1': 0, '1x2': 0, '2x2': 0, '2x4': 0, '3x5': 0, '3x7': 7.25, '3x7-70': 0, '3x8': 0, '4x10': 0, '4x11': 8, '5x13': 8 })
+  })
+
+  it('the sheets with no side margin are centred from top to bottom', () => {
+    for (const { id, layout: l } of SHEET_PRESETS.filter(p => p.layout.left === 0)) {
+      expect(l.top, id).toBeCloseTo((297 - l.rows * l.height) / 2, 5)
     }
-    expect(SHEET_PRESETS.filter(p => p.layout.left === 0).map(p => p.id)).toEqual(['3x8', '4x10'])
   })
 
-  it('21 a sheet is Top Stick 63.5 × 38.1 mm: 3 × 7, side by side, 8 mm from the left', () => {
+  it('63.5 × 38.1 mm (HERMA) has 2.5 mm between the columns and is centred on A4', () => {
     const l = SHEET_PRESETS.find(p => p.id === '3x7')!.layout
-    expect(l).toMatchObject({ cols: 3, rows: 7, width: 63.5, height: 38.1, gapX: 0, gapY: 0 })
-    expect(l.top).toBeCloseTo(15.15, 5)
-    expect(l.left).toBe(8)
+    expect(l).toMatchObject({ cols: 3, rows: 7, width: 63.5, height: 38.1, top: 15.15, left: 7.25, gapX: 2.5, gapY: 0 })
+    expect(2 * l.left + 3 * l.width + 2 * l.gapX).toBeCloseTo(210, 5)
   })
 
-  it('no built-in sheet has a gap between the labels (none of the papers in the stores has one)', () => {
-    for (const p of SHEET_PRESETS) {
+  it('no other built-in sheet has a gap between the labels', () => {
+    for (const p of SHEET_PRESETS.filter(x => x.id !== '3x7')) {
       expect(p.layout.gapX, p.id).toBe(0)
       expect(p.layout.gapY, p.id).toBe(0)
     }
+  })
+
+  describe('rememberedLayout', () => {
+    const now = SHEET_PRESETS.find(p => p.id === '3x7')!.layout
+    const before = { ...now, left: 8, gapX: 0 }
+
+    it('replaces the built-in numbers of before 30.12.2026 with the corrected ones, keeping the offsets', () => {
+      expect(rememberedLayout('3x7', { ...before, offsetX: 1.5, offsetY: -1 })).toEqual({ ...now, offsetX: 1.5, offsetY: -1 })
+      const p44 = SHEET_PRESETS.find(p => p.id === '4x11')!.layout
+      expect(rememberedLayout('4x11', { ...p44, width: 48.5 })).toEqual(p44)
+    })
+
+    it('keeps numbers set by hand', () => {
+      expect(rememberedLayout('3x7', { ...before, left: 9 })).toEqual({ ...before, left: 9 })
+    })
+
+    it('fills in missing numbers and refuses an unknown sheet', () => {
+      expect(rememberedLayout('3x7', { offsetX: 2 })).toEqual({ ...now, offsetX: 2 })
+      expect(rememberedLayout('9x9', before)).toBeNull()
+    })
   })
 
   it('65 a sheet is the Office1 paper as measured: 38 mm step, no gap, first label 8 mm from the left', () => {

@@ -13,7 +13,7 @@ import type { SheetProfile } from '@/lib/labels/profiles'
 import { countText, toCells, type Cell } from '@/lib/labels/cells'
 import { groupBySheet, loadInstruction } from '@/lib/labels/groups'
 import { presetOf, sheetIdOfLayout, sheetShortName } from '@/lib/labels/options'
-import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, SHEET_PRESETS, correctSpread, layoutError, paginate, perSheet, type SheetLayout } from '@/lib/labels/sheet'
+import { A4, DEFAULT_LAYOUT, DEFAULT_PRESET, SHEET_PRESETS, correctSpread, layoutError, paginate, perSheet, rememberedLayout, type SheetLayout } from '@/lib/labels/sheet'
 
 export type { PrintLabel }
 
@@ -65,8 +65,7 @@ function loadBySize(): Record<string, SheetLayout> {
     const raw = JSON.parse(window.localStorage.getItem(BY_SIZE_KEY) ?? '{}') as Record<string, SheetLayout>
     const out: Record<string, SheetLayout> = {}
     for (const [id, l] of Object.entries(raw ?? {})) {
-      const preset = presetOf(id)
-      const layout = preset ? { ...preset.layout, ...l } : null
+      const layout = rememberedLayout(id, l)
       if (layout && !layoutError(layout) && sheetIdOfLayout(layout) === id) out[id] = layout
     }
     return out
@@ -397,7 +396,7 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
             <FieldLabel htmlFor="sheet-profile" help="profile" className="font-medium text-foreground">Лист (профил на хартията)</FieldLabel>
             {!testSheet && groups.some(g => !g.own) && (
               <p className="text-xs text-muted-foreground">
-                Продуктите със свой размер етикет се печатат на своя лист. Този избор е за останалите, за пробен лист и за настройка: избери „21 на лист“, за да нагласиш числата на 21.
+                Продуктите със свой размер етикет се печатат на своя лист. Този избор е за останалите, за пробен лист и за настройка: избери листа, чиито числа искаш да нагласиш.
               </p>
             )}
             <select id="sheet-profile" className="h-9 w-full rounded-md border border-input bg-white px-2" value={source ? selected : ''} onChange={e => choose(e.target.value)}>
@@ -443,7 +442,7 @@ export function LabelSheets({ labels, initialProfiles, profilesReady }: {
               <div className="space-y-2 pt-1">
                 {newName === null ? (
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" disabled={busy || !!error} onClick={() => setNewName(profile ? `${profile.name} (2)` : preset ? `${preset.name.split(' (')[0]}, ` : '')}>
+                    <Button size="sm" variant="outline" disabled={busy || !!error} onClick={() => setNewName(profile ? `${profile.name} (2)` : preset ? `${sheetShortName(preset.id)}, ` : '')}>
                       <Save className="mr-1 h-4 w-4" />Запази като нов профил
                     </Button>
                     {profile && changed && (
