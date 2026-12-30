@@ -29,8 +29,11 @@
 - Разработката и тестовете вървят **срещу staging**. Продът не се пипа, докато промяната не е минала там.
 - Preview деплоите са зад Vercel логин. Staging е копие на прода, със зачистени SMTP парола и получатели,
   за да не стигат имейли от него до реални хора. Обновява се от прода с GitHub Action
-  „Обнови staging от продукшън“ (ръчен старт; `scripts/refresh-staging.sh`, тайни `PROD_DB_URL` и
-  `STAGING_DB_URL`). Продът само се чете; staging се подменя в една транзакция.
+  „Обнови staging от продукшън“ (ръчен старт; `scripts/refresh-staging.sh` + `refresh-staging-photos.sh`,
+  тайни `PROD_DB_URL`, `STAGING_DB_URL`, `STAGING_SERVICE_ROLE_KEY`). Продът само се чете; staging се подменя
+  в една транзакция. По подразбиране е пробно (накрая се отменя). Пази акаунтите, които ги има само в
+  staging, и неговите `inbox_settings`/`shop_stock_settings`; входът `prs` пуска наново SQL-ите на отворени
+  PR-и. Снимките се копират от публичните адреси на прода в Storage на staging.
 - `NEXT_PUBLIC_SITE_URL` е общ за preview и production: „Изход“ от preview праща към входа на прода.
 - **Пълен бекъп:** GitHub Action „Пълен бекъп на базата“ (`.github/workflows/full-backup.yml`,
   `scripts/full-backup/`) всяка нощ в 00:37 UTC — `pg_dump` на цялата база, възстановяване и

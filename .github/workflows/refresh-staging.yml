@@ -1,19 +1,36 @@
-# Copies the production database into staging, so preview deploys show
-# current data. Started by hand only: Actions > "Обнови staging от продукшън"
-# > Run workflow. Production is only read from; see scripts/refresh-staging.sh.
+# Copies the production database and photos into staging, so preview deploys
+# show current data. Started by hand only: Actions > "Обнови staging от
+# продукшън" > Run workflow. Production is only read from; see
+# scripts/refresh-staging.sh and scripts/refresh-staging-photos.sh.
 #
-# Needs two repository secrets (Settings > Secrets and variables > Actions),
-# each the Session pooler URI from Supabase (project > Connect > Session
-# pooler), with the database password filled in:
-#   PROD_DB_URL     production  (ocvmqlbfkloskabicxuw)
-#   STAGING_DB_URL  staging     (ruhhsixmqusnpiajkbxe)
+# Inputs:
+#   dry_run  on by default: does the whole copy in staging, then rolls it back
+#            and only counts the photos. Untick it for the real refresh.
+#   prs      open pull requests whose migrations (supabase/migrations/*.sql
+#            they add or change) are run again after the copy, e.g. "89 92".
+#            List only those whose SQL production does not have yet.
+#
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   PROD_DB_URL               production (ocvmqlbfkloskabicxuw), Session pooler URI
+#   STAGING_DB_URL            staging (ruhhsixmqusnpiajkbxe), Session pooler URI
+#   STAGING_SERVICE_ROLE_KEY  staging's service_role / secret API key (photos)
 name: Обнови staging от продукшън
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Пробно: прави всичко и накрая го отменя (staging не се променя)"
+        type: boolean
+        default: true
+      prs:
+        description: "Отворени PR-и, чиито SQL да се пуснат наново след копието (напр. 89 92)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: refresh-staging
@@ -22,7 +39,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -33,8 +50,44 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
-      - name: Refresh staging
+      - name: Fetch migrations of the chosen pull requests
+        if: ${{ inputs.prs != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRS: ${{ inputs.prs }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/extra-migrations"
+          mkdir -p "$dir"
+          for n in $(echo "$PRS" | tr ',#' '  '); do
+            case "$n" in *[!0-9]*) echo "Not a PR number: $n" >&2; exit 1 ;; esac
+            read -r state base sha < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq '[.state, .base.ref, .head.sha] | @tsv')
+            if [ "$state" != "open" ] || [ "$base" != "main" ]; then
+              echo "PR #$n is $state (base $base): only open PRs into main." >&2; exit 1
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$n/files?per_page=100" \
+              --jq '.[] | select(.status != "removed") | select(.filename | test("^supabase/migrations/[^/]+\\.sql$")) | .filename' > files.txt
+            [ -s files.txt ] || { echo "PR #$n: no migrations"; continue; }
+            while read -r f; do
+              name=$(basename "$f")
+              if [ -e "$dir/$name" ]; then echo "Two PRs change $name; run them separately." >&2; exit 1; fi
+              gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/$f?ref=$sha" > "$dir/$name"
+              echo "PR #$n: $name"
+            done < files.txt
+          done
+          echo "EXTRA_MIGRATIONS_DIR=$dir" >> "$GITHUB_ENV"
+
+      - name: Refresh staging database
         env:
           PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: ./scripts/refresh-staging.sh
+
+      - name: Copy photos into staging
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+          STAGING_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SERVICE_ROLE_KEY }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: ./scripts/refresh-staging-photos.sh
