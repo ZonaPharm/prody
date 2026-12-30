@@ -271,13 +271,23 @@ export function presetOf(sheet: SheetId | null | undefined): { id: string; name:
   return SHEET_PRESETS.find(p => p.id === sheet) ?? null
 }
 
-/** "65 на лист" from "65 на лист (38 × 21,2 мм)". */
+const countName = (name: string) => name.split(' (')[0]
+
+/** "65 на лист" from "65 на лист (38 × 21,2 мм)"; the size stays when two sheets have as many labels (21). */
 export function sheetShortName(sheet: SheetId | null | undefined): string {
   const p = presetOf(sheet)
-  return p ? p.name.split(' (')[0] : ''
+  if (!p) return ''
+  const short = countName(p.name)
+  return SHEET_PRESETS.some(x => x.id !== p.id && countName(x.name) === short) ? p.name : short
 }
 
-/** The preset a layout is a version of (same columns × rows), e.g. a saved printer profile of 65 a sheet. */
-export function sheetIdOfLayout(l: Pick<SheetLayout, 'cols' | 'rows'>): SheetId | null {
-  return SHEET_PRESETS.find(p => p.layout.cols === l.cols && p.layout.rows === l.rows)?.id ?? null
+/**
+ * The preset a layout is a version of, e.g. a saved printer profile of 65 a sheet: the same
+ * columns × rows, and of two such sheets (21 a sheet) the one closer in size.
+ */
+export function sheetIdOfLayout(l: Pick<SheetLayout, 'cols' | 'rows' | 'width' | 'height'>): SheetId | null {
+  const off = (p: SheetLayout) => Math.abs(p.width - l.width) + Math.abs(p.height - l.height)
+  return SHEET_PRESETS
+    .filter(p => p.layout.cols === l.cols && p.layout.rows === l.rows)
+    .sort((a, b) => off(a.layout) - off(b.layout))[0]?.id ?? null
 }
